@@ -278,6 +278,14 @@ func ValidateSafeArgValue(field, value string) error {
 	if strings.Contains(value, "..") {
 		return fmt.Errorf("%s contains invalid path traversal", field)
 	}
+	// A leading '-' turns the value into a new CLI flag at every
+	// "--flag <value>" rendering site (option injection): a value of
+	// "--emit-cmdline-to=/etc/passwd" would otherwise reach the Job's
+	// katamaran binary as a flag, not a value. No legitimate
+	// node/pod/image/IP/path value starts with '-'.
+	if strings.HasPrefix(value, "-") {
+		return fmt.Errorf("%s must not start with '-'", field)
+	}
 	for _, r := range value {
 		switch {
 		case r >= 'a' && r <= 'z':

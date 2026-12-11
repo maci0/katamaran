@@ -109,6 +109,13 @@ func GenerateWebhookCertWithClock(serviceName, namespace string, clock func() ti
 	return generateWebhookCertWithClock(serviceName, namespace, clock)
 }
 
+// GenerateWebhookCertWithClock is GenerateWebhookCert on an injected
+// clock, exported so cmd/katamaran-mgr's replay tests can pin the cert
+// validity window without reaching into this package's internals.
+func GenerateWebhookCertWithClock(serviceName, namespace string, clock func() time.Time) (tls.Certificate, []byte, error) {
+	return generateWebhookCertWithClock(serviceName, namespace, clock)
+}
+
 // webhookClock stamps the cert validity window. Production is time.Now;
 // a replay substitutes a scripted reading so NotBefore/NotAfter are
 // byte-identical instead of depending on when the binary happened to

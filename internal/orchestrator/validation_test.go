@@ -194,6 +194,7 @@ func TestValidateSafeArgValueBoundaries(t *testing.T) {
 		{name: "newline", value: "worker-a\nid", wantErr: "invalid characters"},
 		{name: "null byte", value: "worker-a\x00id", wantErr: "invalid characters"},
 		{name: "command substitution", value: "worker-a$(id)", wantErr: "invalid characters"},
+		{name: "option injection", value: "--emit-cmdline-to=/etc/passwd", wantErr: "must not start"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

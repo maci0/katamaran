@@ -20,6 +20,13 @@ func TestUnlabelableSourcePodName(t *testing.T) {
 	ctx := context.Background()
 	req := validRequest()
 	req.SourcePod = &PodRef{Namespace: "default", Name: "-vm-a"}
+	// A leading-dash pod name is rejected as option injection (it would
+	// render as a CLI flag); the label helper below still covers
+	// unlabelable-but-admissible spellings such as a trailing dash.
+	if _, err := n.Apply(ctx, req); err == nil {
+		t.Fatal("Apply: expected rejection of leading-dash pod name")
+	}
+	req.SourcePod = &PodRef{Namespace: "default", Name: "vm-a-"}
 	if _, err := n.Apply(ctx, req); err != nil {
 		t.Fatalf("Apply: %v", err)
 	}

@@ -258,7 +258,7 @@ func sanitizeCapturedOptValue(v string, rw cmdlineRewrite) string {
 			// centralizing here covers -chardev and bare tokens too.
 		case "script", "downscript":
 			out = append(out, lower+"=no")
-		case "file", "filename", "path", "socket", "logfile", "gurestrict", "gucmdpath", "image", "snapshotfile":
+		case "file", "filename", "path", "socket", "logfile", "gurestrict", "gucmdpath", "image", "snapshotfile", "pathname", "parameters-file", "boot-file", "romfile":
 			if isAllowedCapturedPath(val) || (rw.dstSandboxDir != "" && hasPathPrefix(val, rw.dstSandboxDir)) {
 				out = append(out, part)
 			} else {
@@ -479,6 +479,11 @@ func transformCmdline(args []string, rw cmdlineRewrite) (binary string, qemuArgs
 			// vhost-vsock-pci passes vhostfd=N; drop it so QEMU opens
 			// /dev/vhost-vsock itself. vhost-user socket=/path= values
 			// outside the sandbox/Kata roots are dropped by sanitize.
+			if i+1 < len(args) && isDroppedCapturedDevice(a, args[i+1]) {
+				slog.Warn("Dropped captured host-endpoint device from cmdline", "option", a, "value", args[i+1])
+				i++
+				continue
+			}
 			if i+1 < len(args) {
 				next := sanitizeCapturedOptValue(stripFDKeys(args[i+1]), rw)
 				if strings.Contains(next, "readonly=") {
@@ -527,6 +532,14 @@ func transformCmdline(args []string, rw cmdlineRewrite) (binary string, qemuArgs
 			// dest host, -object mem-path= backs RAM/nvdimm, -fsdev path=
 			// shares a host dir. Sanitize after sandbox/nvdimm substitution
 			// so the dest sandbox dir and the writable nvdimm copy pass.
+			// -object backends naming a capture-chosen host endpoint
+			// (secret key file, crypto parameters) are dropped outright:
+			// kata-shim emits none of them.
+			if i+1 < len(args) && isDroppedCapturedDevice(a, args[i+1]) {
+				slog.Warn("Dropped captured host-endpoint object from cmdline", "option", a, "value", args[i+1])
+				i++
+				continue
+			}
 			if i+1 < len(args) {
 				v := args[i+1]
 				if rw.srcSandboxDir != "" && rw.dstSandboxDir != "" {
@@ -641,7 +654,22 @@ func transformCmdline(args []string, rw cmdlineRewrite) (binary string, qemuArgs
 			continue
 		}
 
+		// Deny capture-chosen host endpoints before the belt below:
+		// fallthrough options (-tpmdev, -option-rom, -audiodev, ...) carry
+		// host paths/console endpoints the allowlist/chardev rules do not
+		// cover, and kata-shim emits none of them. They must never survive
+		// verbatim: QEMU would open the capture-chosen path on this host.
+		switch a {
+		case "-tpmdev", "-option-rom", "-rom", "-openfirmware", "-prom-env", "-fw_cfg", "-ia64-firmware", "-kernel", "-initrd", "-append", "-dtb", "-bios", "-pflash", "-drive", "-hda", "-hdb", "-hdc", "-hdd", "-cdrom", "-fda", "-fdb", "-parallel", "-monitor", "-audiodev", "-tftp", "-ftp", "-smb", "-semihosting", "-semihosting-config", "-loadvm", "-pidfile", "-D", "-d", "-plugin", "-trace", "-osk":
+			slog.Warn("Dropped captured host-endpoint option from cmdline", "option", a)
+			i++ // consume the value; the loop increment consumes the option
+			continue
+		case "-S", "-nographic", "-snapshot", "-daemonize", "-qmp-pretty", "-display", "-vnc", "-audio", "-net":
+			slog.Warn("Dropped captured host-endpoint option from cmdline", "option", a)
+			continue
+		}
 		if rw.srcSandboxDir != "" && rw.dstSandboxDir != "" && strings.Contains(a, rw.srcSandboxDir) {
+			// Sandbox-dir substitution for the token below.
 			a = strings.ReplaceAll(a, rw.srcSandboxDir, rw.dstSandboxDir)
 		}
 		if srcSandboxKey != "" && strings.Contains(a, srcSandboxKey) {
@@ -682,8 +710,43 @@ func transformCmdline(args []string, rw cmdlineRewrite) (binary string, qemuArgs
 	return binary, out, nil
 }
 
-// isSocketChardev reports whether a -chardev value names the socket
-// backend. Every other backend is a capture-chosen host endpoint:
+// droppedCapturedDevices are -device/-object first tokens whose backend
+// is a capture-chosen host endpoint (TPM state path, secret key file,
+// crypto parameters file, shared-memory object) rather than guest
+// hardware kata-shim emits. The pathname=/parameters-file= key allowlist
+// already drops those paths; denying the backend too fails closed when
+// QEMU treats a dangling device reference as fatal. rng-random is
+// deliberately absent: kata-shim emits it for virtio-rng, and its
+// filename= key is already allowlist-dropped.
+var droppedCapturedDevices = map[string]struct{}{
+	"tpm-emulator":           {},
+	"tpm-tis":                {},
+	"tpm-crb":                {},
+	"secret":                 {},
+	"secretkey":              {},
+	"cryptodev-backend-lkcf": {},
+	"filter-mirror":          {},
+	"filter-redirector":      {},
+	"filter-dump":            {},
+	"colo-compare":           {},
+	"ivshmem":                {},
+	"ivshmem-plain":          {},
+	"ivshmem-doorbell":       {},
+	"usb-host":               {},
+	"usb-redir":              {},
+	"pci-testdev":            {},
+}
+
+// isDroppedCapturedDevice reports whether a -device/-object value names
+// a dropped backend as its first comma token.
+func isDroppedCapturedDevice(option, value string) bool {
+	first, _, _ := strings.Cut(value, ",")
+	_, dropped := droppedCapturedDevices[strings.TrimSpace(first)]
+	return dropped
+}
+
+// isSocketChardev reports whether a -chardev value names the socket backend.
+// Every other backend is a capture-chosen host endpoint:
 // file (truncate/write a host path), udp (send to a capture-chosen
 // host:port), pty/pipe (create host device nodes), stdio/vc (steal the
 // dest job's console). kata-shim only emits socket chardevs.
