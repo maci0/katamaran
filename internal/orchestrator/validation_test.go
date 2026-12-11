@@ -448,6 +448,41 @@ func TestValidateRejectsUppercaseEnums(t *testing.T) {
 	}
 }
 
+func TestValidateRejectsAddressFamilyMismatch(t *testing.T) {
+	t.Parallel()
+	req := validRequestForValidation()
+	req.DestIP = "2001:db8::1"
+	req.VMIP = "10.244.1.5"
+	if err := Validate(req); err == nil || !strings.Contains(err.Error(), "address family mismatch") {
+		t.Fatalf("mixed families: err = %v", err)
+	}
+	req.DestIP = "::ffff:10.0.0.20"
+	if err := Validate(req); err != nil {
+		t.Fatalf("v4-mapped dest with v4 vm: %v", err)
+	}
+}
+
+func TestValidateRejectsInvalidTapValues(t *testing.T) {
+	t.Parallel()
+	for name, mutate := range map[string]func(*Request){
+		"tap too long":  func(r *Request) { r.TapIface = strings.Repeat("a", 16) },
+		"tap lead dash": func(r *Request) { r.TapIface = "-tap" },
+		"tap netns rel": func(r *Request) { r.TapNetns = "relative/path" },
+	} {
+		req := validRequestForValidation()
+		mutate(&req)
+		if err := Validate(req); err == nil {
+			t.Errorf("%s: expected validation error", name)
+		}
+	}
+	req := validRequestForValidation()
+	req.TapIface = "tap0_kata"
+	req.TapNetns = "/proc/123/ns/net"
+	if err := Validate(req); err != nil {
+		t.Fatalf("valid tap values: %v", err)
+	}
+}
+
 func validRequestForValidation() Request {
 	return Request{
 		SourceNode:      "worker-a",

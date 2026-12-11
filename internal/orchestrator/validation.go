@@ -144,14 +144,43 @@ func Validate(req Request) error {
 	// IP at the orchestrator boundary so a future change to ValidateSafeArgValue
 	// (or a non-dashboard caller) can't pass a value that looks IP-shaped but
 	// hides shell metacharacters or hostname-style content.
+	var destIP, vmIP netip.Addr
+	var err error
 	if req.DestIP != "" {
-		if _, err := netip.ParseAddr(req.DestIP); err != nil {
+		destIP, err = netip.ParseAddr(req.DestIP)
+		if err != nil {
 			return fmt.Errorf("destIP %q is not a valid IP address: %w", req.DestIP, err)
 		}
+		destIP = destIP.Unmap()
 	}
 	if req.VMIP != "" {
-		if _, err := netip.ParseAddr(req.VMIP); err != nil {
+		vmIP, err = netip.ParseAddr(req.VMIP)
+		if err != nil {
 			return fmt.Errorf("vmIP %q is not a valid IP address: %w", req.VMIP, err)
+		}
+		vmIP = vmIP.Unmap()
+	}
+	// The katamaran CLI and the tunnel setup both require DestIP and VMIP
+	// to share an address family; a mixed pair would only fail inside the
+	// source Job after it was submitted. Reject it here, where the caller
+	// still gets a usage error. Both addresses are Unmap'd first so an
+	// IPv4-mapped IPv6 dest (::ffff:10.0.0.2) matches an IPv4 VM, exactly
+	// as the CLI treats them.
+	if destIP.IsValid() && vmIP.IsValid() && destIP.Is4() != vmIP.Is4() {
+		return fmt.Errorf("destIP and vmIP address family mismatch (%s vs %s)", migration.IPFamily(destIP), migration.IPFamily(vmIP))
+	}
+	// Tap values are rendered verbatim into the dest Job's --tap /
+	// --tap-netns flags, whose CLI validates them with the same rules.
+	// Reuse those validators so a request the dest binary would reject
+	// at startup fails validation instead.
+	if req.TapIface != "" {
+		if err := migration.ValidateTapIface(req.TapIface); err != nil {
+			return fmt.Errorf("tapIface: %w", err)
+		}
+	}
+	if req.TapNetns != "" {
+		if err := migration.ValidateTapNetns(req.TapNetns); err != nil {
+			return fmt.Errorf("tapNetns: %w", err)
 		}
 	}
 	return nil

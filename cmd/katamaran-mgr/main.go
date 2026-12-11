@@ -171,13 +171,21 @@ func main() {
 		exitCLI(2)
 	}
 	if !*skipLeaderElect {
-		if strings.TrimSpace(*leaderNamespace) == "" {
-			fmt.Fprintf(os.Stderr, "Error: --leader-namespace must not be empty\n\n")
+		// Trim before validating and assigning: the values become the
+		// Lease's namespace/name, so a padded value must be stored trimmed
+		// or the apiserver rejects a name the flag appeared to accept.
+		// DNS validation matches the webhook-service/namespace checks
+		// below: a namespace is a DNS1123 label and a Lease name a DNS1123
+		// subdomain, and an invalid one can never be created.
+		*leaderNamespace = strings.TrimSpace(*leaderNamespace)
+		if errs := validation.IsDNS1123Label(*leaderNamespace); len(errs) > 0 {
+			fmt.Fprintf(os.Stderr, "Error: invalid --leader-namespace %q: %s\n\n", *leaderNamespace, strings.Join(errs, "; "))
 			printUsage(os.Stderr)
 			exitCLI(2)
 		}
-		if strings.TrimSpace(*leaderName) == "" {
-			fmt.Fprintf(os.Stderr, "Error: --leader-name must not be empty\n\n")
+		*leaderName = strings.TrimSpace(*leaderName)
+		if errs := validation.IsDNS1123Subdomain(*leaderName); len(errs) > 0 {
+			fmt.Fprintf(os.Stderr, "Error: invalid --leader-name %q: %s\n\n", *leaderName, strings.Join(errs, "; "))
 			printUsage(os.Stderr)
 			exitCLI(2)
 		}

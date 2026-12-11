@@ -152,11 +152,17 @@ func main() {
 	if code, handled := common.Act(fs, "katamaran-factory", os.Stdout, os.Stderr, printUsage); handled {
 		exitCLI(code)
 	}
+	// TrimSpace matches katamaran-mgr's --leader-namespace check: a
+	// whitespace-only path is not a usable socket/watch directory, and
+	// accepting it would create a literal "  " socket that no client
+	// configured with the same flag value intends to dial.
+	*listen = strings.TrimSpace(*listen)
 	if *listen == "" {
 		fmt.Fprintf(os.Stderr, "Error: --listen must not be empty\n\n")
 		printUsage(os.Stderr)
 		exitCLI(2)
 	}
+	*watchDir = strings.TrimSpace(*watchDir)
 	if *watchDir == "" {
 		fmt.Fprintf(os.Stderr, "Error: --watch-dir must not be empty\n\n")
 		printUsage(os.Stderr)

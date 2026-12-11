@@ -92,7 +92,9 @@ var validIfaceName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._@:\-]{0,14}$`)
 // or /var/run/netns/<name>. Only allows alphanumerics and common path characters.
 var validNetnsPath = regexp.MustCompile(`^/[a-zA-Z0-9][a-zA-Z0-9/_.\-]*$`)
 
-// validateTapIface checks that name is a valid Linux network interface name.
+// ValidateTapIface checks that name is a valid Linux network interface name.
+func ValidateTapIface(name string) error { return validateTapIface(name) }
+
 func validateTapIface(name string) error {
 	if !validIfaceName.MatchString(name) {
 		return fmt.Errorf("invalid tap interface name: %q", name)
@@ -106,7 +108,9 @@ func validateTapIface(name string) error {
 // below then narrows it to ASCII anyway.
 const maxNetnsPathLen = 256
 
-// validateTapNetns checks that path is a safe network namespace path.
+// ValidateTapNetns checks that path is a safe network namespace path.
+func ValidateTapNetns(path string) error { return validateTapNetns(path) }
+
 func validateTapNetns(path string) error {
 	if len(path) > maxNetnsPathLen {
 		return fmt.Errorf("netns path too long: %d bytes (max %d)", len(path), maxNetnsPathLen)
