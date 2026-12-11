@@ -69,7 +69,10 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/maci0/katamaran/internal/adopt"
+	"github.com/maci0/katamaran/internal/buildinfo"
 )
+
+func buildinfoVersion() string { return buildinfo.Version }
 
 const (
 	// adoptedCgroupRoot is where Approach E step 1's surviveContainerExit
@@ -99,6 +102,27 @@ const (
 )
 
 func main() {
+	// Human probe before any log setup: --help/--version on stdout, exit 0,
+	// no log-file errors on stderr. Only a lone flag counts, so
+	// `start --help` still reaches runStart untouched.
+	if len(os.Args) >= 2 {
+		switch os.Args[1] {
+		case "--help", "-h", "help":
+			if len(os.Args) != 2 {
+				fmt.Fprintf(os.Stderr, "Error: unexpected arguments: %s\n", strings.Join(os.Args[2:], " "))
+				os.Exit(2)
+			}
+			fmt.Fprintf(os.Stdout, "Usage: containerd-shim-katamaran-adopted-v2 [start|delete]\n\ncontainerd shim v2 for katamaran-adopted pods. Invoked by containerd as `start` or `delete`; the only other supported invocation is this help/version probe. No schema or -o/--output: this is not a user CLI.\n\nOptions:\n  -h, --help       Show this help and exit\n  -v, --version    Show version and exit\n")
+			os.Exit(0)
+		case "--version", "-v", "version":
+			if len(os.Args) != 2 {
+				fmt.Fprintf(os.Stderr, "Error: unexpected arguments: %s\n", strings.Join(os.Args[2:], " "))
+				os.Exit(2)
+			}
+			fmt.Fprintf(os.Stdout, "containerd-shim-katamaran-adopted-v2 %s\n", buildinfoVersion())
+			os.Exit(0)
+		}
+	}
 	// Default the log sink to stderr so the shim is never blind: containerd
 	// captures shim stderr into its own logs. stdout must stay clean (the
 	// start command writes the ttrpc address there). Prefer the on-disk log

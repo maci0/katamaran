@@ -126,14 +126,28 @@ func versionCommand() Command {
 }
 
 func globalArgs() []Arg {
-	return []Arg{{
-		Name:        "--output",
-		Short:       "-o",
-		Type:        "string",
-		Enum:        []string{"auto", "text", "json"},
-		Default:     "auto",
-		Description: "Output format: auto, text, or json. auto stays text when piped. Log format stays on stderr.",
-	}}
+	return []Arg{
+		{
+			Name:        "--output",
+			Short:       "-o",
+			Type:        "string",
+			Enum:        []string{"auto", "text", "json"},
+			Default:     "auto",
+			Description: "Output format: auto, text, or json. auto stays text when piped. Log format stays on stderr.",
+		},
+		{
+			Name:        "--help",
+			Short:       "-h",
+			Type:        "boolean",
+			Description: "Show help and exit.",
+		},
+		{
+			Name:        "--version",
+			Short:       "-v",
+			Type:        "boolean",
+			Description: "Show version and exit.",
+		},
+	}
 }
 
 // TakeOutput removes -o / --output from args. mode is auto when the flag is
@@ -208,12 +222,32 @@ func Gate(args []string, stdout, stderr io.Writer, name, version string, doc Doc
 		case len(rest) == 1:
 			usageFn(stdout)
 			return mode, nil, 0, true
-		case len(rest) == 2 && rest[1] == "schema":
-			fmt.Fprintf(stdout, "usage: %s schema [command]\n", name)
+		case len(rest) == 2 && isHelpArg(rest[1]):
+			usageFn(stdout)
 			return mode, nil, 0, true
-		case len(rest) == 2 && rest[1] == "version":
-			fmt.Fprintf(stdout, "usage: %s version\n", name)
+		case len(rest) >= 2 && rest[1] == "schema":
+			if len(rest) == 2 {
+				fmt.Fprintf(stdout, "usage: %s schema [command]\n", name)
+				return mode, nil, 0, true
+			}
+			fmt.Fprintf(stderr, "Error: unexpected arguments: %s\nusage: %s schema [command]\n", strings.Join(rest[2:], " "), name)
+			return mode, nil, 2, true
+		case len(rest) >= 2 && rest[1] == "version":
+			if len(rest) == 2 {
+				fmt.Fprintf(stdout, "usage: %s version\n", name)
+				return mode, nil, 0, true
+			}
+			fmt.Fprintf(stderr, "Error: unexpected arguments: %s\nusage: %s version\n", strings.Join(rest[2:], " "), name)
+			return mode, nil, 2, true
+		case len(rest) == 2 && isCommand(doc, rest[1]):
+			// The main command has no subcommand word (serve/migrate/run/
+			// attach are invoked bare), so its help is the full usage.
+			usageFn(stdout)
 			return mode, nil, 0, true
+		case len(rest) > 2 && isCommand(doc, rest[1]):
+			fmt.Fprintf(stderr, "Error: unexpected arguments: %s\n\n", strings.Join(rest[2:], " "))
+			usageFn(stderr)
+			return mode, nil, 2, true
 		default:
 			fmt.Fprintf(stderr, "Error: unknown help topic: %s\n\n", strings.Join(rest[1:], " "))
 			usageFn(stderr)
@@ -224,12 +258,20 @@ func Gate(args []string, stdout, stderr io.Writer, name, version string, doc Doc
 		return mode, nil, Emit(stdout, stderr, doc, rest[1:]), true
 	}
 	if len(rest) > 0 && rest[0] == "version" {
-		if len(rest) != 1 {
-			fmt.Fprintf(stderr, "Error: unexpected arguments: %s\n", strings.Join(rest[1:], " "))
+		if len(rest) == 1 {
+			writeVersion(stdout, mode, name, version)
+			return mode, nil, 0, true
+		}
+		if isHelpArg(rest[1]) {
+			if len(rest) == 2 {
+				fmt.Fprintf(stdout, "usage: %s version\n", name)
+				return mode, nil, 0, true
+			}
+			fmt.Fprintf(stderr, "Error: unexpected arguments: %s\nusage: %s version\n", strings.Join(rest[2:], " "), name)
 			return mode, nil, 2, true
 		}
-		writeVersion(stdout, mode, name, version)
-		return mode, nil, 0, true
+		fmt.Fprintf(stderr, "Error: unexpected arguments: %s\nusage: %s version\n", strings.Join(rest[1:], " "), name)
+		return mode, nil, 2, true
 	}
 	return mode, rest, 0, false
 }
@@ -242,11 +284,28 @@ func writeVersion(stdout io.Writer, mode, name, version string) {
 	fmt.Fprintf(stdout, "%s %s\n", name, version)
 }
 
+func isHelpArg(arg string) bool {
+	return arg == "--help" || arg == "-h" || arg == "help"
+}
+
+func isCommand(doc Doc, name string) bool {
+	for _, cmd := range doc.Commands {
+		if cmd.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
 // Emit writes the spec, or a usage line for schema --help.
 func Emit(stdout, stderr io.Writer, doc Doc, path []string) int {
 	for i, part := range path {
-		if part == "--help" || part == "-h" || part == "help" {
-			if len(path) == 1 {
+		if isHelpArg(part) {
+			if i == len(path)-1 {
+				if _, err := Render(doc, path[:i]); err != nil {
+					fmt.Fprintf(stderr, "Error: unknown command: %s\nusage: %s schema [command]\n", strings.Join(path[:i], " "), doc.Name)
+					return 2
+				}
 				fmt.Fprintf(stdout, "usage: %s schema [command]\n", doc.Name)
 				return 0
 			}
