@@ -466,7 +466,7 @@ cross-check: check-go
 		printf 'cross-check: %s build\n' "$$target"; \
 		GOOS="$${target%%/*}" GOARCH="$${target##*/}" CGO_ENABLED=0 GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go build ./cmd/... ./internal/...; \
 		printf 'cross-check: %s vet\n' "$$target"; \
-		GOOS="$${target%%/*}" GOARCH="$${target##*/}" CGO_ENABLED=0 GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go vet ./...; \
+		GOOS="$${target%%/*}" GOARCH="$${target##*/}" CGO_ENABLED=0 GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go vet -composites.whitelist=false -stdversion=true ./...; \
 	done
 
 # Run fuzz test seed corpus (instant, validates seeds across every package)

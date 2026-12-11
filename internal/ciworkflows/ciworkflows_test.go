@@ -736,7 +736,7 @@ func TestAnalyzerPostureIsBlocking(t *testing.T) {
 			t.Errorf("biome.json must pin %s at error severity", want)
 		}
 	}
-	for _, rule := range []string{"noEmptyPattern", "noUselessCatch", "noImgElement", "useAltText"} {
+	for _, rule := range []string{"noEmptyPattern", "noUselessCatch", "noImgElement", "useAltText", "noEqualsToNull", "noConstantBinaryExpressions", "useAwait", "noUselessReturn", "noNoninteractiveElementInteractions"} {
 		if n := strings.Count(biomeJSON, `"`+rule+`": "error"`); n < 2 {
 			t.Errorf("biome.json: %s must be error in base and index.html override, found %d", rule, n)
 		}
@@ -1126,7 +1126,7 @@ func TestCrossCheckMirrorsCI(t *testing.T) {
 		"for target in " + targets,
 		"CGO_ENABLED=0",
 		"go build ./cmd/... ./internal/...",
-		"go vet ./...",
+		"go vet -composites.whitelist=false -stdversion=true ./...",
 		"gofmt -s -w",
 		"module cache populated",
 	} {

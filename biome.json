@@ -11,6 +11,7 @@
     "rules": {
       "preset": "recommended",
       "a11y": {
+        "noNoninteractiveElementInteractions": "error",
         "useAltText": "error",
         "useButtonType": "error",
         "useKeyWithClickEvents": "error"
@@ -20,6 +21,7 @@
         "noCommaOperator": "error",
         "noExtraBooleanCast": "error",
         "noUselessCatch": "error",
+        "noUselessReturn": "error",
         "noUselessConstructor": "error",
         "noUselessEmptyExport": "error",
         "noUselessFragments": "error",
@@ -72,10 +74,13 @@
           "level": "error",
           "options": { "allow": ["warn", "error"] }
         },
+        "noConstantBinaryExpressions": "error",
         "noDoubleEquals": "error",
+        "noEqualsToNull": "error",
         "noExplicitAny": "error",
         "noFallthroughSwitchClause": "error",
-        "noGlobalIsNan": "error"
+        "noGlobalIsNan": "error",
+        "useAwait": "error"
       }
     }
   },
@@ -102,6 +107,7 @@
       "linter": {
         "rules": {
           "a11y": {
+            "noNoninteractiveElementInteractions": "error",
             "noNoninteractiveTabindex": "off",
             "useAltText": "error",
             "useButtonType": "error",
@@ -114,6 +120,7 @@
             "noExtraBooleanCast": "error",
             "noImportantStyles": "off",
             "noUselessCatch": "error",
+            "noUselessReturn": "error",
             "noUselessConstructor": "error",
             "noUselessEmptyExport": "error",
             "noUselessFragments": "error",
@@ -167,10 +174,13 @@
               "level": "error",
               "options": { "allow": ["warn", "error"] }
             },
+            "noConstantBinaryExpressions": "error",
             "noDoubleEquals": "error",
+            "noEqualsToNull": "error",
             "noExplicitAny": "error",
             "noFallthroughSwitchClause": "error",
-            "noGlobalIsNan": "error"
+            "noGlobalIsNan": "error",
+            "useAwait": "error"
           }
         }
       }
