@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -42,6 +43,14 @@ type ProgressEntry struct {
 // ProgressSnapshot returns the current per-migration progress samples.
 // A nil snapshot renders no per-migration series.
 type ProgressSnapshot func() map[string]ProgressEntry
+
+// readinessCacheTTL memoizes the last successful dependency check:
+// kubelet beats /readyz every periodSeconds (10s in deploy/manager.yaml),
+// and a manual curl in the same window would otherwise each pay another
+// apiserver round trip. Half a probe period, mirroring the dashboard's
+// readyzCacheTTL; failures are never cached, so an outage surfaces on
+// the next probe.
+const readinessCacheTTL = 5 * time.Second
 
 // ServeDebug exposes /healthz, /readyz, and /metrics. /debug/vars (expvar)
 // is added only when enableDebug is set: it dumps runtime memstats and
@@ -161,7 +170,20 @@ func debugMuxAllowedMethods(enableDebug bool) map[string]string {
 // down puts a pod in the webhook Service's endpoints that answers every
 // request with an error. GET (not HEAD) because the apiserver answers
 // /readyz with a body whose verb differs by version.
+//
+// A successful check is memoized for readinessCacheTTL (see there): kubelet
+// plus a manual curl in the same window need not each pay an apiserver
+// round trip. Failures are never cached, so an outage is reported on the
+// next probe. The check is the per-mux singleton DebugMux serves, so the
+// cache state lives in this closure, not in globals.
 func APIServerReachable(kube kubernetes.Interface) DependencyCheck {
+	return apiServerReachable(kube, time.Now)
+}
+
+// apiServerReachable is APIServerReachable on an injected clock: the
+// memoized-success stamp reads clock() so a test can cross the TTL
+// without sleeping it. Nil clock falls back to time.Now.
+func apiServerReachable(kube kubernetes.Interface, clock func() time.Time) DependencyCheck {
 	if kube == nil {
 		return nil
 	}
@@ -169,9 +191,58 @@ func APIServerReachable(kube kubernetes.Interface) DependencyCheck {
 	if rest == nil {
 		return nil
 	}
-	return func(ctx context.Context) error {
-		return rest.Get().AbsPath("/readyz").Do(ctx).Error()
+	if clock == nil {
+		clock = time.Now
 	}
+	var mu sync.Mutex
+	var okAt time.Time
+	return func(ctx context.Context) error {
+		mu.Lock()
+		cached := !okAt.IsZero() && clock().Sub(okAt) < readinessCacheTTL
+		mu.Unlock()
+		if cached {
+			return nil
+		}
+		if err := rest.Get().AbsPath("/readyz").Do(ctx).Error(); err != nil {
+			return err
+		}
+		mu.Lock()
+		okAt = clock()
+		mu.Unlock()
+		return nil
+	}
+}
+
+type metricSpec struct {
+	help, kind string
+}
+
+// prometheusMetricSpecs is the static help/kind table for
+// ServePrometheusMetrics, hoisted to package level: Prometheus scrapes
+// /metrics on an interval for the process's life, and rebuilding this
+// 20-entry map per scrape was pure allocation churn on that cadence.
+// The table is read-only after init.
+var prometheusMetricSpecs = map[string]metricSpec{
+	"katamaran_migrations_dispatched_total":                      {"Migrations the controller has dispatched (Apply succeeded).", "counter"},
+	"katamaran_migrations_succeeded_total":                       {"Migrations that reached PhaseSucceeded.", "counter"},
+	"katamaran_migrations_failed_total":                          {"Migrations that reached PhaseFailed.", "counter"},
+	"katamaran_migrations_recovered_total":                       {"Migrations the controller resumed observing after a restart.", "counter"},
+	"katamaran_migrations_resumed_total":                         {"Migrations whose dest Job was (re-)created via Orchestrator.Resume during restart recovery.", "counter"},
+	"katamaran_migrations_deleted_total":                         {"Migration CRs the controller cleaned up via finalizer.", "counter"},
+	"katamaran_migrations_inflight":                              {"Migrations currently in a non-terminal phase.", "gauge"},
+	"katamaran_migrations_reconcile_errors_total":                {"Reconcile loop errors observed since startup.", "counter"},
+	"katamaran_migrations_status_patch_errors_total":             {"Migration status subresource patch failures observed since startup.", "counter"},
+	"katamaran_migrations_terminal_status_patch_exhausted_total": {"Terminal phase writes that exhausted their retry budget, leaving the Migration CR in a non-terminal phase.", "counter"},
+	"katamaran_migrations_watch_lost_total":                      {"Watch channels that closed before reaching a terminal phase.", "counter"},
+	"katamaran_migrations_worker_panics_total":                   {"Recovered panics in dispatch/recover goroutines.", "counter"},
+	"katamaran_migrations_worker_busy":                           {"Dispatch/recover worker slots currently occupied (capacity 32).", "gauge"},
+	"katamaran_migrations_worker_saturated_total":                {"Reconciles skipped because all dispatch/recover worker slots were occupied.", "counter"},
+	"katamaran_migrations_duration_ms_total":                     {"Sum of completed migration durations in milliseconds (dispatch-timed outcomes).", "counter"},
+	"katamaran_webhook_admissions_total":                         {"Admission webhook requests handled.", "counter"},
+	"katamaran_webhook_denied_total":                             {"Pod creations denied by the admission webhook.", "counter"},
+	"katamaran_readiness_failures_total":                         {"Readiness checks that failed because the apiserver dependency was unavailable.", "counter"},
+	"katamaran_webhook_fail_open_total":                          {"Admission webhook requests that failed internally and fell through to allow (failurePolicy=Ignore).", "counter"},
+	"katamaran_webhook_duration_ms_total":                        {"Sum of observed admission webhook request durations in milliseconds.", "counter"},
 }
 
 // ServePrometheusMetrics writes controller expvar counters in Prometheus
@@ -179,34 +250,8 @@ func APIServerReachable(kube kubernetes.Interface) DependencyCheck {
 func ServePrometheusMetrics(w http.ResponseWriter, _ *http.Request, progress ...ProgressSnapshot) {
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-
-	type metricSpec struct {
-		help, kind string
-	}
-	specs := map[string]metricSpec{
-		"katamaran_migrations_dispatched_total":                      {"Migrations the controller has dispatched (Apply succeeded).", "counter"},
-		"katamaran_migrations_succeeded_total":                       {"Migrations that reached PhaseSucceeded.", "counter"},
-		"katamaran_migrations_failed_total":                          {"Migrations that reached PhaseFailed.", "counter"},
-		"katamaran_migrations_recovered_total":                       {"Migrations the controller resumed observing after a restart.", "counter"},
-		"katamaran_migrations_resumed_total":                         {"Migrations whose dest Job was (re-)created via Orchestrator.Resume during restart recovery.", "counter"},
-		"katamaran_migrations_deleted_total":                         {"Migration CRs the controller cleaned up via finalizer.", "counter"},
-		"katamaran_migrations_inflight":                              {"Migrations currently in a non-terminal phase.", "gauge"},
-		"katamaran_migrations_reconcile_errors_total":                {"Reconcile loop errors observed since startup.", "counter"},
-		"katamaran_migrations_status_patch_errors_total":             {"Migration status subresource patch failures observed since startup.", "counter"},
-		"katamaran_migrations_terminal_status_patch_exhausted_total": {"Terminal phase writes that exhausted their retry budget, leaving the Migration CR in a non-terminal phase.", "counter"},
-		"katamaran_migrations_watch_lost_total":                      {"Watch channels that closed before reaching a terminal phase.", "counter"},
-		"katamaran_migrations_worker_panics_total":                   {"Recovered panics in dispatch/recover goroutines.", "counter"},
-		"katamaran_migrations_worker_busy":                           {"Dispatch/recover worker slots currently occupied (capacity 32).", "gauge"},
-		"katamaran_migrations_worker_saturated_total":                {"Reconciles skipped because all dispatch/recover worker slots were occupied.", "counter"},
-		"katamaran_migrations_duration_ms_total":                     {"Sum of completed migration durations in milliseconds (dispatch-timed outcomes).", "counter"},
-		"katamaran_webhook_admissions_total":                         {"Admission webhook requests handled.", "counter"},
-		"katamaran_webhook_denied_total":                             {"Pod creations denied by the admission webhook.", "counter"},
-		"katamaran_readiness_failures_total":                         {"Readiness checks that failed because the apiserver dependency was unavailable.", "counter"},
-		"katamaran_webhook_fail_open_total":                          {"Admission webhook requests that failed internally and fell through to allow (failurePolicy=Ignore).", "counter"},
-		"katamaran_webhook_duration_ms_total":                        {"Sum of observed admission webhook request durations in milliseconds.", "counter"},
-	}
 	expvar.Do(func(kv expvar.KeyValue) {
-		spec, ok := specs[kv.Key]
+		spec, ok := prometheusMetricSpecs[kv.Key]
 		if !ok {
 			return
 		}

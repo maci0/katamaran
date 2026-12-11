@@ -9,10 +9,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/maci0/katamaran/internal/httpserve"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
 )
 
 func TestDebugReadinessDuringShutdown(t *testing.T) {
@@ -114,6 +117,56 @@ func TestAPIServerReachableDisabledWithoutClient(t *testing.T) {
 	t.Parallel()
 	if got := APIServerReachable(nil); got != nil {
 		t.Fatalf("APIServerReachable(nil) = %v, want nil", got)
+	}
+}
+
+// TestAPIServerReachableCachesSuccess pins the readinessCacheTTL memo:
+// a second check inside the TTL must not pay another apiserver round
+// trip, while a failed check is never cached (the outage surfaces on
+// the next probe, here by flipping the server down and back up).
+func TestAPIServerReachableCachesSuccess(t *testing.T) {
+	t.Parallel()
+	var hits atomic.Int64
+	up := atomic.Bool{}
+	up.Store(true)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		if !up.Load() {
+			http.Error(w, "down", http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer srv.Close()
+	kube, err := kubernetes.NewForConfig(&rest.Config{Host: srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	check := apiServerReachable(kube, func() time.Time { return now })
+	if check == nil {
+		t.Fatal("APIServerReachable with a client returned nil")
+	}
+	ctx := context.Background()
+	if err := check(ctx); err != nil {
+		t.Fatalf("first check: %v", err)
+	}
+	if err := check(ctx); err != nil {
+		t.Fatalf("cached check: %v", err)
+	}
+	if got := hits.Load(); got != 1 {
+		t.Fatalf("apiserver hits after two checks within TTL = %d, want 1", got)
+	}
+	// Failures are never cached: once the TTL lapses the outage must
+	// surface, and recovery must be seen on the probe right after.
+	up.Store(false)
+	now = now.Add(readinessCacheTTL + time.Millisecond)
+	if err := check(ctx); err == nil {
+		t.Fatal("check after TTL expiry during outage returned nil, want error")
+	}
+	up.Store(true)
+	if err := check(ctx); err != nil {
+		t.Fatalf("check after recovery: %v", err)
 	}
 }
 

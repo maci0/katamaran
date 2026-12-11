@@ -364,12 +364,10 @@ func (n *native) scrapeResultMarker(ctx context.Context, srcJob, knownPod string
 			return res, found
 		}
 	}
-	tailLines := int64(200)
-	limitBytes := int64(logScannerMaxBuf)
 	stream, err := n.client.CoreV1().Pods(n.namespace).GetLogs(pod, &corev1.PodLogOptions{
 		Container:  "katamaran",
-		TailLines:  &tailLines,
-		LimitBytes: &limitBytes,
+		TailLines:  &scrapeTailLines,
+		LimitBytes: &scrapeLimitBytes,
 	}).Stream(ctx)
 	if err != nil {
 		slog.Debug("Final status scrape: source pod log unavailable", "pod", pod, "error", err)

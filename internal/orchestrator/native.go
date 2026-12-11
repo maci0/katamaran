@@ -212,6 +212,15 @@ const finalScrapeTimeout = 5 * time.Second
 // beyond the cap are dead weight on a multi-hour migration.
 const tailProgressSeenCap = 1024
 
+// scrapeTailLines/scrapeLimitBytes bound scrapeResultMarker's one-shot
+// log fetch. Hoisted to package level so the final-scrape path does not
+// allocate fresh option values per call; the client copies them into
+// query parameters and never mutates the pointees.
+var (
+	scrapeTailLines  int64 = 200
+	scrapeLimitBytes       = int64(logScannerMaxBuf)
+)
+
 func newFromClient(c kubernetes.Interface) *native {
 	n := &native{
 		client:    c,
