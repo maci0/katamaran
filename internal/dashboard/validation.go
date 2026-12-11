@@ -90,7 +90,7 @@ func init() {
 }
 
 func blockedTargetIP(ip net.IP) bool {
-	if ip == nil {
+	if len(ip) == 0 {
 		return true
 	}
 	// Normalize IPv4-in-IPv6 so ::ffff:127.0.0.1 cannot bypass the v4

@@ -339,7 +339,7 @@ fuzz:
 
 # Run actual fuzzing for 30s per target. Each target is its own
 # prerequisite so `make -j4 fuzz-long` runs four targets at a time instead
-# of 31 serial 30s runs (~15 min wall). Targets write only their own
+# of 33 serial 30s runs (~16 min wall). Targets write only their own
 # testdata/fuzz/<name>/ corpus on a crasher, so parallel targets never
 # share an output path. Serial `make fuzz-long` still runs every target
 # exactly once; -j only overlaps them.
@@ -350,12 +350,14 @@ FUZZ_LONG_TARGETS := fuzz-qmp-ResponseUnmarshal fuzz-qmp-ClientProtocol \
 	fuzz-migration-FindSrcSandboxDir fuzz-migration-ParsePodRef \
 	fuzz-migration-TransformCmdline fuzz-migration-EmitVMConfigFrom \
 	fuzz-migration-RecordSandboxMatches fuzz-migration-ScanPodLogMarkers \
-	fuzz-hotplug-HasBlockdev fuzz-factory-WatcherScanMeta \
+	fuzz-migration-DecodePodLogVMConfigMarkers fuzz-hotplug-HasBlockdev \
+	fuzz-factory-WatcherScanMeta \
 	fuzz-orchestrator-ValidateSafeArgValue fuzz-orchestrator-ParseProgressFields \
 	fuzz-orchestrator-ParseInt64 fuzz-orchestrator-PhaseFromMarker \
 	fuzz-controller-SpecToRequest fuzz-dashboard-SplitTarget \
 	fuzz-dashboard-ValidTargetPort fuzz-dashboard-ValidFormValue \
 	fuzz-dashboard-HandleMigrate fuzz-dashboard-HandleStatus \
+	fuzz-dashboard-BlockedTargetIP \
 	fuzz-sandboxpersist-FindSandboxPersist fuzz-orchestratorcmd-ReadRequest \
 	fuzz-mgr-HandleAdmit fuzz-shim-ValidAdoptedSandboxID \
 	fuzz-shim-DecodeAdoptedSandboxID
@@ -390,6 +392,8 @@ fuzz-migration-RecordSandboxMatches:
 	go test ./internal/migration/ -fuzz=FuzzRecordSandboxMatches -fuzztime=30s
 fuzz-migration-ScanPodLogMarkers:
 	go test ./internal/migration/ -fuzz=FuzzScanPodLogMarkers -fuzztime=30s
+fuzz-migration-DecodePodLogVMConfigMarkers:
+	go test ./internal/migration/ -fuzz=FuzzDecodePodLogVMConfigMarkers -fuzztime=30s
 fuzz-hotplug-HasBlockdev:
 	go test ./internal/hotplug/ -fuzz=FuzzHasBlockdev -fuzztime=30s
 fuzz-factory-WatcherScanMeta:
@@ -414,6 +418,8 @@ fuzz-dashboard-HandleMigrate:
 	go test ./internal/dashboard/ -fuzz=FuzzHandleMigrate -fuzztime=30s
 fuzz-dashboard-HandleStatus:
 	go test ./internal/dashboard/ -fuzz=FuzzHandleStatus -fuzztime=30s
+fuzz-dashboard-BlockedTargetIP:
+	go test ./internal/dashboard/ -fuzz=FuzzBlockedTargetIP -fuzztime=30s
 fuzz-sandboxpersist-FindSandboxPersist:
 	go test ./internal/sandboxpersist/ -fuzz=FuzzFindSandboxPersist -fuzztime=30s
 fuzz-orchestratorcmd-ReadRequest:
