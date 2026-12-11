@@ -15,18 +15,13 @@ updates:
       gomod:
         patterns: ["*"]
         update-types: ["minor", "patch"]
+  # No docker entry for /scripts: build-minikube-modules.sh generates
+  # its builder Dockerfile inline (heredoc in a temp dir), so there is
+  # no Dockerfile* file under /scripts for Dependabot's docker
+  # ecosystem to scan; a /scripts entry would silently never fire.
+  # Bump that inline ubuntu digest by hand with the noble bounds.
   - package-ecosystem: docker
     directory: /
-    schedule:
-      interval: weekly
-    groups:
-      docker:
-        patterns: ["*"]
-  # scripts/build-minikube-modules.sh generates its builder Dockerfile
-  # inline (heredoc); Dependabot's docker ecosystem only scans real
-  # Dockerfile* files, so the ubuntu pin there needs its own entry.
-  - package-ecosystem: docker
-    directory: /scripts
     schedule:
       interval: weekly
     groups:
