@@ -154,7 +154,11 @@ func RunSource(ctx context.Context, cfg SourceConfig) error {
 		// apiserver (--replay-cmdline-from-pod), avoiding a separate file
 		// staging step for in-cluster orchestration.
 		if cmdlineBytes, err := os.ReadFile(cfg.EmitCmdlineTo); err != nil {
-			slog.Warn("Failed to read captured cmdline for KATAMARAN_CMDLINE_B64; in-pod-log replay will fail", "error", err, "path", cfg.EmitCmdlineTo)
+			// Fail here, before any QMP work or dest sleep: the comment on
+			// CmdlineAtMarker above already establishes both markers are
+			// load-bearing, and warning-then-continuing only moves the
+			// failure to dest's 5-minute pod-log fetch timeout.
+			return fmt.Errorf("read captured cmdline file %s for %s marker: %w", cfg.EmitCmdlineTo, CmdlineB64Marker, err)
 		} else {
 			if err := writeMarker(out, "%s%s\n", CmdlineB64Marker, base64.StdEncoding.EncodeToString(cmdlineBytes)); err != nil {
 				return fmt.Errorf("emitting %s marker: %w", CmdlineB64Marker, err)

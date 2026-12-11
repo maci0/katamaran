@@ -36,7 +36,7 @@ var sandboxUUIDRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
 // namespace of the given PID contains the given IP address on any interface.
 type procFS interface {
 	PIDsForSandboxes(uuids []string) map[string]int
-	NetnsHasIP(pid int, ip string) (bool, error)
+	NetnsHasIP(ctx context.Context, pid int, ip string) (bool, error)
 }
 
 // Resolved is the output of sandbox resolution: the matched sandbox UUID and
@@ -54,7 +54,7 @@ type Resolved struct {
 // Sandboxes whose PID lookup fails and NetnsHasIP errors for individual
 // entries are tolerated and logged so that a single transient failure (e.g.
 // a sandbox that has just been torn down) does not abort the whole scan.
-func resolveSandbox(root string, p procFS, podIP string) (Resolved, error) {
+func resolveSandbox(ctx context.Context, root string, p procFS, podIP string) (Resolved, error) {
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		return Resolved{}, fmt.Errorf("read %s: %w", root, err)
@@ -75,7 +75,7 @@ func resolveSandbox(root string, p procFS, podIP string) (Resolved, error) {
 			slog.Warn("No QEMU process found for sandbox; skipping", "sandbox", uuid)
 			continue
 		}
-		ok, err := p.NetnsHasIP(pid, podIP)
+		ok, err := p.NetnsHasIP(ctx, pid, podIP)
 		if err != nil {
 			slog.Warn("NetnsHasIP failed; skipping", "sandbox", uuid, "pid", pid, "error", err)
 			continue
@@ -109,7 +109,7 @@ func resolvePodSandbox(ctx context.Context, namespace, name string) (podIP netip
 	if err != nil {
 		return netip.Addr{}, Resolved{}, fmt.Errorf("parse resolved pod IP %q: %w", ip, err)
 	}
-	res, err = resolveSandbox(sandboxRoot, procImpl, ip)
+	res, err = resolveSandbox(ctx, sandboxRoot, procImpl, ip)
 	if err != nil {
 		return netip.Addr{}, Resolved{}, fmt.Errorf("resolve sandbox: %w", err)
 	}
@@ -326,12 +326,12 @@ func (realProc) PIDsForSandboxes(uuids []string) map[string]int {
 // the previous implementation burned one OS thread per call (locked,
 // never unlocked, so Go had to spawn a replacement — unbounded thread
 // growth proportional to resolve calls over the process lifetime).
-func (realProc) NetnsHasIP(pid int, ip string) (bool, error) {
+func (realProc) NetnsHasIP(ctx context.Context, pid int, ip string) (bool, error) {
 	target := net.ParseIP(ip)
 	if target == nil {
 		return false, fmt.Errorf("invalid IP %q", ip)
 	}
-	return netnsHasIPViaNsenter(pid, ip)
+	return netnsHasIPViaNsenter(ctx, pid, ip)
 }
 
 // readProcCmdline reads a /proc/<pid>/cmdline file into the caller-owned
@@ -373,19 +373,24 @@ func readProcCmdline(path string, buf *[]byte) ([]byte, error) {
 	}
 }
 
-// netnsProbeTimeout bounds one nsenter probe. resolveSandbox probes
-// every candidate PID, and a hung nsenter/ip child would otherwise pin
-// its goroutine and pipe FDs (and the child itself) for the life of the
-// source process; CommandContext kills it at the deadline.
-const netnsProbeTimeout = 10 * time.Second
+// netnsTimeout bounds one `nsenter ... ip addr` lookup. The command is
+// external and local; without it a hung nsenter/ip child stalls sandbox
+// resolution (and the whole migration) until the Job deadline with no error.
+const netnsTimeout = 10 * time.Second
 
 // netnsHasIPViaNsenter is the seam for tests: it reports whether pid's
 // network namespace carries ip by running `nsenter -t <pid> -n ip addr`.
-var netnsHasIPViaNsenter = func(pid int, ip string) (bool, error) {
-	probeCtx, cancel := context.WithTimeout(context.Background(), netnsProbeTimeout)
+var netnsHasIPViaNsenter = func(ctx context.Context, pid int, ip string) (bool, error) {
+	cctx, cancel := context.WithTimeout(ctx, netnsTimeout)
 	defer cancel()
-	out, err := exec.CommandContext(probeCtx, "nsenter", "-t", strconv.Itoa(pid), "-n", "ip", "-brief", "addr").Output()
+	out, err := exec.CommandContext(cctx, "nsenter", "-t", strconv.Itoa(pid), "-n", "ip", "-brief", "addr").Output()
 	if err != nil {
+		if ctx.Err() != nil {
+			return false, fmt.Errorf("nsenter -t %d -n ip addr: %w", pid, ctx.Err())
+		}
+		if errors.Is(cctx.Err(), context.DeadlineExceeded) {
+			return false, fmt.Errorf("nsenter -t %d -n ip addr: timed out after %s: %w", pid, netnsTimeout, err)
+		}
 		return false, fmt.Errorf("nsenter -t %d -n ip addr: %w", pid, err)
 	}
 	// `ip -brief addr` prints one line per interface with space-separated

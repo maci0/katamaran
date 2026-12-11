@@ -40,7 +40,7 @@ func (f *fakeProc) PIDsForSandboxes(uuids []string) map[string]int {
 	return out
 }
 
-func (f *fakeProc) NetnsHasIP(pid int, ip string) (bool, error) {
+func (f *fakeProc) NetnsHasIP(_ context.Context, pid int, ip string) (bool, error) {
 	if f.netnsErr != nil {
 		if err, ok := f.netnsErr[pid]; ok {
 			return false, err
@@ -80,7 +80,7 @@ func TestResolveSandboxByPodIP_SingleMatch(t *testing.T) {
 		},
 	}
 
-	got, err := resolveSandbox(root, fp, "10.0.0.5")
+	got, err := resolveSandbox(context.Background(), root, fp, "10.0.0.5")
 	if err != nil {
 		t.Fatalf("resolveSandbox returned error: %v", err)
 	}
@@ -101,7 +101,7 @@ func TestResolveSandboxByPodIP_NoMatch(t *testing.T) {
 		hasIP: map[int]bool{11: false, 22: false},
 	}
 
-	_, err := resolveSandbox(root, fp, "10.0.0.42")
+	_, err := resolveSandbox(context.Background(), root, fp, "10.0.0.42")
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
@@ -127,7 +127,7 @@ func TestResolveSandboxByPodIP_AmbiguousMatch(t *testing.T) {
 		},
 	}
 
-	_, err := resolveSandbox(root, fp, "10.0.0.7")
+	_, err := resolveSandbox(context.Background(), root, fp, "10.0.0.7")
 	if err == nil {
 		t.Fatal("expected ambiguous error, got nil")
 	}

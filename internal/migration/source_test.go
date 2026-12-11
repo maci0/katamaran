@@ -1249,7 +1249,7 @@ func (f fakeProcFS) PIDsForSandboxes(uuids []string) map[string]int {
 	return out
 }
 
-func (f fakeProcFS) NetnsHasIP(pid int, ip string) (bool, error) {
+func (f fakeProcFS) NetnsHasIP(_ context.Context, pid int, ip string) (bool, error) {
 	if f.netnsErr != nil {
 		return false, f.netnsErr
 	}
