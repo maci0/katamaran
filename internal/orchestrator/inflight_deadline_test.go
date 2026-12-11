@@ -9,6 +9,7 @@ import (
 	batchv1 "k8s.io/api/batch/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
+	clienttesting "k8s.io/client-go/testing"
 )
 
 // An activeDeadlineSeconds read back from the apiserver is an unvalidated
@@ -47,6 +48,17 @@ func TestInflightForSourcePod_HugeDeadlineIsNotTreatedAsExpired(t *testing.T) {
 	}
 	if id != MigrationID("abc123def456") {
 		t.Errorf("migration ID = %q, want %q", id, "abc123def456")
+	}
+	// The guard List must carry a page bound (asserted on the request:
+	// the fake clientset ignores Limit).
+	var limit int64
+	for _, a := range cs.Actions() {
+		if la, ok := a.(clienttesting.ListActionImpl); ok && la.GetResource().Resource == "jobs" {
+			limit = la.ListOptions.Limit
+		}
+	}
+	if limit != inflightPageSize {
+		t.Fatalf("inflight job list Limit = %d, want %d", limit, inflightPageSize)
 	}
 }
 

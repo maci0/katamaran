@@ -33,11 +33,13 @@ func TestRecoverStaleTerminalRevalidatedFresh(t *testing.T) {
 
 	// Every watch-cache probe reports the (stale) Completed dest Job;
 	// every fresh read reports nothing.
+	var limits []int64
 	kube.PrependReactor("list", "jobs", func(action clienttesting.Action) (bool, runtime.Object, error) {
 		la, ok := action.(clienttesting.ListActionImpl)
 		if !ok {
 			return false, nil, nil
 		}
+		limits = append(limits, la.ListOptions.Limit)
 		if la.ListOptions.ResourceVersion == "0" {
 			return true, &batchv1.JobList{Items: []batchv1.Job{completedDestJob(id)}}, nil
 		}
@@ -53,5 +55,14 @@ func TestRecoverStaleTerminalRevalidatedFresh(t *testing.T) {
 	phase, _, _ := unstructured.NestedString(got.Object, "status", "phase")
 	if phase == string(orchestrator.PhaseSucceeded) {
 		t.Fatalf("recovery patched Succeeded from a stale watch-cache terminal condition; fresh list had no dest Job")
+	}
+	// Both the per-tick probe and the fresh revalidation must be bounded.
+	if len(limits) == 0 {
+		t.Fatal("no job lists recorded")
+	}
+	for _, l := range limits {
+		if l != recoverPageSize {
+			t.Errorf("recover job list Limit = %d, want %d", l, recoverPageSize)
+		}
 	}
 }

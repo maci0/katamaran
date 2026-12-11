@@ -182,42 +182,54 @@ func (n *native) inflightForSourcePod(ctx context.Context, req Request) (Migrati
 	} else {
 		selector = SourcePodLabel + "=" + podName + "," + SourcePodNamespaceLabel + "=" + podNamespace
 	}
-	jobs, err := n.client.BatchV1().Jobs(n.namespace).List(ctx, metav1.ListOptions{
-		LabelSelector: selector,
-	})
-	if err != nil {
-		// A guard that cannot read the cluster must not silently hand out a
-		// fresh migration ID: that is exactly the duplicate this prevents.
-		return "", false, fmt.Errorf("list jobs for source pod %s/%s: %w", podNamespace, podName, err)
-	}
+	// Bounded pages: at most a handful of Jobs carry one migration-id
+	// selector, but an unpaginated List still transfers every matching
+	// Job in one response. The quorum read stays (see above); only the
+	// page size is new. Fake clientsets ignore Limit/Continue.
 	now := n.clockOrReal()
-	for i := range jobs.Items {
-		job := &jobs.Items[i]
-		if TerminalJobCondition(job) != "" {
-			continue
+	opts := metav1.ListOptions{LabelSelector: selector, Limit: inflightPageSize}
+	for {
+		jobs, err := n.client.BatchV1().Jobs(n.namespace).List(ctx, opts)
+		if err != nil {
+			// A guard that cannot read the cluster must not silently hand out a
+			// fresh migration ID: that is exactly the duplicate this prevents.
+			return "", false, fmt.Errorf("list jobs for source pod %s/%s: %w", podNamespace, podName, err)
 		}
-		// A zero CreationTimestamp means the apiserver has not stamped the
-		// object yet; only apply the deadline rule to a Job we can date.
-		// created is stamped by the apiserver (wall-only, second
-		// precision), now by this process, so Sub falls back to the
-		// wall difference: a local clock stepped back (NTP correction,
-		// unsynced node) yields a negative elapsed, which must read as
-		// "just created", never as any other failure mode -- a negative
-		// elapsed is <= any non-negative deadline, so the guard joins.
-		// A local clock stepped forward past the deadline reads a live
-		// Job as expired; client-go exposes no apiserver-time read to
-		// anchor against, so that residual stays bounded by node clock
-		// discipline (the Job's own activeDeadlineSeconds still kills
-		// the pods server-side regardless of what this guard concludes).
-		if created := job.CreationTimestamp.Time; !created.IsZero() {
-			if deadline := job.Spec.ActiveDeadlineSeconds; deadline != nil &&
-				now.Sub(created) > secondsAsDuration(*deadline) {
+		for i := range jobs.Items {
+			job := &jobs.Items[i]
+			if TerminalJobCondition(job) != "" {
 				continue
 			}
+			// A zero CreationTimestamp means the apiserver has not stamped the
+			// object yet; only apply the deadline rule to a Job we can date.
+			// created is stamped by the apiserver (wall-only, second
+			// precision), now by this process, so Sub falls back to the
+			// wall difference: a local clock stepped back (NTP correction,
+			// unsynced node) yields a negative elapsed, which must read as
+			// "just created", never as any other failure mode -- a negative
+			// elapsed is <= any non-negative deadline, so the guard joins.
+			// A local clock stepped forward past the deadline reads a live
+			// Job as expired; client-go exposes no apiserver-time read to
+			// anchor against, so that residual stays bounded by node clock
+			// discipline (the Job's own activeDeadlineSeconds still kills
+			// the pods server-side regardless of what this guard concludes).
+			if created := job.CreationTimestamp.Time; !created.IsZero() {
+				if deadline := job.Spec.ActiveDeadlineSeconds; deadline != nil &&
+					now.Sub(created) > secondsAsDuration(*deadline) {
+					continue
+				}
+			}
+			if id := MigrationID(job.Labels[MigrationIDLabel]); id != "" {
+				return id, true, nil
+			}
 		}
-		if id := MigrationID(job.Labels[MigrationIDLabel]); id != "" {
-			return id, true, nil
+		opts.Continue = jobs.GetContinue()
+		if opts.Continue == "" {
+			break
 		}
 	}
 	return "", false, nil
 }
+
+// inflightPageSize bounds one inflightForSourcePod List page.
+const inflightPageSize int64 = 500

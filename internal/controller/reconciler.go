@@ -371,7 +371,11 @@ func (r *Reconciler) tickOnce(ctx context.Context) {
 	}
 }
 
-const reconcilePageSize int64 = 500
+const (
+	reconcilePageSize int64 = 500
+	// recoverPageSize bounds each recover-loop Job List page (see recover).
+	recoverPageSize int64 = 500
+)
 
 func (r *Reconciler) reconcileAll(ctx context.Context) error {
 	opts := metav1.ListOptions{Limit: reconcilePageSize}
@@ -1035,9 +1039,13 @@ func (r *Reconciler) recover(ctx context.Context, key types.NamespacedName, obj 
 		// effects, so each one revalidates under a fresh (quorum) List
 		// before acting (see freshJobs below). A stale empty list must
 		// never be the sole evidence for "jobs disappeared".
+		// Bounded page: a migration-id selector matches at most the two
+		// Jobs of one migration, but the List repeats every PollInterval
+		// for up to StatusTimeout — cap each response at one page.
 		jobs, err := r.Kube.BatchV1().Jobs(orchestrator.DefaultJobNamespace).List(jobCtx, metav1.ListOptions{
 			LabelSelector:   selector,
 			ResourceVersion: "0",
+			Limit:           recoverPageSize,
 		})
 		if err != nil {
 			listJobErrs++
@@ -1057,6 +1065,7 @@ func (r *Reconciler) recover(ctx context.Context, key types.NamespacedName, obj 
 		freshJobs := func() (*batchv1.JobList, error) {
 			return r.Kube.BatchV1().Jobs(orchestrator.DefaultJobNamespace).List(jobCtx, metav1.ListOptions{
 				LabelSelector: selector,
+				Limit:         recoverPageSize,
 			})
 		}
 		classify := func(list *batchv1.JobList) (src, dest *batchv1.Job) {

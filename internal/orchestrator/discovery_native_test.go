@@ -58,6 +58,17 @@ func TestNativeDiscoverer_ListKataPods(t *testing.T) {
 			t.Fatalf("non-kata pod leaked: %+v", p)
 		}
 	}
+	// The List must be bounded to one page per request: asserted on the
+	// request because the fake clientset ignores Limit.
+	var limit int64
+	for _, a := range cs.Actions() {
+		if la, ok := a.(clienttesting.ListActionImpl); ok && la.GetResource().Resource == "pods" {
+			limit = la.ListOptions.Limit
+		}
+	}
+	if limit != discoverPageSize {
+		t.Fatalf("pod list Limit = %d, want %d", limit, discoverPageSize)
+	}
 }
 
 func TestNativeDiscoverer_ListKataNodes(t *testing.T) {
@@ -81,6 +92,15 @@ func TestNativeDiscoverer_ListKataNodes(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].Name != "n1" || got[0].InternalIP != "10.0.1.1" {
 		t.Fatalf("unexpected result: %+v", got)
+	}
+	var limit int64
+	for _, a := range cs.Actions() {
+		if la, ok := a.(clienttesting.ListActionImpl); ok && la.GetResource().Resource == "nodes" {
+			limit = la.ListOptions.Limit
+		}
+	}
+	if limit != discoverPageSize {
+		t.Fatalf("node list Limit = %d, want %d", limit, discoverPageSize)
 	}
 }
 

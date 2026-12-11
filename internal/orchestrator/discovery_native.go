@@ -42,29 +42,52 @@ func NewDiscoverer(kubeconfig string) (Discoverer, error) {
 // the selector.
 const kataPodFieldSelector = "spec.runtimeClassName=" + KataRuntimeClassName
 
+// discoverPageSize bounds each apiserver List page. The dashboard picker
+// selects among a handful of kata pods/nodes, but an unpaginated List
+// transfers the whole filtered collection in one response — large clusters
+// pay a single unbounded marshal/decode. Paging with Continue keeps peak
+// response size bounded; the fake clientset ignores Limit/Continue, so
+// tests still see the full set in one page.
+const discoverPageSize int64 = 500
+
 func (d *nativeDiscoverer) ListKataPods(ctx context.Context) ([]PodInfo, error) {
 	// Serve from the apiserver watch cache: a quorum read would hit etcd for
 	// every kata pod in the cluster each time the dashboard's pod picker
 	// opens. The list feeds a user-facing dropdown, so watch-cache staleness
 	// of a moment is irrelevant. Same rationale as native.poll's cacheRead.
-	list, err := d.client.CoreV1().Pods(metav1.NamespaceAll).List(ctx, metav1.ListOptions{
+	out := make([]PodInfo, 0)
+	opts := metav1.ListOptions{
 		FieldSelector:   kataPodFieldSelector,
 		ResourceVersion: "0",
-	})
-	if err != nil {
-		return nil, fmt.Errorf("list pods: %w", err)
+		Limit:           discoverPageSize,
 	}
-	out := make([]PodInfo, 0, len(list.Items))
-	for _, p := range list.Items {
-		if p.Spec.RuntimeClassName == nil || *p.Spec.RuntimeClassName != KataRuntimeClassName {
-			continue
+	for {
+		list, err := d.client.CoreV1().Pods(metav1.NamespaceAll).List(ctx, opts)
+		if err != nil {
+			return nil, fmt.Errorf("list pods: %w", err)
 		}
-		out = append(out, PodInfo{
-			Namespace: p.Namespace,
-			Name:      p.Name,
-			Node:      p.Spec.NodeName,
-			PodIP:     p.Status.PodIP,
-		})
+		for _, p := range list.Items {
+			if p.Spec.RuntimeClassName == nil || *p.Spec.RuntimeClassName != KataRuntimeClassName {
+				continue
+			}
+			out = append(out, PodInfo{
+				Namespace: p.Namespace,
+				Name:      p.Name,
+				Node:      p.Spec.NodeName,
+				PodIP:     p.Status.PodIP,
+			})
+		}
+		opts.Continue = list.GetContinue()
+		if opts.Continue == "" {
+			break
+		}
+		// A paginated watch-cache list must pin the resource version:
+		// the apiserver rejects Continue with RV="" and watch-cache
+		// pages must all come from the same snapshot. The first page's
+		// RV is that snapshot.
+		if opts.ResourceVersion == "0" {
+			opts.ResourceVersion = list.GetResourceVersion()
+		}
 	}
 	return out, nil
 }
@@ -72,19 +95,30 @@ func (d *nativeDiscoverer) ListKataPods(ctx context.Context) ([]PodInfo, error) 
 func (d *nativeDiscoverer) ListKataNodes(ctx context.Context) ([]NodeInfo, error) {
 	// Watch-cache read, same rationale as ListKataPods: node membership
 	// changes on operator timescales, so a moment of staleness is free.
-	list, err := d.client.CoreV1().Nodes().List(ctx, metav1.ListOptions{
+	out := make([]NodeInfo, 0)
+	opts := metav1.ListOptions{
 		LabelSelector:   KataNodeLabel,
 		ResourceVersion: "0",
-	})
-	if err != nil {
-		return nil, fmt.Errorf("list nodes: %w", err)
+		Limit:           discoverPageSize,
 	}
-	out := make([]NodeInfo, 0, len(list.Items))
-	for _, n := range list.Items {
-		out = append(out, NodeInfo{
-			Name:       n.Name,
-			InternalIP: pickInternalIP(n.Status.Addresses),
-		})
+	for {
+		list, err := d.client.CoreV1().Nodes().List(ctx, opts)
+		if err != nil {
+			return nil, fmt.Errorf("list nodes: %w", err)
+		}
+		for _, n := range list.Items {
+			out = append(out, NodeInfo{
+				Name:       n.Name,
+				InternalIP: pickInternalIP(n.Status.Addresses),
+			})
+		}
+		opts.Continue = list.GetContinue()
+		if opts.Continue == "" {
+			break
+		}
+		if opts.ResourceVersion == "0" {
+			opts.ResourceVersion = list.GetResourceVersion()
+		}
 	}
 	return out, nil
 }
