@@ -14,6 +14,7 @@ import (
 
 	"github.com/maci0/katamaran/internal/logging"
 	"github.com/maci0/katamaran/internal/migrationmeta"
+	"golang.org/x/text/unicode/norm"
 )
 
 const (
@@ -71,11 +72,15 @@ type Watcher struct {
 }
 
 // seenEntry is the per-path record of an already-offered migration-meta.json:
-// its content fingerprint and the stat observed at read time.
+// its content fingerprint and the stat observed at read time. path is the
+// verbatim meta path the offer was made under, kept for path-scoped
+// retraction when the seen key is the NFC-normalized form (RetractVM
+// matches the queue entry's recorded sourcePath, which stays verbatim).
 type seenEntry struct {
 	sum   [sha256.Size]byte
 	size  int64
 	mtime time.Time
+	path  string
 }
 
 // NewWatcher returns a Watcher that scans dir for sandbox
@@ -156,6 +161,18 @@ func (w *Watcher) scan() {
 		return
 	}
 
+	// metaSeenKey is the identity key for a meta path: the directory
+	// portion NFC-normalized. Sandbox IDs are kata-generated ASCII in
+	// practice, but a directory spelled NFD (written by a macOS-side
+	// tool or a case/normalization-folding filesystem) and the same
+	// directory spelled NFC must be one watched identity: keying the
+	// seen/current maps on raw bytes would offer the same migration
+	// twice (once per spelling) and never retract the stale spelling.
+	// The on-disk path used for Stat/Read stays verbatim.
+	metaSeenKey := func(metaPath string) string {
+		dir, base := filepath.Split(metaPath)
+		return norm.NFC.String(dir) + base
+	}
 	errored := false
 	current := make(map[string]struct{}, len(entries))
 	for _, e := range entries {
@@ -163,7 +180,8 @@ func (w *Watcher) scan() {
 			continue
 		}
 		metaPath := filepath.Join(w.dir, e.Name(), migrationmeta.MigrationMetaFile)
-		current[metaPath] = struct{}{}
+		seenKey := metaSeenKey(metaPath)
+		current[seenKey] = struct{}{}
 
 		// Cheap unchanged check first: if (size, mtime) match the entry from
 		// the poll that offered this exact content, nothing changed since
@@ -171,7 +189,7 @@ func (w *Watcher) scan() {
 		// fall through to the read, which has to distinguish IsNotExist from
 		// a real I/O failure anyway.
 		if fi, serr := os.Stat(metaPath); serr == nil {
-			if prev, ok := w.seen[metaPath]; ok && prev.size == fi.Size() && prev.mtime.Equal(fi.ModTime()) {
+			if prev, ok := w.seen[seenKey]; ok && prev.size == fi.Size() && prev.mtime.Equal(fi.ModTime()) {
 				continue
 			}
 		}
@@ -206,9 +224,9 @@ func (w *Watcher) scan() {
 			// the offer no longer parse: the offer is superseded.
 			// Retract it and drop the seen entry so the path is retried
 			// once the writer publishes readable bytes again.
-			if _, offered := w.seen[metaPath]; offered {
+			if _, offered := w.seen[seenKey]; offered {
 				w.server.RetractVM("", metaPath)
-				delete(w.seen, metaPath)
+				delete(w.seen, seenKey)
 			}
 			continue
 		}
@@ -218,7 +236,7 @@ func (w *Watcher) scan() {
 		// payload is a new VM; an identical rewrite is the same migration seen
 		// on a later poll and must not be offered twice.
 		sum := sha256.Sum256(data)
-		if prev, ok := w.seen[metaPath]; ok && prev.sum == sum {
+		if prev, ok := w.seen[seenKey]; ok && prev.sum == sum {
 			// Identical rewrite (same payload, fresh mtime): refresh the
 			// stored stat so later polls take the stat fast path again
 			// instead of re-reading and re-hashing on every poll. Re-stat
@@ -227,7 +245,7 @@ func (w *Watcher) scan() {
 			// pair the old stat with these bytes.
 			if fi, serr := os.Stat(metaPath); serr == nil {
 				prev.size, prev.mtime = fi.Size(), fi.ModTime()
-				w.seen[metaPath] = prev
+				w.seen[seenKey] = prev
 			}
 			continue
 		}
@@ -238,7 +256,7 @@ func (w *Watcher) scan() {
 		// a rename landing between stat and read would pair the old stat with
 		// new bytes. If this stat fails the entry simply never matches the
 		// fast path and every poll falls back to the hash check.
-		entry := seenEntry{sum: sum}
+		entry := seenEntry{sum: sum, path: metaPath}
 		if fi, serr := os.Stat(metaPath); serr == nil {
 			entry.size, entry.mtime = fi.Size(), fi.ModTime()
 		}
@@ -248,20 +266,25 @@ func (w *Watcher) scan() {
 		// ahead of its replacement. A first sighting has no queued
 		// entry from this path, so this is a no-op then.
 		w.server.RetractVM("", metaPath)
-		w.seen[metaPath] = entry
+		w.seen[seenKey] = entry
 		if len(state.VMConfig) > 0 {
 			w.server.SetConfig(state.VMConfig, state.AgentConfig)
 			slog.Info("VMConfig set from migration metadata", "id", state.ID)
 		}
 		w.server.OfferVMFrom(state, metaPath)
 	}
-	for metaPath := range w.seen {
-		if _, ok := current[metaPath]; !ok {
-			delete(w.seen, metaPath)
+	for seenKey, prev := range w.seen {
+		if _, ok := current[seenKey]; !ok {
+			delete(w.seen, seenKey)
 			// The source is gone: its queued offer must not stay
 			// adoptable until TTL expiry. Path-scoped so a same-ID
 			// entry offered from another surviving path is kept.
-			w.server.RetractVM("", metaPath)
+			// Retract under the verbatim path the offer recorded.
+			retractPath := prev.path
+			if retractPath == "" {
+				retractPath = seenKey
+			}
+			w.server.RetractVM("", retractPath)
 		}
 	}
 	if !errored {

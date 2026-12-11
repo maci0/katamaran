@@ -70,6 +70,7 @@ import (
 
 	"github.com/maci0/katamaran/internal/adopt"
 	"github.com/maci0/katamaran/internal/buildinfo"
+	"github.com/maci0/katamaran/internal/logging"
 )
 
 const (
@@ -474,9 +475,10 @@ func writeShimLog(f *os.File, maxBytes int64, record []byte) (err error) {
 }
 
 // boundLogRecord trims record to its last maxBytes bytes. The cut can
-// land inside a multi-byte sequence; drop continuation bytes at the head
-// so the log stays decodable. Invalid bytes expand to U+FFFD (3 bytes),
-// so the trim recurses until the bound holds.
+// land inside a multi-byte sequence or a grapheme cluster; drop the
+// partial head cluster so the log stays decodable and no combining
+// mark or ZWJ tail is orphaned at the head. Invalid bytes expand to
+// U+FFFD (3 bytes), so the trim recurses until the bound holds.
 func boundLogRecord(record []byte, maxBytes int64) []byte {
 	if int64(len(record)) > maxBytes {
 		record = record[int64(len(record))-maxBytes:]
@@ -486,9 +488,41 @@ func boundLogRecord(record []byte, maxBytes int64) []byte {
 		if !utf8.Valid(record) {
 			record = []byte(strings.ToValidUTF8(string(record), "�"))
 			record = boundLogRecord(record, maxBytes)
+		} else {
+			// Drop a leading cluster fragment: a record starting
+			// mid-cluster (continuation dropped above, but the base
+			// of a combining/ZWJ sequence may still lead) keeps only
+			// whole clusters. Advance past the first cluster when
+			// its continuation straddles the cut is not detectable
+			// from the tail alone; instead drop leading combining
+			// marks / modifiers / joiners whose base was cut away.
+			record = dropLeadingClusterFragment(string(record))
 		}
 	}
 	return record
+}
+
+// dropLeadingClusterFragment removes leading runes that only make sense
+// attached to a base that a byte-cap cut removed: combining marks,
+// variation selectors, emoji modifiers, ZWJ and the rune after it.
+func dropLeadingClusterFragment(s string) []byte {
+	for len(s) > 0 {
+		r, size := utf8.DecodeRuneInString(s)
+		if r == utf8.RuneError && size <= 1 {
+			break
+		}
+		if !logging.IsClusterContinuation(r) && r != 0x200d {
+			break
+		}
+		s = s[size:]
+		if r == 0x200d && len(s) > 0 {
+			_, sz := utf8.DecodeRuneInString(s)
+			if sz > 0 {
+				s = s[sz:]
+			}
+		}
+	}
+	return []byte(s)
 }
 
 // writeFull writes p and reports a short write as io.ErrShortWrite. A

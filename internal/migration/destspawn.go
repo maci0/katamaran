@@ -1570,15 +1570,13 @@ func (w *logWriter) Write(p []byte) (int, error) {
 	}
 	// A child that logs without newlines must not grow pending without bound.
 	// Flush whole lines' worth; the trailing partial line stays buffered.
-	// Cut on a rune boundary, not the raw byte cap: cutting inside a
+	// Cut grapheme-safely, not at the raw byte cap: cutting inside a
 	// multibyte sequence would hand emit() a partial head and a partial
 	// tail, each sanitized to U+FFFD, corrupting one character into two
-	// replacement characters (e.g. an astral emoji straddling byte 4096).
+	// replacement characters (e.g. an astral emoji straddling byte 4096),
+	// and a rune-boundary cut can still split a combining/ZWJ cluster.
 	for len(w.pending) > maxChildProcessLogLine {
-		cut := maxChildProcessLogLine
-		for cut > 0 && !utf8.RuneStart(w.pending[cut]) {
-			cut--
-		}
+		cut := len(logging.TruncateUTF8Prefix(string(w.pending), maxChildProcessLogLine))
 		w.emit(w.pending[:cut])
 		w.pending = w.pending[cut:]
 	}
@@ -1603,11 +1601,13 @@ func (w *logWriter) emit(raw []byte) {
 	}
 	truncated := false
 	if len(raw) > maxChildProcessLogLine {
-		cut := maxChildProcessLogLine
-		for cut > 0 && !utf8.RuneStart(raw[cut]) {
-			cut--
+		// Sanitize first so the grapheme cut sees the same runes the
+		// record will carry: ToValidUTF8 can expand invalid bytes past
+		// the cap, so cut after sanitizing, not before.
+		if !utf8.Valid(raw) {
+			raw = []byte(sanitizeInvalidUTF8(string(raw)))
 		}
-		raw = raw[:cut]
+		raw = []byte(logging.TruncateUTF8Prefix(string(raw), maxChildProcessLogLine))
 		truncated = true
 	}
 	// Child output is arbitrary bytes, not necessarily UTF-8 (provider

@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/maci0/katamaran/internal/logging"
 	"github.com/maci0/katamaran/internal/migcontract"
 	"log/slog"
-	"maps"
 	"math"
 	"net/http"
 	"runtime/debug"
@@ -17,6 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"golang.org/x/text/unicode/norm"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
 	"github.com/maci0/katamaran/internal/orchestrator"
@@ -391,30 +392,48 @@ func (a *App) handleMigrate(w http.ResponseWriter, r *http.Request) {
 const progressLogInterval = 30 * time.Second
 
 // requestsEqual reports whether two orchestrator requests are the same
-// logical migration request. Dashboard-built requests have nil
+// logical migration request. Identity-bearing string fields compare under
+// NFC: a retry resubmitted from a macOS client (NFD) must replay the
+// first migration, not 422 as a different request (and start a second
+// migration once the first finishes). Dashboard-built requests have nil
 // DestNodeSelector/DestTolerations, but compare them anyway so a future
 // selector-bearing request cannot false-match on a reused key.
 func requestsEqual(a, b orchestrator.Request) bool {
-	if (a.SourcePod == nil) != (b.SourcePod == nil) {
+	nfc := norm.NFC.String
+	podRefEqual := func(x, y *orchestrator.PodRef) bool {
+		if (x == nil) != (y == nil) {
+			return false
+		}
+		return x == nil || (nfc(x.Namespace) == nfc(y.Namespace) && nfc(x.Name) == nfc(y.Name))
+	}
+	if !podRefEqual(a.SourcePod, b.SourcePod) || !podRefEqual(a.DestPod, b.DestPod) {
 		return false
 	}
-	if a.SourcePod != nil && *a.SourcePod != *b.SourcePod {
-		return false
+	selectorEqual := func(x, y map[string]string) bool {
+		if len(x) != len(y) {
+			return false
+		}
+		for k, v := range x {
+			w, ok := y[nfc(k)]
+			if !ok {
+				// Fall back to the raw key so an NFC/NFD twin stored
+				// under different spellings still compares.
+				w, ok = y[k]
+			}
+			if !ok || nfc(v) != nfc(w) {
+				return false
+			}
+		}
+		return true
 	}
-	if (a.DestPod == nil) != (b.DestPod == nil) {
-		return false
-	}
-	if a.DestPod != nil && *a.DestPod != *b.DestPod {
-		return false
-	}
-	return a.SourceNode == b.SourceNode && a.DestNode == b.DestNode &&
-		maps.Equal(a.DestNodeSelector, b.DestNodeSelector) &&
+	return nfc(a.SourceNode) == nfc(b.SourceNode) && nfc(a.DestNode) == nfc(b.DestNode) &&
+		selectorEqual(a.DestNodeSelector, b.DestNodeSelector) &&
 		slices.Equal(a.DestTolerations, b.DestTolerations) &&
-		a.SourceQMP == b.SourceQMP && a.VMIP == b.VMIP && a.DestQMP == b.DestQMP &&
-		a.DestIP == b.DestIP && a.Image == b.Image && a.SharedStorage == b.SharedStorage &&
+		nfc(a.SourceQMP) == nfc(b.SourceQMP) && nfc(a.VMIP) == nfc(b.VMIP) && nfc(a.DestQMP) == nfc(b.DestQMP) &&
+		nfc(a.DestIP) == nfc(b.DestIP) && nfc(a.Image) == nfc(b.Image) && a.SharedStorage == b.SharedStorage &&
 		a.ReplayCmdline == b.ReplayCmdline && a.TunnelMode == b.TunnelMode &&
 		a.DowntimeMS == b.DowntimeMS && a.AutoDowntime == b.AutoDowntime &&
-		a.TapNetns == b.TapNetns && a.TapIface == b.TapIface && a.MultifdChannels == b.MultifdChannels &&
+		nfc(a.TapNetns) == nfc(b.TapNetns) && nfc(a.TapIface) == nfc(b.TapIface) && a.MultifdChannels == b.MultifdChannels &&
 		a.AutoDowntimeFloorMS == b.AutoDowntimeFloorMS && a.CNIConvergenceDelaySeconds == b.CNIConvergenceDelaySeconds &&
 		a.PodWaitTimeoutSeconds == b.PodWaitTimeoutSeconds && a.SourceCleanup == b.SourceCleanup &&
 		a.AdoptVM == b.AdoptVM && a.LogLevel == b.LogLevel && a.LogFormat == b.LogFormat
@@ -951,11 +970,9 @@ func (a *App) appendLog(msg string) {
 	}
 	msg = stripTerminalEscapes(msg)
 	if len(msg) > maxLogLineSize {
-		cut := maxLogLineSize
-		for cut > 0 && !utf8.RuneStart(msg[cut]) {
-			cut--
-		}
-		msg = msg[:cut] + " ... [truncated]"
+		// Grapheme-safe: a rune-boundary cut can still orphan a combining
+		// mark or split a ZWJ/flag cluster straddling the cap.
+		msg = logging.TruncateUTF8Prefix(msg, maxLogLineSize) + " ... [truncated]"
 	}
 	wrapped := false
 	wrappedMigrationID := ""

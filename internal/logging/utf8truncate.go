@@ -1,0 +1,95 @@
+package logging
+
+import (
+	"unicode"
+	"unicode/utf8"
+)
+
+// TruncateUTF8Prefix returns the longest prefix of s whose byte length is
+// at most maxBytes and that does not split a grapheme cluster. Cutting on
+// a rune boundary alone leaves a dangling combining mark, emoji modifier,
+// flag half, or ZWJ sequence tail when the byte cap lands inside a
+// cluster: e.g. "e" + U+0301 kept without the mark reads as plain "e",
+// and a family emoji cut after the ZWJ ends in an invisible joiner. The
+// whole cluster straddling the cap is dropped instead.
+//
+// This is a deliberately small subset of UAX #29 grapheme segmentation
+// covering the clusters that occur in log text: combining marks and
+// variation selectors, emoji skin-tone modifiers, ZWJ chains, and
+// regional-indicator pairs. It is not a full segmenter (no Indic
+// conjunct, Hangul jamo, or extended pictographic lookahead rules).
+func TruncateUTF8Prefix(s string, maxBytes int) string {
+	if maxBytes < 0 {
+		maxBytes = 0
+	}
+	if len(s) <= maxBytes {
+		return s
+	}
+	cut := maxBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	// Walk back over any cluster that straddles cut.
+	for cut > 0 {
+		prev, prevSize := utf8.DecodeLastRuneInString(s[:cut])
+		if prev == utf8.RuneError && prevSize <= 1 {
+			break
+		}
+		next, _ := utf8.DecodeRuneInString(s[cut:])
+		if !joinsCluster(prev, next, s[:cut], cut) {
+			break
+		}
+		cut -= prevSize
+	}
+	return s[:cut]
+}
+
+// joinsCluster reports whether next continues the grapheme cluster whose
+// last rune is prev (the rune ending at cut). prefix is s[:cut] before
+// prev is dropped, used to count preceding regional indicators.
+func joinsCluster(prev, next rune, prefix string, cut int) bool {
+	switch {
+	case next == '\u200d':
+		// ZWJ attaches to the preceding cluster.
+		return true
+	case prev == '\u200d':
+		// Rune after ZWJ continues the same cluster.
+		return true
+	case unicode.Is(unicode.Mn, next) || unicode.Is(unicode.Me, next) || unicode.Is(unicode.Mc, next):
+		return true
+	case next >= 0xfe00 && next <= 0xfe0f:
+		// Variation selectors.
+		return true
+	case next >= 0x1f3fb && next <= 0x1f3ff:
+		// Emoji skin-tone modifiers.
+		return true
+	case isRegionalIndicator(prev) && isRegionalIndicator(next):
+		// Flags are RI pairs: an odd count of preceding RIs means prev
+		// is the first half of a pair continued by next.
+		count := 0
+		for i := cut; i > 0; {
+			r, size := utf8.DecodeLastRuneInString(prefix[:i])
+			if !isRegionalIndicator(r) {
+				break
+			}
+			count++
+			i -= size
+		}
+		return count%2 == 1
+	}
+	return false
+}
+
+func isRegionalIndicator(r rune) bool {
+	return r >= 0x1f1e6 && r <= 0x1f1ff
+}
+
+// IsClusterContinuation reports whether r attaches to a preceding base
+// rune in the same grapheme cluster (combining mark, variation
+// selector, emoji modifier) for the cluster classes
+// TruncateUTF8Prefix handles. ZWJ is handled by callers.
+func IsClusterContinuation(r rune) bool {
+	return unicode.Is(unicode.Mn, r) || unicode.Is(unicode.Me, r) || unicode.Is(unicode.Mc, r) ||
+		(r >= 0xfe00 && r <= 0xfe0f) ||
+		(r >= 0x1f3fb && r <= 0x1f3ff)
+}
