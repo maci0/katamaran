@@ -22,7 +22,7 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -buil
     -o /containerd-shim-katamaran-adopted-v2 ./cmd/containerd-shim-katamaran-adopted-v2/
 
 # Stage 2: runtime
-FROM alpine:3.24@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
+FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 # iproute2 provides the `ip` and `tc` the migration path shells out to
 # (tunnels, tap devices, sch_plug qdiscs). kmod provides modprobe, which
 # deploy/daemonset.yaml runs via nsenter to load the tunnel modules on the
