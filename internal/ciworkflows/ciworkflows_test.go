@@ -1008,3 +1008,48 @@ func TestDockerCacheScopesAreIsolated(t *testing.T) {
 		}
 	}
 }
+
+// TestDependabotDockerEntriesNameRealDockerfiles pins that every
+// docker-ecosystem entry in dependabot.yml names a directory holding a
+// real Dockerfile* file. Dependabot's docker ecosystem only scans
+// Dockerfile* files, so an entry for a directory without one (the old
+// /scripts entry for the heredoc-generated builder in
+// build-minikube-modules.sh) silently never proposes the digest bump
+// it claims to own.
+func TestDependabotDockerEntriesNameRealDockerfiles(t *testing.T) {
+	body := readRepoFile(t, ".github/dependabot.yml")
+	lines := strings.Split(body, "\n")
+	for i, line := range lines {
+		if !strings.Contains(line, "package-ecosystem: docker") {
+			continue
+		}
+		dir := "."
+		for j := i + 1; j < len(lines) && j <= i+4; j++ {
+			if m := regexp.MustCompile(`directory:\s*/?(.+)$`).FindStringSubmatch(strings.TrimSpace(lines[j])); m != nil {
+				dir = m[1]
+				break
+			}
+		}
+		matches, _ := filepath.Glob(filepath.Join(repoRoot(t), dir, "Dockerfile*"))
+		if len(matches) == 0 {
+			t.Errorf(".github/dependabot.yml: docker entry for %q names no Dockerfile* file; Dependabot would never scan it", dir)
+		}
+	}
+}
+
+// TestWorkflowShellUsesDoubleBrackets pins the require-double-brackets
+// posture (enabled for tracked .sh files by make lint-shell) on the
+// shell inside workflow and composite run blocks, which git ls-files
+// '*.sh' cannot reach. Every run block here executes under bash
+// (explicit shell: bash in composites, the ubuntu runner default in
+// workflows), so [[ ]] is safe at every site.
+func TestWorkflowShellUsesDoubleBrackets(t *testing.T) {
+	single := regexp.MustCompile(`if \[ [^]]* \]; then`)
+	for _, rel := range append(append([]string{}, workflowFiles...), compositeActionFiles...) {
+		for n, line := range strings.Split(readRepoFile(t, rel), "\n") {
+			if single.MatchString(line) {
+				t.Errorf("%s:%d: workflow shell must use [[ ]] (lint-shell require-double-brackets posture): %s", rel, n+1, strings.TrimSpace(line))
+			}
+		}
+	}
+}

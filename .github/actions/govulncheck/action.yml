@@ -23,7 +23,7 @@ runs:
       # defaults): a moved tag installs nothing here. Bump both together.
       run: |
         GOVULNCHECK_COMMIT="617f44b718537dccdea1915395650e0529e3b72e"
-        if [ ! -x "$HOME/go/bin/govulncheck" ]; then
+        if [[ ! -x "$HOME/go/bin/govulncheck" ]]; then
           GOPROXY="${GOPROXY:-https://proxy.golang.org,direct}" \
           GOSUMDB="${GOSUMDB:-sum.golang.org}" \
             go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_COMMIT}"
