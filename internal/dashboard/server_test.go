@@ -2805,8 +2805,8 @@ func TestHandleReadyz_NoScript(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
 		t.Fatalf("body is not the JSON error envelope: %v (body=%s)", err, w.Body.String())
 	}
-	if body["error"] != "orchestrator not wired" {
-		t.Fatalf("error = %q, want %q", body["error"], "orchestrator not wired")
+	if body["error"] != "not ready" {
+		t.Fatalf("error = %q, want %q", body["error"], "not ready")
 	}
 }
 
@@ -2816,7 +2816,7 @@ func TestHandleReadyz_ApiserverUnreachable(t *testing.T) {
 	// readyz must report 503 (dependency-aware readiness, not just
 	// wiredness), while /healthz stays 200 so kubelet does not restart
 	// the pod for an apiserver outage it cannot fix. The 503 carries
-	// the generic per-cause JSON envelope ("apiserver unavailable"),
+	// the one generic JSON envelope ("not ready") for every cause,
 	// not the raw apiserver error text (which stays in the log).
 	app := &App{orch: dummyOrchestrator(t), discoverer: &stubDiscoverer{nodesErr: errors.New("apiserver unreachable")}}
 	w := httptest.NewRecorder()
@@ -2828,8 +2828,8 @@ func TestHandleReadyz_ApiserverUnreachable(t *testing.T) {
 		t.Fatalf("readyz leaked raw dependency error: %s", w.Body.String())
 	}
 	var rbody map[string]string
-	if err := json.Unmarshal(w.Body.Bytes(), &rbody); err != nil || rbody["error"] != "apiserver unavailable" {
-		t.Fatalf("readyz body = %q, want JSON error %q", w.Body.String(), "apiserver unavailable")
+	if err := json.Unmarshal(w.Body.Bytes(), &rbody); err != nil || rbody["error"] != "not ready" {
+		t.Fatalf("readyz body = %q, want JSON error %q", w.Body.String(), "not ready")
 	}
 	w = httptest.NewRecorder()
 	handleHealthz(w, httptest.NewRequest(http.MethodGet, "/healthz", nil))

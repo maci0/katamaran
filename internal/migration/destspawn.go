@@ -1253,6 +1253,9 @@ func syncDir(dir string) error {
 	}
 	syncErr := d.Sync()
 	closeErr := d.Close()
+	if syncErr != nil && closeErr != nil {
+		return errors.Join(syncErr, closeErr)
+	}
 	if syncErr != nil {
 		return syncErr
 	}
