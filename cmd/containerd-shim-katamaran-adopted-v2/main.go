@@ -534,6 +534,18 @@ func newAdoptedTaskService(logFn func(format string, args ...any)) *adoptedTaskS
 	}
 }
 
+// exitedAtStamp renders an exit stamp for a task-API response. A task
+// that has not exited has no exit instant: a zero stamp would report
+// year 1, which consumers read as a real (sortably ancient) exit
+// time, so the pre-exit shape is a nil timestamp instead. Once
+// exited, the recorded stamp is returned unchanged.
+func exitedAtStamp(at time.Time, exited bool) *timestamppb.Timestamp {
+	if !exited {
+		return nil
+	}
+	return timestamppb.New(at)
+}
+
 // clockOrReal returns the service clock reading (time.Now unless a
 // replay script substituted one).
 func (s *adoptedTaskService) clockOrReal() time.Time {
@@ -633,7 +645,7 @@ func (s *adoptedTaskService) State(_ context.Context, _ *taskAPI.StateRequest) (
 		Pid:        uint32(s.qemuPid),
 		Status:     status,
 		ExitStatus: s.exitCode,
-		ExitedAt:   timestamppb.New(s.exitedAt),
+		ExitedAt:   exitedAtStamp(s.exitedAt, s.exited),
 	}, nil
 }
 

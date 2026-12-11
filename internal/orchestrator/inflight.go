@@ -198,6 +198,17 @@ func (n *native) inflightForSourcePod(ctx context.Context, req Request) (Migrati
 		}
 		// A zero CreationTimestamp means the apiserver has not stamped the
 		// object yet; only apply the deadline rule to a Job we can date.
+		// created is stamped by the apiserver (wall-only, second
+		// precision), now by this process, so Sub falls back to the
+		// wall difference: a local clock stepped back (NTP correction,
+		// unsynced node) yields a negative elapsed, which must read as
+		// "just created", never as any other failure mode -- a negative
+		// elapsed is <= any non-negative deadline, so the guard joins.
+		// A local clock stepped forward past the deadline reads a live
+		// Job as expired; client-go exposes no apiserver-time read to
+		// anchor against, so that residual stays bounded by node clock
+		// discipline (the Job's own activeDeadlineSeconds still kills
+		// the pods server-side regardless of what this guard concludes).
 		if created := job.CreationTimestamp.Time; !created.IsZero() {
 			if deadline := job.Spec.ActiveDeadlineSeconds; deadline != nil &&
 				now.Sub(created) > secondsAsDuration(*deadline) {

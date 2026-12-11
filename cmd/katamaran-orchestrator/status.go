@@ -6,15 +6,18 @@ import (
 	"github.com/maci0/katamaran/internal/orchestrator"
 )
 
-// formatStatusTime renders an update's instant in UTC. A zero When —
-// an update the producer never stamped — renders empty rather than
-// year 1, which consumers would read as a real (sortably ancient)
-// instant.
+// formatStatusTime renders an update's instant in UTC. A zero When
+// renders empty rather than year 1, which consumers would read as a
+// real (sortably ancient) instant. The six-digit fraction is fixed
+// width so lexicographic order matches instant order (millisecond
+// precision collapsed sub-millisecond-distinct updates onto one
+// string); it stays RFC3339-parseable, unlike RFC3339Nano's trimmed
+// trailing zeros.
 func formatStatusTime(when time.Time) string {
 	if when.IsZero() {
 		return ""
 	}
-	return when.UTC().Format("2006-01-02T15:04:05.000Z07:00")
+	return when.UTC().Format("2006-01-02T15:04:05.000000Z07:00")
 }
 
 type statusOutput struct {

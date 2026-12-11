@@ -75,3 +75,35 @@ func TestSecondsAsDuration(t *testing.T) {
 		})
 	}
 }
+
+// A local clock behind the apiserver yields a negative elapsed
+// (now.Sub(created) < 0): the fresh Job must read as live, never as
+// some other failure mode.
+func TestInflightForSourcePod_LocalClockBehindApiserverJoins(t *testing.T) {
+	t.Parallel()
+	req := validRequest()
+	created := time.Date(2026, time.October, 25, 0, 30, 0, 0, time.UTC)
+	deadline := int64(14400)
+	job := &batchv1.Job{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "migration-job",
+			Namespace: DefaultJobNamespace,
+			Labels: map[string]string{
+				MigrationIDLabel:        "abc123def456",
+				SourcePodLabel:          req.SourcePod.Name,
+				SourcePodNamespaceLabel: req.SourcePod.Namespace,
+			},
+			CreationTimestamp: metav1.NewTime(created),
+		},
+		Spec: batchv1.JobSpec{ActiveDeadlineSeconds: &deadline},
+	}
+	n := newFromClient(fake.NewSimpleClientset(job))
+	n.clock = func() time.Time { return created.Add(-5 * time.Hour) }
+	id, inflight, err := n.inflightForSourcePod(context.Background(), req)
+	if err != nil {
+		t.Fatalf("inflightForSourcePod: %v", err)
+	}
+	if !inflight || id != MigrationID("abc123def456") {
+		t.Fatalf("local clock 5h behind apiserver: id=%q inflight=%v, want abc123def456/true (negative elapsed is just-created)", id, inflight)
+	}
+}

@@ -11,7 +11,7 @@ func TestNewStatusOutputTimeUTC(t *testing.T) {
 	t.Parallel()
 	when := time.Date(2026, 3, 29, 1, 30, 5, int(250*time.Millisecond), time.UTC)
 	out := newStatusOutput(orchestrator.StatusUpdate{When: when})
-	want := "2026-03-29T01:30:05.250Z"
+	want := "2026-03-29T01:30:05.250000Z"
 	if out.Time != want {
 		t.Fatalf("got %q, want %q", out.Time, want)
 	}
@@ -30,7 +30,7 @@ func TestNewStatusOutputTimeOffsetTruthful(t *testing.T) {
 	out := newStatusOutput(orchestrator.StatusUpdate{
 		When: time.Date(2026, 3, 29, 3, 30, 5, int(250*time.Millisecond), loc),
 	})
-	want := "2026-03-29T01:30:05.250Z"
+	want := "2026-03-29T01:30:05.250000Z"
 	if out.Time != want {
 		t.Fatalf("got %q, want %q", out.Time, want)
 	}

@@ -1257,7 +1257,7 @@
                 var targetSuffix = loadgenTarget ? ' \u2192 ' + loadgenTarget : '';
                 indicator.textContent = data.loadgen_running ? typePrefix + pings.length + ' samples' + targetSuffix : typePrefix + pings.length + ' samples (stopped)';
                 if (latencyChart) {
-                    latencyChart.data.labels = pings.map(function(p){var d = new Date(p.time); return Number.isNaN(d.getTime()) ? p.time : (d.toLocaleTimeString() + ' (' + d.toISOString().slice(11,19) + 'Z)');});
+                    latencyChart.data.labels = pings.map(function(p){var d = new Date(p.time); return Number.isNaN(d.getTime()) ? p.time : (d.toLocaleTimeString(undefined, {timeZoneName: 'short'}) + ' (' + d.toISOString().slice(11,19) + 'Z)');});
                     latencyChart.data.datasets[0].data = pings.map(function(p){return p.error ? null : p.latency;});
 
                     var maxLat = latencies.length > 0 ? maxVal * 1.5 : 10;

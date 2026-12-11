@@ -91,3 +91,23 @@ func TestDuplicateCreateReturnsRecordedPid(t *testing.T) {
 		t.Fatal("Create for a different task on a shim holding task-1 succeeded, want refusal")
 	}
 }
+
+// State on a still-running task must not report an exit instant:
+// timestamppb.New(zero) is year 1, which consumers read as a real
+// exit time. While running, ExitedAt is nil; after Delete stamps it,
+// State reports that stamp (covered above).
+func TestStateWhileRunningHasNoExitedAt(t *testing.T) {
+	t.Parallel()
+	svc := newAdoptedTaskService(func(string, ...any) {})
+	svc.qemuPid = 4242
+	st, err := svc.State(context.Background(), &taskAPI.StateRequest{})
+	if err != nil {
+		t.Fatalf("State: %v", err)
+	}
+	if st.Status != 2 { // taskTypes.Status_RUNNING
+		t.Fatalf("State status = %v, want RUNNING", st.Status)
+	}
+	if st.ExitedAt != nil {
+		t.Fatalf("running State ExitedAt = %v, want nil (no exit instant yet, not year 1)", st.ExitedAt)
+	}
+}
