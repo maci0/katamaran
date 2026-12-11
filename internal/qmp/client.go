@@ -87,6 +87,7 @@ func (c *Client) bufferEvent(ev response) {
 			"QMP event buffer full, dropping oldest event",
 			"dropped", c.events[0].Event, "incoming", ev.Event,
 			"queued", len(c.events), "consecutive_drops", c.dropped, "socket", c.socket)
+		c.events[0] = response{} // drop ref held in shifted backing array tail
 		c.events = slices.Delete(c.events, 0, 1)
 	} else {
 		c.dropped = 0

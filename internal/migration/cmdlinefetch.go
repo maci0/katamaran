@@ -394,6 +394,7 @@ func scanPodLogMarkers(ctx context.Context, client *http.Client, endpoint, token
 		return nil, 0, err
 	}
 	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64*1024))
 		if cerr := resp.Body.Close(); cerr != nil {
 			slog.Warn("Failed to close pod log response body", "error", cerr)
 		}

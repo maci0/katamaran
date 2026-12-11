@@ -606,7 +606,13 @@ func lookupPodIPOnce(ctx context.Context, client *http.Client, endpoint, token s
 	if err != nil {
 		return "", fmt.Errorf("apiserver GET %s: %w", endpoint, err)
 	}
-	defer func() { _ = resp.Body.Close() }()
+	// Drain briefly before close so the keep-alive connection can be
+	// reused instead of torn down; bounded so a huge error body cannot
+	// pin this lookup.
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64*1024))
+		_ = resp.Body.Close()
+	}()
 
 	if resp.StatusCode/100 != 2 {
 		// Read a little of the body to surface a useful error.
