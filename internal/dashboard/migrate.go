@@ -669,10 +669,15 @@ func (a *App) handleMigrateStop(w http.ResponseWriter, r *http.Request) {
 // directly (`data.history.forEach` throws, `resp.length` is undefined).
 func (a *App) historySnapshot() []MigrationHistoryEntry {
 	a.migrationMutex.Lock()
+	defer a.migrationMutex.Unlock()
+	if a.historyCache != nil && a.historyCacheRev == a.historyRev {
+		return a.historyCache
+	}
 	hist := make([]MigrationHistoryEntry, len(a.migrationHistory))
 	copy(hist, a.migrationHistory)
-	a.migrationMutex.Unlock()
 	slices.Reverse(hist)
+	a.historyCache = hist
+	a.historyCacheRev = a.historyRev
 	return hist
 }
 
@@ -743,6 +748,7 @@ func (a *App) setMigrationResult(result, errMsg string) {
 		entry.DowntimeMS = a.latestProgress.DowntimeMS
 	}
 	a.migrationHistory = append(a.migrationHistory, entry)
+	a.historyRev++ // invalidate historyCache (see historySnapshot)
 	if len(a.migrationHistory) > maxHistoryEntries {
 		// slices.Delete zeroes the dropped slot before shrinking, freeing the
 		// dropped entry's MigrationID/Error string headers for GC. A bare

@@ -140,6 +140,14 @@ type App struct {
 	migrationsFailed    int64
 
 	migrationHistory []MigrationHistoryEntry
+	// historyRev/histCache memoize the newest-first copy historySnapshot
+	// serves: /api/status (1 Hz poll) and /api/history otherwise copy and
+	// reverse up to maxHistoryEntries on every request even when nothing
+	// changed. The snapshot is rebuilt only when setMigrationResult
+	// appends (rev bump, under migrationMutex).
+	historyRev      uint64 // bumped on every append under migrationMutex
+	historyCacheRev uint64 // historyRev value historyCache was built at
+	historyCache    []MigrationHistoryEntry
 
 	pingLog        []PingData
 	pingSeq        int64
