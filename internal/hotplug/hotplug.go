@@ -8,9 +8,12 @@ package hotplug
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/maci0/katamaran/internal/buildinfo"
 	"github.com/maci0/katamaran/internal/clispec"
@@ -58,8 +61,8 @@ Options:
 func specDoc() clispec.Doc {
 	return clispec.New("qmp-hotplug-disk", buildinfo.Version, "Attach a virtio-blk data disk to a running QEMU over QMP.", []clispec.Command{{
 		Name:        "attach",
-		Description: "Attach a disk. Invoked as qmp-hotplug-disk <qmp-socket> <disk-image>, without the word attach. A retry is not safe.",
-		Effects:     "non_idempotent",
+		Description: "Attach a disk. Invoked as qmp-hotplug-disk <qmp-socket> <disk-image>, without the word attach. Idempotent: a rerun with the same socket and image converges on the already-attached disk.",
+		Effects:     "idempotent",
 		OutputKind:  "opaque",
 		MediaType:   "text/plain",
 	}}, clispec.Errors())
@@ -121,6 +124,14 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, mode stri
 // attach adds the block backend and then the frontend device. The two must
 // land in this order: device_add references the node-name that blockdev-add
 // defines, and QEMU rejects a device whose drive does not exist yet.
+//
+// Attach is idempotent: a rerun (e2e retry after a lost response, operator
+// double-run) must converge instead of failing on QEMU's duplicate
+// node-name/device-id rejection. query-blockdev tells us whether this
+// exact backend (same node-name, same backing file) already exists; when
+// it does, blockdev-add is skipped and only device_add runs, and a
+// duplicate-id device_add error is treated as success because the device
+// is already attached with the pinned PCI placement this tool always uses.
 func attach(ctx context.Context, socketPath, diskImage string) error {
 	client, err := qmp.NewClient(ctx, socketPath)
 	if err != nil {
@@ -128,15 +139,21 @@ func attach(ctx context.Context, socketPath, diskImage string) error {
 	}
 	defer client.Close()
 
-	if _, err = client.Execute(ctx, "blockdev-add", qmp.BlockdevAddArgs{
-		Driver:   diskFormat,
-		NodeName: diskNodeName,
-		File: qmp.BlockdevFileSpec{
-			Driver:   fileDriver,
-			Filename: diskImage,
-		},
-	}); err != nil {
-		return fmt.Errorf("blockdev-add: %w", err)
+	hasBackend, err := hasBlockdev(ctx, client, diskNodeName, diskImage)
+	if err != nil {
+		return err
+	}
+	if !hasBackend {
+		if _, err = client.Execute(ctx, "blockdev-add", qmp.BlockdevAddArgs{
+			Driver:   diskFormat,
+			NodeName: diskNodeName,
+			File: qmp.BlockdevFileSpec{
+				Driver:   fileDriver,
+				Filename: diskImage,
+			},
+		}); err != nil {
+			return fmt.Errorf("blockdev-add: %w", err)
+		}
 	}
 
 	if _, err = client.Execute(ctx, "device_add", qmp.DeviceAddArgs{
@@ -146,8 +163,45 @@ func attach(ctx context.Context, socketPath, diskImage string) error {
 		Bus:    deviceBus,
 		Addr:   deviceAddr,
 	}); err != nil {
+		if isDuplicateDevice(err) {
+			return nil
+		}
 		return fmt.Errorf("device_add: %w", err)
 	}
 
 	return nil
+}
+
+// hasBlockdev reports whether QEMU already has a block backend named
+// nodeName backed by file. A backend under the same name but a different
+// file is not this attach — proceeding would silently reuse the wrong
+// disk, so it reports false and the caller's blockdev-add surfaces QEMU's
+// duplicate-name error instead.
+func hasBlockdev(ctx context.Context, client *qmp.Client, nodeName, file string) (bool, error) {
+	raw, err := client.Execute(ctx, "query-blockdev", nil)
+	if err != nil {
+		return false, fmt.Errorf("query-blockdev: %w", err)
+	}
+	var infos []qmp.BlockdevInfo
+	if err := json.Unmarshal(raw, &infos); err != nil {
+		return false, fmt.Errorf("decode query-blockdev response: %w", err)
+	}
+	for _, info := range infos {
+		if info.NodeName == nodeName && info.File == file {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// isDuplicateDevice reports whether a device_add failure is QEMU rejecting
+// an already-present device id. QMP errors arrive as *qmp.Error wrapped by
+// Execute; matching on the message keeps this tool independent of QEMU's
+// exact error class for the duplicate case.
+func isDuplicateDevice(err error) bool {
+	var qerr *qmp.Error
+	if errors.As(err, &qerr) && strings.Contains(qerr.Desc, "already") {
+		return true
+	}
+	return strings.Contains(err.Error(), "device_add") && strings.Contains(err.Error(), diskID) && strings.Contains(err.Error(), "already")
 }

@@ -604,9 +604,21 @@ func (a *App) historySnapshot() []MigrationHistoryEntry {
 }
 
 // setMigrationResult updates the final status and error message of the completed migration.
+//
+// Recording is exactly-once per migration ID: a second call for the same
+// migrationID (a duplicate terminal watch update, or a recovered worker
+// panic firing after the terminal switch already recorded) returns
+// without touching counters, history, or last-result, so rerunning the
+// terminal step leaves dashboard state as one run left it. Calls with an
+// empty migrationID (no migration claimed the slot yet) keep the
+// historical always-record behavior the status-history tests exercise.
 func (a *App) setMigrationResult(result, errMsg string) {
 	a.migrationMutex.Lock()
 	defer a.migrationMutex.Unlock()
+	if a.migrationID != "" && a.migrationID == a.recordedMigrationID {
+		return
+	}
+	a.recordedMigrationID = a.migrationID
 	a.lastMigrationResult = result
 	a.lastMigrationError = errMsg
 	switch result {

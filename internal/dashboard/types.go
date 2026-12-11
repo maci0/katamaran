@@ -87,8 +87,14 @@ type App struct {
 	isMigrating      bool
 	logBufferWrapped bool // true once buffer wrapping has been logged for this migration
 	migrationID      string
-	migrationStart   time.Time // when the current migration began
-	migrationCancel  context.CancelFunc
+	// recordedMigrationID is the migrationID whose terminal result
+	// setMigrationResult has already recorded. A duplicate terminal
+	// delivery for the same migration (replayed watch update, worker
+	// panic after the terminal switch) must not double-count the
+	// succeeded/failed counters or append a second history entry.
+	recordedMigrationID string
+	migrationStart      time.Time // when the current migration began
+	migrationCancel     context.CancelFunc
 	// orchMigrationID is the ID Orchestrator.Apply returned for the
 	// in-flight migration. handleMigrateStop passes it to
 	// Orchestrator.Stop, which is what actually deletes the underlying

@@ -78,9 +78,11 @@ func TestRunRejectsUnknownFlag(t *testing.T) {
 // requires, with the arguments the migration topology depends on.
 func TestRunSendsBlockdevThenDeviceAdd(t *testing.T) {
 	var got []string
-	sock := serveStubQMP(t, false, func(cmd string, args json.RawMessage) {
+	sock := serveStubQMP(t, stubOptions{}, func(cmd string, args json.RawMessage) (string, bool) {
 		got = append(got, cmd)
 		switch cmd {
+		case "query-blockdev":
+			return `{"return":[]}`, true
 		case "blockdev-add":
 			var decoded qmp.BlockdevAddArgs
 			decode(t, args, &decoded)
@@ -107,6 +109,7 @@ func TestRunSendsBlockdevThenDeviceAdd(t *testing.T) {
 		default:
 			t.Errorf("unexpected QMP command %q", cmd)
 		}
+		return "", false
 	})
 
 	var stdout, stderr bytes.Buffer
@@ -115,7 +118,7 @@ func TestRunSendsBlockdevThenDeviceAdd(t *testing.T) {
 	}
 	// The callback only sees commands that arrived. Without this, a Run
 	// that exits 0 after sending neither command still passes.
-	if strings.Join(got, ",") != "blockdev-add,device_add" {
+	if strings.Join(got, ",") != "query-blockdev,blockdev-add,device_add" {
 		t.Fatalf("QMP commands = %v, want blockdev-add then device_add", got)
 	}
 	if stdout.Len() != 0 {
@@ -125,16 +128,20 @@ func TestRunSendsBlockdevThenDeviceAdd(t *testing.T) {
 
 func TestRunReportsQEMPErrors(t *testing.T) {
 	var got []string
-	sock := serveStubQMP(t, true, func(cmd string, _ json.RawMessage) {
+	sock := serveStubQMP(t, stubOptions{failBlockdev: true}, func(cmd string, _ json.RawMessage) (string, bool) {
 		got = append(got, cmd)
+		if cmd == "query-blockdev" {
+			return `{"return":[]}`, true
+		}
+		return "", false
 	})
 
 	var stdout, stderr bytes.Buffer
 	code := Run(context.Background(), []string{sock, "/disks/data.img"}, &stdout, &stderr)
 	// A failed blockdev-add must stop the sequence: attaching the device
 	// anyway leaves a virtio-blk pointing at a node that was never added.
-	if strings.Join(got, ",") != "" {
-		t.Fatalf("commands after a failed blockdev-add = %v, want none", got)
+	if strings.Join(got, ",") != "query-blockdev" {
+		t.Fatalf("commands after a failed blockdev-add = %v, want only query-blockdev", got)
 	}
 	if code != 1 {
 		t.Fatalf("Run code = %d, want 1", code)
@@ -151,11 +158,17 @@ func decode(t *testing.T, raw json.RawMessage, into any) {
 	}
 }
 
+type stubOptions struct {
+	failBlockdev bool
+}
+
 // serveStubQMP runs a minimal QMP server: it sends the greeting, answers
-// qmp_capabilities, then records the commands handle sees. With failBlockdev
-// set, blockdev-add is answered with a QMP error so the client's error path
-// is exercised over a real socket rather than a fake transport.
-func serveStubQMP(t *testing.T, failBlockdev bool, handle func(cmd string, args json.RawMessage)) string {
+// qmp_capabilities, then records the commands handle sees. With
+// opts.failBlockdev set, blockdev-add is answered with a QMP error so the
+// client's error path is exercised over a real socket rather than a fake
+// transport. handle returns an explicit wire response when it wants one
+// (query-blockdev), or ("", false) for the default {"return":{}}.
+func serveStubQMP(t *testing.T, opts stubOptions, handle func(cmd string, args json.RawMessage) (string, bool)) string {
 	t.Helper()
 
 	path := filepath.Join(t.TempDir(), "qmp.sock")
@@ -194,19 +207,70 @@ func serveStubQMP(t *testing.T, failBlockdev bool, handle func(cmd string, args 
 
 			// blockdev-add fails once, so the client stops before
 			// device_add and the ordering assertion still holds.
-			if req.Execute == "blockdev-add" && failBlockdev {
+			if req.Execute == "blockdev-add" && opts.failBlockdev {
 				if _, err := conn.Write([]byte(`{"error":{"class":"GenericError","desc":"stubbed failure"}}` + "\n")); err != nil {
 					return
 				}
 				continue
 			}
 
-			handle(req.Execute, req.Arguments)
-			if _, err := conn.Write([]byte(`{"return":{}}` + "\n")); err != nil {
+			if resp, custom := handle(req.Execute, req.Arguments); custom {
+				if _, err := conn.Write([]byte(resp + "\n")); err != nil {
+					return
+				}
+			} else if _, err := conn.Write([]byte(`{"return":{}}` + "\n")); err != nil {
 				return
 			}
 		}
 	}()
 
 	return path
+}
+
+// A rerun after a successful attach must converge: query-blockdev shows
+// the backend already present for this image, so blockdev-add is skipped
+// and a duplicate-id device_add error is success, not a failure. This is
+// the e2e retry path, where the first run's response can be lost after
+// QEMU applied both commands.
+func TestRunRerunIsIdempotent(t *testing.T) {
+	var got []string
+	sock := serveStubQMP(t, stubOptions{}, func(cmd string, _ json.RawMessage) (string, bool) {
+		got = append(got, cmd)
+		switch cmd {
+		case "query-blockdev":
+			return `{"return":[{"node-name":"drive-virtio-disk0","file":"/disks/data.img"}]}`, true
+		case "device_add":
+			return `{"error":{"class":"GenericError","desc":"Device with id 'data-disk0' already exists"}}`, true
+		default:
+			return "", false
+		}
+	})
+	var stdout, stderr bytes.Buffer
+	if code := Run(context.Background(), []string{sock, "/disks/data.img"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("rerun code = %d, want 0 (stderr: %s)", code, stderr.String())
+	}
+	if strings.Join(got, ",") != "query-blockdev,device_add" {
+		t.Fatalf("rerun commands = %v, want query-blockdev,device_add (no duplicate blockdev-add)", got)
+	}
+}
+
+// A rerun where the device is gone but the backend remains (crash between
+// blockdev-add and device_add on the first run) must still attach: the
+// backend is reused, not re-added.
+func TestRunRerunAfterPartialAttach(t *testing.T) {
+	var got []string
+	sock := serveStubQMP(t, stubOptions{}, func(cmd string, _ json.RawMessage) (string, bool) {
+		got = append(got, cmd)
+		if cmd == "query-blockdev" {
+			return `{"return":[{"node-name":"drive-virtio-disk0","file":"/disks/data.img"}]}`, true
+		}
+		return "", false
+	})
+	var stdout, stderr bytes.Buffer
+	if code := Run(context.Background(), []string{sock, "/disks/data.img"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("partial rerun code = %d, want 0 (stderr: %s)", code, stderr.String())
+	}
+	if strings.Join(got, ",") != "query-blockdev,device_add" {
+		t.Fatalf("partial rerun commands = %v, want query-blockdev,device_add", got)
+	}
 }

@@ -147,6 +147,14 @@ type BlockdevFileSpec struct {
 	Filename string `json:"filename"`
 }
 
+// BlockdevInfo is one entry of query-blockdev. Only the fields hotplug's
+// idempotency check needs are decoded: node-name identifies the block
+// backend, and file is the backing image path it was created from.
+type BlockdevInfo struct {
+	NodeName string `json:"node-name"`
+	File     string `json:"file,omitempty"`
+}
+
 type DeviceAddArgs struct {
 	Driver string `json:"driver"`
 	Drive  string `json:"drive"`

@@ -54,6 +54,18 @@ func stampSourcePod(job *batchv1.Job, req Request) {
 // calls racing in the same process cannot both pass the check. It is the
 // first submit of every Apply branch, so once it returns the second Job
 // (or the staging goroutine) is already visible to any later Apply.
+//
+// The lock is per-process, so two leaders (or a restarted controller whose
+// watch-cache List still misses the first Job) can both pass the check. The
+// Create is then the arbiter the apiserver enforces: a first-Job name
+// collision is not the same migration ID, so an AlreadyExists here means
+// another leader won — re-list and join that migration instead of failing
+// (and, in the dest-first branches, wedging the caller into Fatal even
+// though a migration for this pod is running fine) or, worse, proceeding
+// to create the second Job and running a duplicate storage sync over the
+// same live VM. Re-listing uses a fresh read (ResourceVersion "0" in
+// inflightForSourcePod) so a create that just succeeded server-side but
+// lagged the watch cache is still found.
 func (n *native) createUnlessInFlight(ctx context.Context, req Request, job *batchv1.Job) (MigrationID, error) {
 	n.dedupMu.Lock()
 	defer n.dedupMu.Unlock()
@@ -62,6 +74,17 @@ func (n *native) createUnlessInFlight(ctx context.Context, req Request, job *bat
 		return id, err
 	}
 	if _, err := n.client.BatchV1().Jobs(n.namespace).Create(ctx, job, metav1.CreateOptions{}); err != nil {
+		if !apierrors.IsAlreadyExists(err) {
+			return "", err
+		}
+		// Another leader created a Job for this pod between our List and
+		// Create. Join its migration; if the re-list still finds nothing
+		// (the winner's Job was terminal or expired before we looked),
+		// surface the original AlreadyExists rather than inventing an ID
+		// this process never submitted.
+		if joined, found, listErr := n.inflightForSourcePod(ctx, req); listErr == nil && found {
+			return joined, nil
+		}
 		return "", err
 	}
 	return "", nil

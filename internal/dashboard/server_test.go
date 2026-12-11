@@ -2907,3 +2907,46 @@ func TestMigrateHandler_PodPickerSameNodeRejected(t *testing.T) {
 		t.Fatalf("expected 400 when source==dest, got %v: %s", w.Code, w.Body.String())
 	}
 }
+
+// A terminal result delivered twice for the same migration (replayed
+// watch update, recovered worker panic after the terminal switch) must
+// record exactly once: counters and history match a single run.
+func TestSetMigrationResult_DuplicateDoesNotDoubleCount(t *testing.T) {
+	t.Parallel()
+	app := &App{}
+	app.migrationMutex.Lock()
+	app.migrationID = "mig-once"
+	app.migrationStart = time.Now()
+	app.migrationMutex.Unlock()
+
+	app.setMigrationResult("success", "")
+	app.setMigrationResult("success", "")
+	app.setMigrationResult("error", "late duplicate")
+
+	app.migrationMutex.Lock()
+	if app.migrationsSucceeded != 1 {
+		t.Errorf("migrationsSucceeded = %d, want 1", app.migrationsSucceeded)
+	}
+	if app.migrationsFailed != 0 {
+		t.Errorf("migrationsFailed = %d, want 0 (duplicate error must not count)", app.migrationsFailed)
+	}
+	if app.lastMigrationResult != "success" {
+		t.Errorf("lastMigrationResult = %q, want success", app.lastMigrationResult)
+	}
+	if len(app.migrationHistory) != 1 {
+		t.Errorf("history len = %d, want 1", len(app.migrationHistory))
+	}
+	app.migrationMutex.Unlock()
+
+	// A new migration ID records normally.
+	app.migrationMutex.Lock()
+	app.migrationID = "mig-twice"
+	app.migrationStart = time.Now()
+	app.migrationMutex.Unlock()
+	app.setMigrationResult("error", "boom")
+	app.migrationMutex.Lock()
+	if app.migrationsFailed != 1 {
+		t.Errorf("migrationsFailed after new migration = %d, want 1", app.migrationsFailed)
+	}
+	app.migrationMutex.Unlock()
+}
