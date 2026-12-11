@@ -177,6 +177,13 @@ func runStart(logFn func(format string, args ...any)) error {
 	if err != nil {
 		return fmt.Errorf("listen %s: %w", socketPath, err)
 	}
+	// Root-only socket: the ttrpc surface can Kill/Delete the adopted VM,
+	// so no other local uid may connect (mirrors the factory socket).
+	if err := os.Chmod(socketPath, 0o600); err != nil {
+		_ = listener.Close()
+		_ = os.Remove(socketPath)
+		return fmt.Errorf("chmod socket %s: %w", socketPath, err)
+	}
 	// The bound socket file must outlive the parent's listener handle (the
 	// child serves on it), so auto-unlink-on-close is disabled here. The
 	// child owns cleanup: it receives the path via KATAMARAN_SHIM_SOCKET_PATH

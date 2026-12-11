@@ -158,8 +158,8 @@ func isAllowedRAMPath(p string) bool {
 }
 
 // sanitizeCapturedOptValue drops path-bearing key=value pairs (file=,
-// path=, socket=, mem-path=) whose host path is outside the allowlist
-// and forces tap script=/downscript= off (QEMU execs them as shell).
+// filename=, path=, socket=, mem-path=) whose host path is outside the
+// allowlist and forces tap script=/downscript= off (QEMU execs them as shell).
 func sanitizeCapturedOptValue(v string, rw cmdlineRewrite) string {
 	if !strings.Contains(v, "=") {
 		return v
@@ -176,7 +176,7 @@ func sanitizeCapturedOptValue(v string, rw cmdlineRewrite) string {
 		switch lower {
 		case "script", "downscript":
 			out = append(out, lower+"=no")
-		case "file", "path", "socket":
+		case "file", "filename", "path", "socket":
 			if isAllowedCapturedPath(val) || (rw.dstSandboxDir != "" && strings.HasPrefix(val, rw.dstSandboxDir)) {
 				out = append(out, part)
 			} else {
@@ -370,11 +370,18 @@ func transformCmdline(args []string, rw cmdlineRewrite) (binary string, qemuArgs
 			}
 			i++
 			continue
+		case "-nic":
+			// -nic wraps a netdev backend (tap script= is exec'd by QEMU).
+			// Same treatment as -netdev: strip fds, force scripts off.
+			if i+1 < len(args) {
+				out = append(out, a, sanitizeCapturedOptValue(stripFDKeys(args[i+1]), rw))
+				i++
+			}
+			continue
 		case "-device":
-			// vhost-vsock-pci passes vhostfd=N from kata-shim; drop the key
-			// so QEMU opens /dev/vhost-vsock itself. vhost-user devices
-			// carry socket=/path= to a host unix socket; sanitize drops
-			// any outside the sandbox/Kata roots.
+			// vhost-vsock-pci passes vhostfd=N; drop it so QEMU opens
+			// /dev/vhost-vsock itself. vhost-user socket=/path= values
+			// outside the sandbox/Kata roots are dropped by sanitize.
 			if i+1 < len(args) {
 				next := sanitizeCapturedOptValue(stripFDKeys(args[i+1]), rw)
 				out = append(out, a, next)
@@ -389,8 +396,8 @@ func transformCmdline(args []string, rw cmdlineRewrite) (binary string, qemuArgs
 			// arbitrary-host-file-write primitive. Socket chardevs are
 			// kept only with a sandbox/Kata-root path= (sanitize dot below
 			// handles the generic substitution path too).
-			if i+1 < len(args) && isFileChardev(args[i+1]) {
-				slog.Warn("Dropped captured -chardev file backend", "arg", args[i+1])
+			if i+1 < len(args) && !isSocketChardev(args[i+1]) {
+				slog.Warn("Dropped captured -chardev non-socket backend", "arg", args[i+1])
 				i++
 				continue
 			}
@@ -399,7 +406,15 @@ func transformCmdline(args []string, rw cmdlineRewrite) (binary string, qemuArgs
 				if rw.srcSandboxDir != "" && rw.dstSandboxDir != "" {
 					v = strings.ReplaceAll(v, rw.srcSandboxDir, rw.dstSandboxDir)
 				}
-				v = sanitizeCapturedOptValue(v, rw)
+				v = sanitizeCapturedOptValue(stripFDKeys(v), rw)
+				// A socket chardev without an allowlisted path= (dropped
+				// above, or fd=/host=/port= TCP form) would bind a
+				// capture-chosen endpoint or fail confusingly; drop it.
+				if !strings.Contains(v, "path=") {
+					slog.Warn("Dropped captured -chardev socket without allowlisted path", "arg", args[i+1])
+					i++
+					continue
+				}
 				out = append(out, a, v)
 				i++
 				continue
@@ -449,6 +464,56 @@ func transformCmdline(args []string, rw cmdlineRewrite) (binary string, qemuArgs
 			slog.Warn("Dropped captured -pidfile", "arg", a)
 			i++
 			continue
+		case "-D", "-trace", "-vnc", "-display":
+			// -D/-trace write a host log file at a capture-chosen path;
+			// -vnc/-display bind a capture-chosen network listener (VNC
+			// has no auth by default). kata-shim passes none of them.
+			slog.Warn("Dropped captured log/display option", "option", a)
+			i++
+			continue
+		case "-gdb":
+			// A gdb stub is a second full-control monitor on a
+			// capture-chosen transport (tcp:/unix:). Drop it with its arg.
+			slog.Warn("Dropped captured -gdb stub", "arg", a)
+			i++
+			continue
+		case "-s":
+			// Shorthand for -gdb tcp::1234. No argument.
+			slog.Warn("Dropped captured -s gdb shorthand", "arg", a)
+			continue
+		case "-pflash", "-blockdev":
+			// Same host-path class as -drive: -pflash file= is a writable
+			// firmware image, -blockdev filename= is the file driver
+			// backend. Sanitizing (not wholesale dropping) keeps a
+			// legitimate Kata firmware/block node whose path survives
+			// the allowlist, like -drive.
+			if i+1 < len(args) {
+				v := args[i+1]
+				if rw.srcSandboxDir != "" && rw.dstSandboxDir != "" {
+					v = strings.ReplaceAll(v, rw.srcSandboxDir, rw.dstSandboxDir)
+				}
+				if strings.Contains(v, "readonly=") {
+					v = readonlyRegex.ReplaceAllString(v, "")
+				}
+				out = append(out, a, sanitizeCapturedOptValue(v, rw))
+				i++
+			}
+			continue
+		case "-serial", "-parallel":
+			// Direct forms (telnet:host:port, unix:path, file:path, pty)
+			// bind/write capture-chosen endpoints. kata-shim always
+			// routes through -chardev, so keep only the chardev: form
+			// (optionally mon:/mux-prefixed, still chardev-backed).
+			if i+1 < len(args) {
+				v := args[i+1]
+				if isChardevBackedSerial(v) {
+					out = append(out, a, v)
+				} else {
+					slog.Warn("Dropped captured direct serial/parallel endpoint", "option", a, "value", v)
+				}
+				i++
+			}
+			continue
 		}
 
 		if rw.srcSandboxDir != "" && rw.dstSandboxDir != "" && strings.Contains(a, rw.srcSandboxDir) {
@@ -463,6 +528,18 @@ func transformCmdline(args []string, rw cmdlineRewrite) (binary string, qemuArgs
 		if strings.Contains(a, "readonly=") {
 			a = readonlyRegex.ReplaceAllString(a, "")
 		}
+		// Belt for options this switch does not name (a future QEMU
+		// path-bearing flag, or -machine/-cpu style key=value): any
+		// fallthrough value carrying a host-path key gets the same
+		// allowlist treatment as the named options above.
+		if strings.Contains(a, "=") {
+			for _, marker := range []string{"file=", "filename=", "path=", "socket=", "mem-path="} {
+				if strings.Contains(a, marker) {
+					a = sanitizeCapturedOptValue(a, rw)
+					break
+				}
+			}
+		}
 		out = append(out, a)
 	}
 
@@ -473,11 +550,28 @@ func transformCmdline(args []string, rw cmdlineRewrite) (binary string, qemuArgs
 	return binary, out, nil
 }
 
-// isFileChardev reports whether a -chardev value names the file backend, whose
-// path= is a host path QEMU opens for writing rather than a socket.
-func isFileChardev(v string) bool {
+// isSocketChardev reports whether a -chardev value names the socket
+// backend. Every other backend is a capture-chosen host endpoint:
+// file (truncate/write a host path), udp (send to a capture-chosen
+// host:port), pty/pipe (create host device nodes), stdio/vc (steal the
+// dest job's console). kata-shim only emits socket chardevs.
+func isSocketChardev(v string) bool {
 	backend, _, _ := strings.Cut(v, ",")
-	return strings.TrimSpace(backend) == "file"
+	return strings.TrimSpace(backend) == "socket"
+}
+
+// isChardevBackedSerial reports whether a -serial/-parallel value routes
+// through a -chardev (chardev:<id>, optionally mon:/mux:-prefixed)
+// rather than naming a direct endpoint (telnet:, unix:, file:, pty).
+func isChardevBackedSerial(v string) bool {
+	for _, prefix := range []string{"", "mon:", "mux:"} {
+		rest, ok := strings.CutPrefix(v, prefix)
+		if ok && strings.HasPrefix(rest, "chardev:") {
+			id := rest[len("chardev:"):]
+			return id != "" && !strings.ContainsAny(id, "/:,")
+		}
+	}
+	return false
 }
 
 // qmpUnixPrefix is the QEMU URI scheme every path-backed monitor uses.
@@ -540,12 +634,26 @@ func stripFDKeys(v string) string {
 	return strings.Join(out, ",")
 }
 
+// maxCmdlineFileBytes bounds the captured cmdline read. A real QEMU argv
+// is a few KB; ARG_MAX is 2MB. The file arrives over a hostPath mount from
+// the source node, so an unbounded read would let a hostile source pod
+// OOM the dest job before transformCmdline ever runs.
+const maxCmdlineFileBytes = 2 << 20
+
 // readCmdlineFile loads a captured QEMU cmdline file and returns the argv
 // slice (including argv[0]).
 func readCmdlineFile(path string) ([]string, error) {
-	data, err := os.ReadFile(path)
+	f, err := os.Open(path)
 	if err != nil {
 		return nil, fmt.Errorf("read cmdline file %s: %w", path, err)
+	}
+	defer func() { _ = f.Close() }()
+	data, err := io.ReadAll(io.LimitReader(f, maxCmdlineFileBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("read cmdline file %s: %w", path, err)
+	}
+	if len(data) > maxCmdlineFileBytes {
+		return nil, fmt.Errorf("cmdline file %s exceeds %d bytes", path, maxCmdlineFileBytes)
 	}
 	return parseCmdlineBytes(data), nil
 }
