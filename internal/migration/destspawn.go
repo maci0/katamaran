@@ -1141,6 +1141,14 @@ func spawnReplayedQEMU(ctx context.Context, cfg *DestConfig) error {
 	qemuSpawned = true
 
 	if err := waitForSocket(ctx, dstSocket, destReplaySocketWaitTotal); err != nil {
+		// Same orphan as startVirtiofsd: QEMU bound no QMP socket, so
+		// nothing will ever talk to it. Kill it (monitor reaps) and
+		// clear the spawned stamp so the deferred nvdimm cleanup
+		// fires and a retry respawns instead of converging on a dead
+		// pid via the replaySpawned idempotency guard.
+		killDetachedProcess(qemuPID)
+		qemuSpawned = false
+		cfg.replayQEMUPID = 0
 		return fmt.Errorf("dest QEMU QMP socket %s did not appear: %w", dstSocket, err)
 	}
 	slog.Info("Destination QEMU is up; QMP socket ready", "qmp_socket", dstSocket)
@@ -1231,6 +1239,13 @@ func startVirtiofsd(ctx context.Context, socketPath, sharedDir string) (int64, e
 		return 0, err
 	}
 	if err := waitForSocket(ctx, socketPath, destReplayVirtiofsdSocketWait); err != nil {
+		// The spawn succeeded but the daemon never bound its socket:
+		// error-returning here without killing it orphans virtiofsd on
+		// the dest node holding the shared dir and socket path, and a
+		// crash-loop retry spawns another (each retry's unlink of the
+		// stale socket hides the pile-up). Kill by pid; the monitor
+		// goroutine in spawnDetachedProcess reaps it via Wait.
+		killDetachedProcess(pid)
 		return 0, fmt.Errorf("virtiofsd socket %s did not appear: %w", socketPath, err)
 	}
 	return pid, nil
@@ -1370,6 +1385,25 @@ var spawnDetachedProcess = func(name string, args []string) (int64, error) {
 		slog.Info("child process exited", "process", name, "pid", cmd.Process.Pid, "elapsed", elapsed)
 	}()
 	return pid, nil
+}
+
+// killDetachedProcess terminates a child started by spawnDetachedProcess
+// when its startup has failed. The monitor goroutine reaps it (Wait), so
+// this only signals: no zombie, no orphan. SIGKILL (not SIGTERM): the
+// child failed to reach its serving state, so there is no graceful
+// shutdown state worth preserving, and a wedged child must still die.
+var killDetachedProcess = func(pid int64) {
+	if pid <= 0 {
+		return
+	}
+	proc, err := os.FindProcess(int(pid))
+	if err != nil {
+		slog.Warn("failed to find spawned child to kill", "pid", pid, "error", err)
+		return
+	}
+	if err := proc.Kill(); err != nil {
+		slog.Warn("failed to kill spawned child after startup failure", "pid", pid, "error", err)
+	}
 }
 
 // waitForSocket polls until path exists as a UNIX socket or total elapses.

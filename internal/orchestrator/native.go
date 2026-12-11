@@ -519,6 +519,19 @@ func (run *nativeRun) ensureDispatcher() {
 	run.dispOnce.Do(func() { go run.dispatch() })
 }
 
+// maxRunHistory caps nativeRun.history. tailProgress emits one
+// PhaseTransferring update per KATAMARAN_PROGRESS marker (~every 2s)
+// for the whole transfer, hours for large VMs. A late Watch only needs
+// the phase sequence; replaying hundreds of identical transferring
+// markers adds nothing and, uncapped, the slice grows for the life of
+// the run. Keep the oldest submitted-phase update plus the newest
+// maxRunHistory-1 updates: a late joiner still sees the sequence start
+// and, because terminal updates are last (and at most a duplicate
+// terminal follows), the terminal state. Shed entries are overwritten
+// in place and the tail cleared, so the backing array neither grows
+// nor retains shed StatusUpdates.
+const maxRunHistory = 64
+
 // dispatch is the single consumer of run.updates. It records every
 // update in history and forwards it to each subscriber channel.
 // A full subscriber drops that update only (never blocks producers
@@ -527,6 +540,15 @@ func (run *nativeRun) dispatch() {
 	for u := range run.updates {
 		run.dispatchMu.Lock()
 		run.history = append(run.history, u)
+		if len(run.history) > maxRunHistory {
+			// Keep history[0] (submitted) and shift the newest
+			// maxRunHistory-1 behind it, overwriting the shed
+			// middle in place.
+			keep := run.history[len(run.history)-(maxRunHistory-1):]
+			copy(run.history[1:], keep)
+			clear(run.history[maxRunHistory:])
+			run.history = run.history[:maxRunHistory]
+		}
 		for ch := range run.subs {
 			select {
 			case ch <- u:
@@ -545,12 +567,18 @@ func (run *nativeRun) dispatch() {
 }
 
 // subscribe registers a Watch channel preloaded with recorded history.
-// If dispatch already finished, the preloaded channel is closed.
-func (run *nativeRun) subscribe() <-chan StatusUpdate {
+// If dispatch already finished, the preloaded channel is closed. The
+// subscription is removed when ctx is done: dispatch never removes
+// entries itself (a slow subscriber's channel simply fills and drops),
+// so without this an abandoned Watch (caller cancelled and stopped
+// reading) pinned its channel in run.subs — and every later update
+// still tried to send on it — until the run terminated. Hours-long
+// runs with repeated Watch reconnects accumulated one dead entry per
+// abandoned watcher.
+func (run *nativeRun) subscribe(ctx context.Context) <-chan StatusUpdate {
 	run.ensureDispatcher()
 	ch := make(chan StatusUpdate, 16)
 	run.dispatchMu.Lock()
-	defer run.dispatchMu.Unlock()
 	for _, u := range run.history {
 		select {
 		case ch <- u:
@@ -558,6 +586,12 @@ func (run *nativeRun) subscribe() <-chan StatusUpdate {
 		}
 	}
 	if run.dispDone {
+		run.dispatchMu.Unlock()
+		close(ch)
+		return ch
+	}
+	if ctx != nil && ctx.Err() != nil {
+		run.dispatchMu.Unlock()
 		close(ch)
 		return ch
 	}
@@ -565,7 +599,25 @@ func (run *nativeRun) subscribe() <-chan StatusUpdate {
 		run.subs = map[chan StatusUpdate]struct{}{}
 	}
 	run.subs[ch] = struct{}{}
+	run.dispatchMu.Unlock()
+	if ctx != nil {
+		// AfterFunc runs the removal in its own goroutine on
+		// cancellation; it does not retain the run beyond the
+		// subscription's life, and fires on ctx cancel at latest.
+		context.AfterFunc(ctx, func() { run.unsubscribe(ch) })
+	}
 	return ch
+}
+
+// unsubscribe removes a subscription channel. Dispatch closes every
+// remaining subscriber channel when it finishes, so an unsubscribe
+// after that is a no-op; a channel removed here is never closed by
+// dispatch, matching the abandoned-Watch contract (the caller that
+// cancelled its context already stopped reading).
+func (run *nativeRun) unsubscribe(ch chan StatusUpdate) {
+	run.dispatchMu.Lock()
+	delete(run.subs, ch)
+	run.dispatchMu.Unlock()
 }
 
 // waitForJobPod polls until pick returns a non-empty value for any pod under
@@ -643,14 +695,14 @@ func (n *native) firstSourcePod(ctx context.Context, jobName string, reqTimeout 
 // concurrent Watch callers each observe Submitted..terminal instead
 // of splitting one stream between them. ErrUnknownID if the migration
 // completed and was reaped before Watch was called.
-func (n *native) Watch(_ context.Context, id MigrationID) (<-chan StatusUpdate, error) {
+func (n *native) Watch(ctx context.Context, id MigrationID) (<-chan StatusUpdate, error) {
 	n.mu.Lock()
 	run, ok := n.inflight[id]
 	n.mu.Unlock()
 	if !ok {
 		return nil, ErrUnknownID
 	}
-	return run.subscribe(), nil
+	return run.subscribe(ctx), nil
 }
 
 // Resume re-runs the source-pod-resolution + dest-Job-creation step

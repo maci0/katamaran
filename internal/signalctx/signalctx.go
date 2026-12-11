@@ -21,10 +21,22 @@ func Notify() (context.Context, context.CancelFunc) {
 // released, so tests can wait for the release instead of sleeping.
 func notify(released func()) (context.Context, context.CancelFunc) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	// NotifyContext's stop does not release this goroutine: it blocks on
+	// ctx.Done() until a signal fires, so without the second select arm it
+	// leaks one goroutine per Notify call for the process life. stopCtx
+	// cancels when the caller invokes the returned stop, letting the
+	// goroutine exit on whichever path comes first.
+	stopCtx, stopWatcher := context.WithCancel(context.Background())
 	go func() {
-		<-ctx.Done()
-		stop()
-		released()
+		select {
+		case <-ctx.Done():
+			stop()
+			released()
+		case <-stopCtx.Done():
+		}
 	}()
-	return ctx, stop
+	return ctx, func() {
+		stopWatcher()
+		stop()
+	}
 }
