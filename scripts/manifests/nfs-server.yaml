@@ -5,8 +5,16 @@ metadata:
   namespace: default
   labels:
     role: nfs-server
+    app.kubernetes.io/name: nfs-server
+    app.kubernetes.io/version: v0.9.0
+    app.kubernetes.io/component: storage
+    app.kubernetes.io/part-of: katamaran-e2e
+    app.kubernetes.io/managed-by: kubectl
 spec:
   nodeName: ${NODE_NAME}
+  # Must cover the preStop hook below; the default 30s would SIGKILL the
+  # daemon mid-shutdown once the hook's drain window is counted.
+  terminationGracePeriodSeconds: 30
   # The NFS daemon never calls the apiserver; a privileged pod should
   # not also carry the default SA token.
   automountServiceAccountToken: false
@@ -28,8 +36,17 @@ spec:
     image: itsthenetwork/nfs-server-alpine:12@sha256:7fa99ae65c23c5af87dd4300e543a86b119ed15ba61422444207efc7abd0ba20
     securityContext:
       privileged: true
+      capabilities:
+        drop: ["ALL"]
       seccompProfile:
         type: RuntimeDefault
+    # Endpoint removal races SIGTERM: hold the pod for the propagation
+    # window so the e2e harness does not mount against a draining NFS
+    # daemon mid-teardown. terminationGracePeriodSeconds covers this.
+    lifecycle:
+      preStop:
+        exec:
+          command: ["/bin/sleep", "5"]
     ports:
     - containerPort: 2049
       name: nfs
@@ -80,6 +97,12 @@ kind: Service
 metadata:
   name: nfs-service
   namespace: default
+  labels:
+    app.kubernetes.io/name: nfs-server
+    app.kubernetes.io/version: v0.9.0
+    app.kubernetes.io/component: storage
+    app.kubernetes.io/part-of: katamaran-e2e
+    app.kubernetes.io/managed-by: kubectl
 spec:
   selector:
     role: nfs-server

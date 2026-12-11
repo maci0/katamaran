@@ -194,6 +194,150 @@ func TestPodsWithoutAPIServerMountNoToken(t *testing.T) {
 	}
 }
 
+// TestWorkloadsDeclareRecommendedLabels pins the standard-label floor:
+// every workload object carries app.kubernetes.io/name, version,
+// component, part-of and managed-by on metadata and (for pod templates)
+// on template labels, so NetworkPolicies, PDBs, ServiceMonitors and HPAs
+// selecting by those keys match instead of silently selecting nothing.
+// version is pinned to the buildinfo.Version literal (the string
+// release.yml verifies; AGENTS.md release steps bump it with the tag).
+// Job templates are exempt here: their pod labels are pinned by the
+// orchestrator contract tests and their object labels carry a templated
+// migration-id.
+func TestWorkloadsDeclareRecommendedLabels(t *testing.T) {
+	wantVersion := readBuildinfoVersion(t)
+	required := []string{"app.kubernetes.io/name", "app.kubernetes.io/version", "app.kubernetes.io/component", "app.kubernetes.io/part-of", "app.kubernetes.io/managed-by"}
+	checked := 0
+	for _, path := range manifestFiles(t) {
+		rel, _ := filepath.Rel(repoRoot(t), path)
+		if rel == "internal/orchestrator/templates/job-source.yaml" || rel == "internal/orchestrator/templates/job-dest.yaml" {
+			continue
+		}
+		for _, obj := range decodeAll(t, path) {
+			switch obj.GetKind() {
+			case "Pod", "Deployment", "DaemonSet", "StatefulSet":
+			default:
+				continue
+			}
+			checked++
+			where := fmt.Sprintf("%s: %s %s", rel, obj.GetKind(), obj.GetName())
+			for _, key := range required {
+				if obj.GetLabels()[key] == "" {
+					t.Errorf("%s metadata.labels lacks %s", where, key)
+				}
+			}
+			if got := obj.GetLabels()["app.kubernetes.io/version"]; got != "" && got != wantVersion {
+				t.Errorf("%s app.kubernetes.io/version = %q, want buildinfo.Version %q", where, got, wantVersion)
+			}
+			var templateLabels map[string]string
+			if obj.GetKind() == "Pod" {
+				templateLabels = obj.GetLabels()
+			} else {
+				templateLabels, _, _ = unstructured.NestedStringMap(obj.Object, "spec", "template", "metadata", "labels")
+			}
+			for _, key := range required {
+				if templateLabels[key] == "" {
+					t.Errorf("%s template labels lack %s", where, key)
+				}
+			}
+			if got := templateLabels["app.kubernetes.io/version"]; got != "" && got != wantVersion {
+				t.Errorf("%s template app.kubernetes.io/version = %q, want %q", where, got, wantVersion)
+			}
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no workloads checked; the label check passed vacuously")
+	}
+}
+
+// readBuildinfoVersion extracts the Version literal from
+// internal/buildinfo/buildinfo.go without importing it.
+func readBuildinfoVersion(t *testing.T) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "internal", "buildinfo", "buildinfo.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "var Version = ") {
+			v := strings.Trim(strings.TrimSpace(strings.TrimPrefix(line, "var Version = ")), "\"")
+			if v != "" {
+				return v
+			}
+		}
+	}
+	t.Fatal("buildinfo.Version literal not found")
+	return ""
+}
+
+// TestLongRunningWorkloadsDeclarePreStop pins graceful-shutdown wiring
+// for long-running workloads: a preStop hook, plus a
+// terminationGracePeriodSeconds covering it. One-shot Jobs are exempt
+// (no endpoint window); pause placeholders are exempt (no traffic).
+// The application half is signalctx.Notify + httpserve.Serve /
+// GracefulStop in source; this pins only the manifest half.
+func TestLongRunningWorkloadsDeclarePreStop(t *testing.T) {
+	checked := 0
+	graceChecked := 0
+	for _, path := range manifestFiles(t) {
+		rel, _ := filepath.Rel(repoRoot(t), path)
+		for _, obj := range decodeAll(t, path) {
+			var podSpec map[string]any
+			switch obj.GetKind() {
+			case "Pod":
+				podSpec, _, _ = unstructured.NestedMap(obj.Object, "spec")
+			case "Deployment", "DaemonSet":
+				podSpec, _, _ = unstructured.NestedMap(obj.Object, "spec", "template", "spec")
+			default:
+				continue
+			}
+			if podSpec == nil {
+				continue
+			}
+			raw, _, _ := unstructured.NestedSlice(podSpec, "containers")
+			hasPreStop := false
+			for i, item := range raw {
+				c, ok := item.(map[string]any)
+				if !ok {
+					continue
+				}
+				name, _ := c["name"].(string)
+				lc, _, _ := unstructured.NestedMap(c, "lifecycle")
+				if _, ok := lc["preStop"]; ok {
+					hasPreStop = true
+				}
+				if probeExemptContainers[rel][name] {
+					continue
+				}
+				if image, _ := c["image"].(string); strings.HasPrefix(image, "registry.k8s.io/pause:") {
+					continue
+				}
+				if obj.GetKind() == "Pod" && (obj.GetName() == "mig-helper" || obj.GetName() == "kata-src") {
+					continue
+				}
+				checked++
+				if _, ok := lc["preStop"]; !ok {
+					t.Errorf("%s: %s %s containers[%d] (%s) lacks lifecycle.preStop; SIGTERM races endpoint removal", rel, obj.GetKind(), obj.GetName(), i, name)
+				}
+			}
+			if hasPreStop {
+				graceChecked++
+				grace, foundGrace, _ := unstructured.NestedInt64(podSpec, "terminationGracePeriodSeconds")
+				if !foundGrace || grace < 30 {
+					t.Errorf("%s: %s %s has preStop but terminationGracePeriodSeconds=%d (want >=30 to cover drain)", rel, obj.GetKind(), obj.GetName(), grace)
+				}
+			}
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no containers checked; the preStop check passed vacuously")
+	}
+	if graceChecked == 0 {
+		t.Fatal("no preStop workloads found; the grace check passed vacuously")
+	}
+}
+
 // noProbeContainers are long-running workloads with no probe surface that
 // a probe could meaningfully check: the e2e pause placeholders
 // (scripts/manifests/pod-{src,dest}.yaml) only hold a pod IP / netns for

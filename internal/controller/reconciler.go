@@ -29,6 +29,7 @@ import (
 	"encoding/json"
 	"expvar"
 	"fmt"
+	"github.com/maci0/katamaran/internal/buildinfo"
 	"github.com/maci0/katamaran/internal/migcontract"
 	"log/slog"
 	"maps"
@@ -1758,9 +1759,12 @@ func (r *Reconciler) lookupDestPodNode(ctx context.Context, id orchestrator.Migr
 // pre-webhook).
 func (r *Reconciler) createAdoptionPod(ctx context.Context, req orchestrator.Request, name, destNode string, srcLabels map[string]string, srcOwnerRefs []metav1.OwnerReference) error {
 	labels := map[string]string{
-		"app.kubernetes.io/name":      "katamaran",
-		"app.kubernetes.io/component": "adopted-vm",
-		"katamaran.io/source-pod":     req.SourcePod.Name,
+		"app.kubernetes.io/name":       "katamaran",
+		"app.kubernetes.io/version":    buildinfo.Version,
+		"app.kubernetes.io/component":  "adopted-vm",
+		"app.kubernetes.io/part-of":    "katamaran",
+		"app.kubernetes.io/managed-by": "katamaran-mgr",
+		"katamaran.io/source-pod":      req.SourcePod.Name,
 	}
 	var ownerRefs []metav1.OwnerReference
 	if len(srcLabels) > 0 || len(srcOwnerRefs) > 0 {

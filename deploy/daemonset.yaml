@@ -6,6 +6,7 @@ metadata:
   labels:
     app: katamaran
     app.kubernetes.io/name: katamaran
+    app.kubernetes.io/version: v0.9.0
     app.kubernetes.io/component: node-agent
     app.kubernetes.io/part-of: katamaran
     app.kubernetes.io/managed-by: kubectl
@@ -18,6 +19,7 @@ spec:
       labels:
         app: katamaran
         app.kubernetes.io/name: katamaran
+        app.kubernetes.io/version: v0.9.0
         app.kubernetes.io/component: node-agent
         app.kubernetes.io/part-of: katamaran
         app.kubernetes.io/managed-by: kubectl

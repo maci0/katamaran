@@ -14,6 +14,8 @@ workflow refuses to publish a tag that has no section below.
 
 ### Added
 
+- Manifest hygiene: every shipped workload now carries the full recommended-label set (`app.kubernetes.io/name|version|component|part-of|managed-by`, version pinned to `buildinfo.Version`), the privileged NFS e2e fixture gains a `preStop` drain hook with a covering grace period and drops unused capabilities, and `internal/manifests` pins both floors so a dropped label or hook fails the gate.
+
 - Hotplug attach is now idempotent: re-running `qmp-hotplug-disk` after a lost
   response converges on the already-attached device instead of failing on
   QEMU's duplicate node-name/device-id rejection.
