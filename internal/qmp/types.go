@@ -36,23 +36,41 @@ func (e *Error) Error() string {
 	return fmt.Sprintf("QMP error [%s]: %s", e.Class, e.Desc)
 }
 
-// BlockJobStatus represents the status of a block job.
+// BlockJobStatus represents the status of a block job (QMP JobStatus).
 type BlockJobStatus string
 
 const (
+	BlockJobStatusUndefined BlockJobStatus = "undefined"
 	BlockJobStatusCreated   BlockJobStatus = "created"
 	BlockJobStatusRunning   BlockJobStatus = "running"
+	BlockJobStatusPaused    BlockJobStatus = "paused"
 	BlockJobStatusReady     BlockJobStatus = "ready"
+	BlockJobStatusStandby   BlockJobStatus = "standby"
+	BlockJobStatusWaiting   BlockJobStatus = "waiting"
+	BlockJobStatusPending   BlockJobStatus = "pending"
+	BlockJobStatusAborting  BlockJobStatus = "aborting"
 	BlockJobStatusConcluded BlockJobStatus = "concluded"
 	BlockJobStatusNull      BlockJobStatus = "null"
 )
 
-// IsTerminal reports whether the job reached a finished state.
+// IsTerminal reports whether the job reached a finished state: concluded and
+// null are terminal, and a job in pending (finished work, finalization may
+// still fail), aborting (will finish with an error), or undefined (erroneous
+// default) can never become ready again, so they are terminal-failed too.
+// Without those, the storage-sync poll loop would wait out its full timeout
+// on a job that is already doomed.
 func (s BlockJobStatus) IsTerminal() bool {
-	return s == BlockJobStatusConcluded || s == BlockJobStatusNull
+	switch s {
+	case BlockJobStatusConcluded, BlockJobStatusNull,
+		BlockJobStatusPending, BlockJobStatusAborting, BlockJobStatusUndefined:
+		return true
+	}
+	return false
 }
 
 // BlockJobInfo represents a single entry returned by query-block-jobs.
+// Device is the job identifier (the drive-mirror job-id when one was
+// supplied, else the device name), matching QMP semantics.
 type BlockJobInfo struct {
 	Device string         `json:"device"`
 	Len    int64          `json:"len"`
@@ -60,12 +78,14 @@ type BlockJobInfo struct {
 	Ready  bool           `json:"ready"`
 	Status BlockJobStatus `json:"status"`
 	Type   string         `json:"type"`
+	Error  string         `json:"error,omitempty"`
 }
 
 // MigrateStatus represents the status of a migration.
 type MigrateStatus string
 
 const (
+	MigrateStatusNone                MigrateStatus = "none"
 	MigrateStatusSetup               MigrateStatus = "setup"
 	MigrateStatusActive              MigrateStatus = "active"
 	MigrateStatusPreSwitchover       MigrateStatus = "pre-switchover"

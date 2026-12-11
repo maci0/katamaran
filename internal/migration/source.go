@@ -890,7 +890,17 @@ func waitForStorageSync(ctx context.Context, client *qmp.Client, jobIDs ...strin
 				continue
 			}
 			js.seen = true
-			if job.Status.IsTerminal() {
+			// Terminal-failed: IsTerminal covers concluded/null (with
+			// auto-finalize/dismiss defaults a ready mirror concludes
+			// only via cancel, which this loop never issues, so a
+			// concluded job here is a failure) plus pending/aborting/
+			// undefined, which can never become ready. A non-empty
+			// QMP error field means the job did not complete
+			// successfully even if its status still reads running.
+			if job.Status.IsTerminal() || job.Error != "" {
+				if job.Error != "" {
+					return fmt.Errorf("block mirror job %q failed (status=%s): %s", jobID, job.Status, job.Error)
+				}
 				return fmt.Errorf("block mirror job %q failed (status=%s)", jobID, job.Status)
 			}
 			if job.Ready {
