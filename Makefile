@@ -6,6 +6,11 @@
 # download a newer toolchain over the network, so what ships would depend
 # on the network and the day rather than on the checkout.
 export GOTOOLCHAIN := local
+# GOENV=off: an empty GOFLAGS= in the build-% recipe does not stop the go
+# command from reading $GOENV (the per-user `go env -w` file), so a host
+# GOFLAGS=-tags=... there would still alter the shipped binary. Off makes
+# the build read no host go-env file at all, matching the Dockerfiles.
+export GOENV := off
 
 # GOARCH ?= below (near the image targets) defaults to `go env GOARCH`
 # for the image targets' TARGETARCH. Hoist it here and export it so
@@ -17,7 +22,11 @@ export GOTOOLCHAIN := local
 # cross-OS local build.
 export GOARCH ?= $(shell go env GOARCH)
 
-VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+# No --dirty: the version stamp must not change when a tracked file is
+# edited between two builds of the same commit, or the same source
+# produces different binaries. -buildvcs=false already keeps VCS state
+# out; --dirty would reintroduce it through ldflags.
+VERSION ?= $(shell git describe --tags --always 2>/dev/null || echo dev)
 LDFLAGS := -X github.com/maci0/katamaran/internal/buildinfo.Version=$(VERSION)
 
 # Every binary is the main package of cmd/<name>/ and lands in bin/<name>, so
@@ -40,8 +49,10 @@ build: build-katamaran
 # images ship. -B none and -buildid= are linker flags: the former drops the
 # GNU build-id note the linker derives from the Go build ID, the latter
 # drops the Go build ID itself. Both otherwise differ on every invocation.
-# GOFLAGS= empties any ambient GOFLAGS (a host -tags= change otherwise
-# alters the shipped binary invisibly); GOTOOLCHAIN=local stops a newer
+# GOFLAGS= empties any ambient GOFLAGS and GOENV=off (exported above)
+# stops the go command reading the per-user go-env file behind it (a
+# host -tags= change otherwise alters the shipped binary invisibly);
+# GOTOOLCHAIN=local stops a newer
 # host toolchain silently retooling away from go.mod's go directive,
 # matching the Dockerfiles. LC_ALL=C TZ=UTC keep locale/timezone out.
 # GOOS= (empty = host default) and GOARCH=$(GOARCH) (exported above,
@@ -154,19 +165,22 @@ check:
 # second pass runs under a different locale, timezone, and ambient Go
 # target (GOOS/GOAMD64), because none of them may reach a Go binary:
 # build-% pins GOOS= and GOAMD64=v1, so the hostile second pass must
-# still produce the identical bytes. Run this from a differently named
+# still produce the identical bytes. It also runs with a hostile GOENV
+# file (GOFLAGS=-tags=) the build must ignore via GOENV=off. Run this
+# from a differently named
 # checkout as well to cover the build-path case that -trimpath handles.
 repro-check:
 	@set -eu; \
-	rm -rf bin .repro-a .repro-b; \
+	rm -rf bin .repro-a .repro-b .repro-goenv; \
 	$(MAKE) -s all; cp -R bin .repro-a; rm -rf bin; \
-	LC_ALL=C TZ=UTC GOOS=darwin GOAMD64=v3 $(MAKE) -s all; cp -R bin .repro-b; rm -rf bin; \
+	printf 'GOFLAGS=-tags=reproprobe\n' > .repro-goenv; \
+	LC_ALL=C TZ=UTC GOOS=darwin GOAMD64=v3 GOENV=$(CURDIR)/.repro-goenv $(MAKE) -s all; cp -R bin .repro-b; rm -rf bin; \
 	if diff -r .repro-a .repro-b; then \
 		echo "reproducible: $(words $(BINARIES)) binaries byte-identical across two builds"; \
 	else \
 		echo "NOT reproducible: see the diff above" >&2; exit 1; \
 	fi; \
-	rm -rf .repro-a .repro-b
+	rm -rf .repro-a .repro-b .repro-goenv
 
 # Run unit tests with race detector. -v keeps per-test lines (including
 # SKIP reasons) in the gate log: a test that skips itself on a missing
@@ -288,7 +302,7 @@ factory:
 
 # Remove build artifacts
 clean:
-	rm -rf bin/ .repro-a .repro-b
+	rm -rf bin/ .repro-a .repro-b .repro-goenv
 	rm -f katamaran.tar dashboard.tar mgr.tar factory.tar *.tar.tmp coverage.out *_cover.out
 
 # Show available targets

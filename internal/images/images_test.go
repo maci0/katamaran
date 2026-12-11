@@ -155,7 +155,9 @@ func TestOCILabels(t *testing.T) {
 // TestSourceDateEpochIsPinned pins the reproducible-image contract: every
 // builder stage declares SOURCE_DATE_EPOCH and exports it, so layer
 // timestamps derive from the commit date BuildKit passes in (or the epoch
-// default locally) instead of the build clock.
+// default locally) instead of the build clock, and exports GOENV=off so
+// the host's per-user go-env file (e.g. a GOFLAGS=-tags=... set with
+// `go env -w`) cannot reach the shipped binary, mirroring the Makefile.
 func TestSourceDateEpochIsPinned(t *testing.T) {
 	for name := range dockerfiles {
 		body := readDockerfile(t, name)
@@ -164,6 +166,9 @@ func TestSourceDateEpochIsPinned(t *testing.T) {
 		}
 		if !strings.Contains(body, "SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}") {
 			t.Errorf("%s: builder stage does not export SOURCE_DATE_EPOCH to the build", name)
+		}
+		if !strings.Contains(body, "GOENV=off") {
+			t.Errorf("%s: builder stage does not export GOENV=off; the host go-env file must not reach the build", name)
 		}
 	}
 }
