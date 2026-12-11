@@ -110,7 +110,7 @@ Examples:
 func specDoc() clispec.Doc {
 	return clispec.New("katamaran-mgr", buildinfo.Version, "Kubernetes controller for the Migration CRD.", []clispec.Command{{
 		Name:        "serve",
-		Description: "Reconcile Migration resources. Invoked as katamaran-mgr with no subcommand. A retry is not safe.",
+		Description: "Reconcile Migration resources. Invoked as katamaran-mgr with no subcommand; the word serve is accepted as a no-op prefix. A retry is not safe.",
 		Effects:     "non_idempotent",
 		OutputKind:  "opaque",
 		MediaType:   "text/plain",

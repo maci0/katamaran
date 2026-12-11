@@ -64,10 +64,13 @@ type Doc struct {
 	Errors     []ErrorKind `json:"errors"`
 }
 
-// Errors are the usage and failure kinds every command shares.
+// Errors are the usage and failure kinds every command shares. Exit 2 also
+// covers rejected configuration: a missing required environment variable or
+// an invalid --log-format/--log-level value exits 2 in every binary, so the
+// usage kind must say so or the schema understates the code it emits.
 func Errors() []ErrorKind {
 	return []ErrorKind{
-		{Kind: "usage", ExitCode: 2, Description: "Unknown command, flag, or a rejected flag value."},
+		{Kind: "usage", ExitCode: 2, Description: "Unknown command, flag, a rejected flag value, or a rejected configuration value (including a missing required environment variable)."},
 		{Kind: "failure", ExitCode: 1, Description: "The command was valid and did not finish."},
 	}
 }
@@ -106,11 +109,17 @@ func schemaCommand() Command {
 		Description: "Print this CLI spec document. Needs no config and no network.",
 		Effects:     "read_only",
 		Cardinality: "single",
+		// Every top-level key Render emits, so a consumer validating the
+		// document against this field list sees no undeclared key.
 		OutputFields: []Field{
 			{Name: "clispec", Type: "string"},
 			{Name: "name", Type: "string"},
 			{Name: "version", Type: "string"},
+			{Name: "description", Type: "string"},
+			{Name: "output", Type: "object"},
+			{Name: "global_args", Type: "array", Items: json.RawMessage(`{"type":"object"}`)},
 			{Name: "commands", Type: "array", Items: json.RawMessage(`{"type":"object"}`)},
+			{Name: "errors", Type: "array", Items: json.RawMessage(`{"type":"object"}`)},
 		},
 	}
 }
@@ -217,6 +226,20 @@ func Gate(args []string, stdout, stderr io.Writer, name, version string, doc Doc
 		fmt.Fprintln(stderr, bad)
 		return mode, nil, 2, true
 	}
+	// The schema names the bare main command (migrate/serve/run/attach),
+	// but invoking it is word-less, so a reader of the schema naturally
+	// types "<bin> migrate --help" and, without this shim, gets exit 2
+	// with the full usage on stderr for a help request. Accept the
+	// declared word as a no-op prefix: "<bin> migrate --help" shows help
+	// on stdout with exit 0, and "<bin> migrate <flags...>" runs the main
+	// command exactly as the bare invocation does.
+	if len(rest) > 0 && rest[0] != "schema" && rest[0] != "version" && rest[0] != "help" && isBareCommand(doc, rest[0]) {
+		if len(rest) == 2 && isHelpArg(rest[1]) {
+			usageFn(stdout)
+			return mode, nil, 0, true
+		}
+		rest = rest[1:]
+	}
 	if len(rest) > 0 && rest[0] == "help" {
 		switch {
 		case len(rest) == 1:
@@ -286,6 +309,20 @@ func writeVersion(stdout io.Writer, mode, name, version string) {
 
 func isHelpArg(arg string) bool {
 	return arg == "--help" || arg == "-h" || arg == "help"
+}
+
+// isBareCommand reports whether name is the schema's word-less main
+// command: every command other than the always-invocable schema and
+// version words. schema and version are real subcommand words, so they
+// never take the no-op prefix path in Gate.
+func isBareCommand(doc Doc, name string) bool {
+	for _, cmd := range doc.Commands {
+		if cmd.Name != name {
+			continue
+		}
+		return cmd.Name != "schema" && cmd.Name != "version"
+	}
+	return false
 }
 
 func isCommand(doc Doc, name string) bool {

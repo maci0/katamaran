@@ -157,7 +157,7 @@ func configUsageError(stderr io.Writer, err error) int {
 func specDoc() clispec.Doc {
 	return clispec.New("katamaran", buildinfo.Version, "Zero-packet-drop live migration for Kata Containers.", []clispec.Command{{
 		Name:        "migrate",
-		Description: "Run one side of a migration. Invoked as katamaran --mode source or katamaran --mode dest, without the word migrate. Stdout stays the KATAMARAN_* marker lines. A retry is not safe.",
+		Description: "Run one side of a migration. Invoked as katamaran --mode source or katamaran --mode dest; the word migrate is accepted as a no-op prefix. Stdout stays the KATAMARAN_* marker lines. A retry is not safe.",
 		Effects:     "non_idempotent",
 		OutputKind:  "opaque",
 		MediaType:   "text/plain",

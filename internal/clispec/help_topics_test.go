@@ -18,6 +18,8 @@ func TestGateHelpTopicsAndVersionHelp(t *testing.T) {
 		{"version helpflag", []string{"version", "--help"}},
 		{"version short help", []string{"version", "-h"}},
 		{"schema run helpflag", []string{"schema", "run", "--help"}},
+		{"bare command helpflag", []string{"run", "--help"}},
+		{"bare command short help", []string{"run", "-h"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

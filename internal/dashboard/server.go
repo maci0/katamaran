@@ -137,7 +137,7 @@ func validListenAddr(addr string) bool {
 func specDoc() clispec.Doc {
 	return clispec.New("katamaran-dashboard", buildinfo.Version, "Web dashboard for Kata Containers live migration.", []clispec.Command{{
 		Name:        "serve",
-		Description: "Listen for the web UI. Invoked as katamaran-dashboard with no subcommand. A retry is not safe.",
+		Description: "Listen for the web UI. Invoked as katamaran-dashboard with no subcommand; the word serve is accepted as a no-op prefix. A retry is not safe.",
 		Effects:     "non_idempotent",
 		OutputKind:  "opaque",
 		MediaType:   "text/plain",

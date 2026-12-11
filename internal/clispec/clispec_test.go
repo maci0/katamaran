@@ -43,6 +43,75 @@ func TestSchemaDocument(t *testing.T) {
 	if len(commands) != 3 {
 		t.Fatalf("commands: %d", len(commands))
 	}
+	// The schema command's declared output_fields must cover every key the
+	// document actually carries, or a consumer validating against the
+	// declared list rejects a document the binary itself emitted.
+	for _, raw := range commands {
+		cmd, _ := raw.(map[string]any)
+		if cmd["name"] != "schema" {
+			continue
+		}
+		fields, _ := cmd["output_fields"].([]any)
+		declared := map[string]bool{}
+		for _, f := range fields {
+			if m, ok := f.(map[string]any); ok {
+				declared[m["name"].(string)] = true
+			}
+		}
+		for key := range doc {
+			if !declared[key] {
+				t.Fatalf("schema output_fields missing document key %q", key)
+			}
+		}
+	}
+	// Exit 2 also covers rejected configuration (a missing required env var
+	// or an invalid --log-format value exits 2 everywhere), so the usage
+	// kind's description must say so.
+	foundUsage := false
+	for _, e := range Errors() {
+		if e.Kind == "usage" {
+			foundUsage = true
+			if !strings.Contains(e.Description, "configuration") {
+				t.Fatalf("usage description %q does not cover configuration errors that exit 2", e.Description)
+			}
+		}
+	}
+	if !foundUsage {
+		t.Fatal("no usage error kind")
+	}
+}
+
+func TestGateBareCommandPrefix(t *testing.T) {
+	usage := func(w io.Writer) { _, _ = io.WriteString(w, "full help\n") }
+	// "<bin> run --help" is what a schema reader types for the word-less
+	// main command; it must show help on stdout with exit 0, not exit 2.
+	var stdout, stderr bytes.Buffer
+	_, _, code, handled := Gate([]string{"run", "--help"}, &stdout, &stderr, "widget", "v0.8.0", testDoc(), usage)
+	if !handled || code != 0 || stdout.String() != "full help\n" || stderr.Len() != 0 {
+		t.Fatalf("run --help: handled=%v code=%d stdout=%q stderr=%q", handled, code, stdout.String(), stderr.String())
+	}
+	// "<bin> run <flags...>" must reach the caller with the word stripped,
+	// exactly as the bare invocation's flags would.
+	stdout.Reset()
+	stderr.Reset()
+	_, rest, code, handled := Gate([]string{"run", "--mode", "dest"}, &stdout, &stderr, "widget", "v0.8.0", testDoc(), usage)
+	if handled || strings.Join(rest, " ") != "--mode dest" {
+		t.Fatalf("run flags: handled=%v code=%d rest=%v stdout=%q stderr=%q", handled, code, rest, stdout.String(), stderr.String())
+	}
+	// A lone bare word strips to no arguments, matching the bare invocation.
+	stdout.Reset()
+	stderr.Reset()
+	_, rest, _, handled = Gate([]string{"run"}, &stdout, &stderr, "widget", "v0.8.0", testDoc(), usage)
+	if handled || len(rest) != 0 {
+		t.Fatalf("run alone: handled=%v rest=%v", handled, rest)
+	}
+	// schema and version are real words and never take the prefix path.
+	stdout.Reset()
+	stderr.Reset()
+	_, _, code, handled = Gate([]string{"version"}, &stdout, &stderr, "widget", "v0.8.0", testDoc(), usage)
+	if !handled || code != 0 || stdout.String() != "widget v0.8.0\n" {
+		t.Fatalf("version: handled=%v code=%d stdout=%q", handled, code, stdout.String())
+	}
 }
 
 func TestSchemaFilterAndUsageFailure(t *testing.T) {

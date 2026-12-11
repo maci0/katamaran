@@ -110,7 +110,7 @@ func isStdinTTY(f *os.File) bool {
 func specDoc() clispec.Doc {
 	return clispec.New("katamaran-orchestrator", buildinfo.Version, "Submit a migration request and stream status updates.", []clispec.Command{{
 		Name:         "run",
-		Description:  "Read one migration request from stdin and write status lines on stdout. Invoked as katamaran-orchestrator with no subcommand. A retry is not safe.",
+		Description:  "Read one migration request from stdin and write status lines on stdout. Invoked as katamaran-orchestrator with no subcommand; the word run is accepted as a no-op prefix. A retry is not safe.",
 		Effects:      "non_idempotent",
 		OutputKind:   "stream",
 		StreamFormat: "ndjson",

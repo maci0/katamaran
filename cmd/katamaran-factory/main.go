@@ -117,7 +117,7 @@ Examples:
 func specDoc() clispec.Doc {
 	return clispec.New("katamaran-factory", buildinfo.Version, "gRPC VM cache server for Kata Containers live migration.", []clispec.Command{{
 		Name:        "serve",
-		Description: "Serve the VM cache socket. Invoked as katamaran-factory with no subcommand. A retry is not safe.",
+		Description: "Serve the VM cache socket. Invoked as katamaran-factory with no subcommand; the word serve is accepted as a no-op prefix. A retry is not safe.",
 		Effects:     "non_idempotent",
 		OutputKind:  "opaque",
 		MediaType:   "text/plain",
