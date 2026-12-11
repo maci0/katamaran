@@ -5,15 +5,24 @@ edit `AGENTS.md`.
 
 ## Gate
 
-`make check` (go mod verify, vet, test, smoke, fuzz, lint-shell, lint-js,
-lint-yaml, build all binaries) must pass before a change is done. Fix failures
-without weakening the gate.
+`make check` (`check-go`, `go mod verify`, vet, test, smoke, fuzz,
+lint-shell, lint-js, lint-yaml, build all binaries) must pass before a
+change is done. Fix failures without weakening the gate. `make vuln` and
+`make repro-check` are not in `check`; run `repro-check` before release
+changes.
 
+Exact Go is pinned too: `GO_PIN` in the Makefile (= the `golang:` tag in
+every Dockerfile; `go.mod`'s `go` is only the floor). The `check-go`
+prerequisite of `check` and `build-%` fails loud on a mismatch.
+`make doctor` reports every missing/mismatched pinned tool at once.
+
+Other pinned tools must be on `PATH` — no `package.json` installs them:
 `node` (`.node-version`), `biome` (`biome.json` `$schema`), `yamllint`
-(`lint-yaml` job's `YAMLLINT_VERSION`), `shellcheck` (`shellcheck` job's
-`SHELLCHECK_VERSION`) must be on `PATH` — no `package.json` installs them;
-`test`/`lint-js`/`lint-yaml`/`lint-shell` fail loud without them. `test`
-also needs `CGO_ENABLED=1` + a C compiler (`-race`).
+(1.38.0, `YAMLLINT_VERSION` in `.github/actions/setup-yamllint`),
+`shellcheck` (0.9.0, `SHELLCHECK_VERSION` in the `shellcheck` job of
+`.github/workflows/ci.yml`/`release.yml`). `test`/`lint-js`/`lint-yaml`/
+`lint-shell` fail loud without them. `test` also needs `CGO_ENABLED=1` +
+a C compiler (`-race`).
 
 ## Constraints
 
@@ -32,11 +41,14 @@ also needs `CGO_ENABLED=1` + a C compiler (`-race`).
   exec-form `HEALTHCHECK` where present (required on the three daemons,
   forbidden on the CLI image), `STOPSIGNAL SIGTERM`, pinned
   `SOURCE_DATE_EPOCH`, OCI title/source/documentation/description/version/
-  licenses labels (exact SPDX per image: `GPL-3.0-or-later` plus
-  `Apache-2.0` where the factory binary embeds the vendored cachepb
-  bindings, plus `MIT` for the dashboard's vendored bundles), numeric
+  licenses labels (exact SPDX per image: `Dockerfile` and
+  `Dockerfile.factory` `GPL-3.0-or-later AND Apache-2.0` [vendored
+  cachepb], `Dockerfile.dashboard` `GPL-3.0-or-later AND MIT`,
+  `Dockerfile.mgr` `GPL-3.0-or-later`), numeric
   `USER 1000:1000` (or `No USER:` rationale), exact `apk==` pins,
-  license texts shipped beside binaries (`nsenter` in the node image).
+  license texts shipped beside binaries (Apache-2.0 in `Dockerfile`/
+  `Dockerfile.factory`, MIT in `Dockerfile.dashboard`;
+  `util-linux-misc`/`nsenter` in `Dockerfile`).
 - `cmd/containerd-shim-katamaran-adopted-v2` is experimental. It is not a user CLI.
 - User-facing commands accept `schema` and `-o` / `--output` `auto|text|json` before the command. `auto` is text on TTY and pipe alike. Log format stays on stderr. `KATAMARAN_*` marker lines and orchestrator status lines stay unchanged in every output mode. `containerd-shim-katamaran-adopted-v2` is the exception above: no `schema`/`-o`.
 - Dashboard assets are vendored under `internal/dashboard/assets/` and served
@@ -61,12 +73,12 @@ also needs `CGO_ENABLED=1` + a C compiler (`-race`).
   `deploy/manager.yaml` the webhook Service. Never redeclare elsewhere.
   `internal/manifests` enforces only part: *referenced* SAs get exactly one
   `deploy/` owner (`TestServiceAccountReferencesResolve`); Services are
-  checked for resolvability (`TestServiceMonitorsSelectADeclaredService`,
-  `TestWebhookServicesResolve`), not uniqueness — keep metrics/webhook
-  single-owner by review. Typed-decode (`TestManifestsDecodeTyped`) covers
-  `deploy/`, `config/crd/`, `demo/`, templates, `scripts/manifests/`
-  except CRD-group kinds (`katamaran.io`, `monitoring.coreos.com`,
-  CRD kind, kind configs); CRDs use `TestCRDsAreWellFormed`.
+  checked for resolvability only — keep metrics/webhook single-owner by
+  review. Typed-decode (`TestManifestsDecodeTyped`) covers `deploy/`,
+  `config/crd/`, `demo/`, templates, `scripts/manifests/` except
+  CRD-group kinds (`katamaran.io`, `monitoring.coreos.com`,
+  `apiextensions.k8s.io`, `kind.x-k8s.io`); CRDs use
+  `TestCRDsAreWellFormed`.
 - Migration timeouts/buffers are named constants, never literals. One
   budget: `migcontract.JobActiveDeadline` (4h) = controller `StatusTimeout`
   (`reconciler.go`, set from it) = both Jobs' `activeDeadlineSeconds`;
@@ -86,9 +98,9 @@ scheduling it.
 Only when explicitly asked to release: bump `internal/buildinfo.Version`
 to `v<version>` (release.yml refuses a tag that disagrees — prerelease
 suffix included), rename `CHANGELOG.md` `## [Unreleased]` to
-`## [<version>] - YYYY-MM-DD` (bare semver), fresh empty `## [Unreleased]`
-above, footer links `[Unreleased]: …/compare/v<version>...HEAD` +
-`[<version>]: …/compare/v<prev>...v<version>`, update `SECURITY.md`
+`## [<version>] - YYYY-MM-DD` (bare semver) with a fresh `## [Unreleased]`
+above, fix the footer compare links (`[Unreleased]: …/compare/v<version>...HEAD`,
+`[<version>]: …/compare/v<prev>...v<version>`), update `SECURITY.md`
 supported-version table (pinned by `TestSupportedVersionMatchesRelease`),
-then push `v*` tag after gate passes. `release.yml` verifies all of it,
-publishes multi-arch GHCR images, cuts the GitHub Release.
+then push the `v*` tag after the gate passes. `release.yml` verifies all
+of it, publishes multi-arch GHCR images, cuts the GitHub Release.
