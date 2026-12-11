@@ -81,6 +81,15 @@ type SandboxPersist struct {
 func FindSandboxPersist(root string) *SandboxPersist {
 	entries, err := os.ReadDir(root)
 	if err != nil {
+		// A missing root is the normal pre-Kata state (the factory poller
+		// retries every 2s, a dest meta-write has no persist to enrich):
+		// stay quiet there. Any other failure (permission, not-a-directory)
+		// means VMConfig enrichment will happen without this sandbox tree,
+		// so name the root and cause instead of returning the same nil as
+		// "no sandbox yet" with no evidence anywhere.
+		if !os.IsNotExist(err) {
+			slog.Warn("Failed to scan Kata sandbox root; skipping persist.json lookup", "root", root, "error", err)
+		}
 		return nil
 	}
 	for _, e := range entries {

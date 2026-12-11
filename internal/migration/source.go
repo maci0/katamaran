@@ -503,6 +503,15 @@ func measureRTT(destIP netip.Addr) (time.Duration, error) {
 
 	dst := &net.IPAddr{IP: net.IP(destIP.AsSlice())}
 	id := os.Getpid() & 0xffff
+	// Overall settle bound, anchored at the first send. Each sample's read
+	// gets rttDialTimeout, but the unrelated-reply retry (i--) re-arms that
+	// deadline, and a stream of foreign packets arriving just inside every
+	// window could otherwise keep this measurement alive far longer than
+	// the source's startup budget justifies. The bound spans samples *
+	// rttDialTimeout of legitimate retry headroom; crossing it fails the
+	// measurement so the caller falls back explicitly, like any failed
+	// sample.
+	settleDeadline := time.Now().Add(samples * rttDialTimeout * 2)
 	var best time.Duration
 	bestSet := false // i-- retries below can revisit i==0 after a success, so track "first sample" explicitly
 	unrelated := 0
@@ -524,8 +533,15 @@ func measureRTT(destIP netip.Addr) (time.Duration, error) {
 		if _, err := conn.WriteTo(buf, dst); err != nil {
 			return 0, fmt.Errorf("RTT sample %d/%d send failed: %w", i+1, samples, err)
 		}
-		if err := conn.SetReadDeadline(migrationNow().Add(rttDialTimeout)); err != nil {
+		readDeadline := migrationNow().Add(rttDialTimeout)
+		if readDeadline.After(settleDeadline) {
+			readDeadline = settleDeadline
+		}
+		if err := conn.SetReadDeadline(readDeadline); err != nil {
 			return 0, fmt.Errorf("RTT sample %d/%d set deadline: %w", i+1, samples, err)
+		}
+		if time.Now().After(settleDeadline) {
+			return 0, fmt.Errorf("RTT measurement abandoned after %s of unrelated replies/slow path", samples*rttDialTimeout*2)
 		}
 		reply := make([]byte, replyBufferSize)
 		n, _, err := conn.ReadFrom(reply)

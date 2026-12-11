@@ -341,6 +341,11 @@ func (n *native) scrapeResultMarker(ctx context.Context, srcJob string) (scrapeM
 	var found scrapeFound
 	pod, err := n.firstSourcePod(ctx, srcJob, 0)
 	if err != nil {
+		// The terminal update proceeds without these stamps either way;
+		// this Debug line (at most one per migration) is the only evidence
+		// of why. The common cause is the caller's 5s bound expiring while
+		// waiting for a pod that may already be gone.
+		slog.Debug("Final status scrape: no source pod found", "source_job", srcJob, "error", err)
 		return res, found
 	}
 	tailLines := int64(200)
@@ -351,6 +356,7 @@ func (n *native) scrapeResultMarker(ctx context.Context, srcJob string) (scrapeM
 		LimitBytes: &limitBytes,
 	}).Stream(ctx)
 	if err != nil {
+		slog.Debug("Final status scrape: source pod log unavailable", "pod", pod, "error", err)
 		return res, found
 	}
 	defer func() { _ = stream.Close() }()
@@ -372,6 +378,13 @@ func (n *native) scrapeResultMarker(ctx context.Context, srcJob string) (scrapeM
 			res.auto = fields["auto"] == "true"
 			found.downtime = true
 		}
+	}
+	// A scan truncated by the ctx bound (stream abort on expiry) just ends
+	// the window early — the groups found so far still ship. Any scanner
+	// error (line too long, transport reset, expiry) silently drops the
+	// remaining markers, so name it at Debug, matching tailProgress.
+	if err := scanner.Err(); err != nil {
+		slog.Debug("Final status scrape: source pod log scan ended early", "pod", pod, "error", err)
 	}
 	return res, found
 }

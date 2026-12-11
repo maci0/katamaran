@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/maci0/katamaran/internal/migcontract"
 )
 
 // FuzzRecordSandboxMatches drives arbitrary /proc cmdline bytes through
@@ -146,7 +148,7 @@ func FuzzScanPodLogMarkers(f *testing.F) {
 		// pinned by TestScanPodLogMarkersReturnsPromptlyOnHeldOpenStream),
 		// truncating bytesScanned. Put the opportunistic markers first
 		// to fuzz the full-scan one-shot path (fetchVMConfigFromPodLog).
-		markers := []string{VMConfigB64Marker, AgentConfigB64Marker, CmdlineB64Marker}
+		markers := []string{migcontract.VMConfigB64Marker, migcontract.AgentConfigB64Marker, migcontract.CmdlineB64Marker}
 		found, scanned, err := scanPodLogMarkers(context.Background(), srv.Client(), srv.URL, "token", markers...)
 
 		if err != nil {
