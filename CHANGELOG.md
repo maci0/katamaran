@@ -11,6 +11,9 @@ changes or Removed; a patch release (`0.x.y`) carries fixes only. The release
 workflow refuses to publish a tag that has no section below.
 
 ## [Unreleased]
+### Fixed
+
+- Require Go 1.26.12, build release images with Go 1.27.5, and update `golang.org/x/net` to v0.64.0 for security fixes.
 
 ## [0.9.0] - 2026-11-13
 
