@@ -513,7 +513,16 @@ func (a *App) counterSnapshot() (started, succeeded, failed int64) {
 // browser to guess the encoding of a document full of non-ASCII UI strings.
 func (a *App) serveHome(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	http.ServeContent(w, r, "index.html", a.startTime, bytes.NewReader(indexHTML))
+	// Zero modtime, like serveAsset: the bytes are embedded at build
+	// time, so a process-start Last-Modified is a fabricated mtime.
+	// ServeContent answers 304 to any If-Modified-Since at or after
+	// that stamp, so a client holding a future-dated LM from a
+	// previous pod (clock skew, snapshot restore with a stepped-back
+	// clock) would keep revalidating the old document against a new
+	// binary until its clock passes the old stamp. No LM means no
+	// conditional serving; the page is already no-cache-sensitive
+	// (status polls every second carry the live state).
+	http.ServeContent(w, r, "index.html", time.Time{}, bytes.NewReader(indexHTML))
 }
 
 // serveAsset serves one vendored asset from the embedded assetsFS by name.

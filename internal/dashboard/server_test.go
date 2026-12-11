@@ -1727,6 +1727,28 @@ func TestMux_ServesHome(t *testing.T) {
 	}
 }
 
+// TestMux_ServesHomeNoConditionalValidators pins that the embedded page
+// carries no Last-Modified: a startTime-derived stamp let ServeContent
+// answer 304 to a client whose cached LM (minted by a previous pod,
+// possibly with a stepped-back clock) was at or after this process's
+// start, so a redeployed dashboard kept serving the stale document.
+func TestMux_ServesHomeNoConditionalValidators(t *testing.T) {
+	t.Parallel()
+	app := &App{startTime: time.Now()}
+	mux := app.newMux(false)
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set("If-Modified-Since", time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC).Format(http.TimeFormat))
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("future If-Modified-Since: got %d, want 200 (embedded page has no modtime)", w.Code)
+	}
+	if lm := w.Header().Get("Last-Modified"); lm != "" {
+		t.Errorf("Last-Modified = %q, want empty for embedded content", lm)
+	}
+}
+
 func TestMux_ServesChartLicense(t *testing.T) {
 	t.Parallel()
 	app := &App{}
