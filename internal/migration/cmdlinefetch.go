@@ -381,8 +381,17 @@ func scanPodLogMarkers(ctx context.Context, client *http.Client, endpoint, token
 		return found, 0, nil
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	// The request context is cancelled on return, before the body is
+	// closed: on a followed stream the body stays open after the
+	// primary marker arrives (the early return below), so the
+	// drain-for-reuse copy would otherwise block on a network read
+	// until cmdlineStreamTTL expires the caller's stream context.
+	// Cancelling aborts that read; on a one-shot fetch the body is
+	// already at EOF and the cancel is a no-op.
+	reqCtx, cancelReq := context.WithCancel(ctx)
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, endpoint, nil)
 	if err != nil {
+		cancelReq()
 		return nil, 0, err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
@@ -391,9 +400,11 @@ func scanPodLogMarkers(ctx context.Context, client *http.Client, endpoint, token
 	// default `*/*` works for both wget and our client).
 	resp, err := client.Do(req)
 	if err != nil {
+		cancelReq()
 		return nil, 0, err
 	}
 	defer func() {
+		cancelReq()
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64*1024))
 		if cerr := resp.Body.Close(); cerr != nil {
 			slog.Warn("Failed to close pod log response body", "error", cerr)

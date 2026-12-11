@@ -133,11 +133,12 @@ jobs:
             > /tmp/yamllint-requirements.txt
           pipx install --require-hashes -r /tmp/yamllint-requirements.txt
           make lint-yaml
-      - name: Build all binaries
-        run: make -j4 all
       # Byte-identical binaries are a release invariant (AGENTS.md). A build
       # that reads host state would otherwise be published to GHCR silently.
-      - name: Reproducible build check
+      # repro-check builds all binaries twice and diffs them, so it covers
+      # the plain build: a separate `make -j4 all` first would repeat the
+      # first of those two builds for no additional signal.
+      - name: Reproducible build check (builds all binaries twice)
         run: make repro-check
       - name: Unit tests
         run: make test

@@ -65,6 +65,37 @@ func TestScanPodLogMarkersFindsMarkers(t *testing.T) {
 	}
 }
 
+// TestScanPodLogMarkersReturnsPromptlyOnHeldOpenStream pins the drain
+// bound: once the primary marker arrives, scan returns even while the
+// followed stream stays open (the drain-for-reuse copy must not block
+// on a network read until the stream context expires).
+func TestScanPodLogMarkersReturnsPromptlyOnHeldOpenStream(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprintf(w, "KATAMARAN_CMDLINE_B64=%s\n", base64.StdEncoding.EncodeToString([]byte("cmdline")))
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+		<-r.Context().Done()
+	}))
+	t.Cleanup(srv.Close)
+
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := scanPodLogMarkers(context.Background(), srv.Client(), srv.URL, "token", "KATAMARAN_CMDLINE_B64=", "KATAMARAN_VMCONFIG_B64=", "KATAMARAN_AGENTCONFIG_B64=")
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("scanPodLogMarkers: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("scanPodLogMarkers blocked on held-open stream after primary marker")
+	}
+}
+
 func TestScanPodLogMarkersReturnsHTTPError(t *testing.T) {
 	t.Parallel()
 
