@@ -64,6 +64,13 @@ func FuzzEmitVMConfigFrom(f *testing.F) {
 		}
 		vmPayloads := markerLines(t, buf.String(), VMConfigB64Marker)
 		agentPayloads := markerLines(t, buf.String(), AgentConfigB64Marker)
+		wantVM, merr := sandboxpersist.MarshalVMConfig(persist.Config.HypervisorType, persist.Config.HypervisorConfig, persist.Config.KataAgentConfig)
+		if merr != nil {
+			if len(vmPayloads) != 0 || len(agentPayloads) != 0 {
+				t.Fatalf("unusable VMConfig persist %q (qemuPID=%d) emitted vm markers=%d agent markers=%d out=%q; want none", raw, qemuPID, len(vmPayloads), len(agentPayloads), buf.String())
+			}
+			return
+		}
 		if len(vmPayloads) != 1 || len(agentPayloads) != 1 {
 			t.Fatalf("matching persist %q: vm markers=%d agent markers=%d out=%q", raw, len(vmPayloads), len(agentPayloads), buf.String())
 		}
@@ -71,7 +78,6 @@ func FuzzEmitVMConfigFrom(f *testing.F) {
 		if err != nil {
 			t.Fatalf("VMConfig marker not valid base64: %v", err)
 		}
-		wantVM := sandboxpersist.MarshalVMConfig(persist.Config.HypervisorType, persist.Config.HypervisorConfig, persist.Config.KataAgentConfig)
 		if !bytes.Equal(vmRaw, wantVM) {
 			t.Fatalf("VMConfig marker payload mismatch\nwant %s\ngot  %s", wantVM, vmRaw)
 		}

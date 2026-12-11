@@ -273,7 +273,7 @@ func sanitizeCapturedOptValue(v string, rw cmdlineRewrite) string {
 		case "script", "downscript":
 			out = append(out, lower+"=no")
 		case "file", "filename", "path", "socket", "logfile", "gurestrict", "gucmdpath", "image", "snapshotfile":
-			if isAllowedCapturedPath(val) || (rw.dstSandboxDir != "" && strings.HasPrefix(val, rw.dstSandboxDir)) {
+			if isAllowedCapturedPath(val) || (rw.dstSandboxDir != "" && hasPathPrefix(val, rw.dstSandboxDir)) {
 				out = append(out, part)
 			} else {
 				slog.Warn("Dropped unsafe host path from captured cmdline", "key", lower, "value", val)

@@ -18,6 +18,7 @@ import (
 	"math/big"
 	"mime"
 	"net/http"
+	"strings"
 	"time"
 
 	admissionv1 "k8s.io/api/admission/v1"
@@ -74,6 +75,10 @@ func recordWebhookDuration(d time.Duration) {
 // field. SAN includes the full Service DNS form so the apiserver can
 // dial https://<service>.<namespace>.svc:9443.
 func generateWebhookCert(serviceName, namespace string) (tls.Certificate, []byte, error) {
+	// startup validation trims before checking DNS shape; trim here too
+	// so a padded flag value can never mint a SAN no Service matches.
+	serviceName = strings.TrimSpace(serviceName)
+	namespace = strings.TrimSpace(namespace)
 	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return tls.Certificate{}, nil, fmt.Errorf("generate key: %w", err)
