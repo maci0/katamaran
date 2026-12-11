@@ -453,7 +453,7 @@ vuln:
 # found it and the next `make` is not a surprising rebuild-only surprise.
 smoke:
 	./scripts/test.sh
-	@$(MAKE) -s build-katamaran >/dev/null 2>&1 || true
+	@$(MAKE) -s build-katamaran
 
 # Cross-build + vet the dev-host targets CI checks (darwin/windows): the
 # runtime is Linux-only, but a unix syscall leaking into shared code would
@@ -464,9 +464,9 @@ cross-check: check-go
 	@set -e; \
 	for target in darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do \
 		printf 'cross-check: %s build\n' "$$target"; \
-		GOOS="$${target%%/*}" GOARCH="$${target##*/}" CGO_ENABLED=0 GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go build ./cmd/... ./internal/...; \
+		GOOS="$${target%%/*}" GOARCH="$${target##*/}" CGO_ENABLED=0 GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local GOROOT= GO111MODULE= GOFIPS140= go build ./cmd/... ./internal/...; \
 		printf 'cross-check: %s vet\n' "$$target"; \
-		GOOS="$${target%%/*}" GOARCH="$${target##*/}" CGO_ENABLED=0 GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go vet -composites.whitelist=false -stdversion=true ./...; \
+		GOOS="$${target%%/*}" GOARCH="$${target##*/}" CGO_ENABLED=0 GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local GOROOT= GO111MODULE= GOFIPS140= go vet -composites.whitelist=false -stdversion=true ./...; \
 	done
 
 # Run fuzz test seed corpus (instant, validates seeds across every package)
@@ -618,26 +618,30 @@ CREATED ?= $(shell date -u -d "@$(SOURCE_DATE_EPOCH)" +%Y-%m-%dT%H:%M:%SZ 2>/dev
 # an arm64 binary into an amd64 image (exec format error, found only when
 # the tar is loaded). The images are linux-only; cross-OS local image
 # builds are not supported (build-% pins GOOS empty the same way).
+# --pull on every image build: without it a stale local copy of a
+# digest-pinned base is reused silently (same hazard the modules
+# builder already guards), so the shipped layers can differ by host
+# cache state instead of by source.
 IMAGE_PLATFORM := linux/$(GOARCH)
 
 # Build the katamaran container image
 image:
-	$(CE) build --platform=$(IMAGE_PLATFORM) --build-arg VERSION=$(VERSION) --build-arg REVISION=$(REVISION) --build-arg CREATED=$(CREATED) --build-arg TARGETARCH=$(GOARCH) --build-arg SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) -t localhost/katamaran:dev .
+	$(CE) build --pull --platform=$(IMAGE_PLATFORM) --build-arg VERSION=$(VERSION) --build-arg REVISION=$(REVISION) --build-arg CREATED=$(CREATED) --build-arg TARGETARCH=$(GOARCH) --build-arg SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) -t localhost/katamaran:dev .
 	$(CE) save localhost/katamaran:dev -o katamaran.tar.tmp && mv katamaran.tar.tmp katamaran.tar
 
 # Build the dashboard container image
 dashboard:
-	$(CE) build --platform=$(IMAGE_PLATFORM) --build-arg VERSION=$(VERSION) --build-arg REVISION=$(REVISION) --build-arg CREATED=$(CREATED) --build-arg TARGETARCH=$(GOARCH) --build-arg SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) -t localhost/katamaran-dashboard:dev -f Dockerfile.dashboard .
+	$(CE) build --pull --platform=$(IMAGE_PLATFORM) --build-arg VERSION=$(VERSION) --build-arg REVISION=$(REVISION) --build-arg CREATED=$(CREATED) --build-arg TARGETARCH=$(GOARCH) --build-arg SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) -t localhost/katamaran-dashboard:dev -f Dockerfile.dashboard .
 	$(CE) save localhost/katamaran-dashboard:dev -o dashboard.tar.tmp && mv dashboard.tar.tmp dashboard.tar
 
 # Build the Migration controller container image
 mgr:
-	$(CE) build --platform=$(IMAGE_PLATFORM) --build-arg VERSION=$(VERSION) --build-arg REVISION=$(REVISION) --build-arg CREATED=$(CREATED) --build-arg TARGETARCH=$(GOARCH) --build-arg SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) -t localhost/katamaran-mgr:dev -f Dockerfile.mgr .
+	$(CE) build --pull --platform=$(IMAGE_PLATFORM) --build-arg VERSION=$(VERSION) --build-arg REVISION=$(REVISION) --build-arg CREATED=$(CREATED) --build-arg TARGETARCH=$(GOARCH) --build-arg SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) -t localhost/katamaran-mgr:dev -f Dockerfile.mgr .
 	$(CE) save localhost/katamaran-mgr:dev -o mgr.tar.tmp && mv mgr.tar.tmp mgr.tar
 
 # Build the VM factory server container image
 factory:
-	$(CE) build --platform=$(IMAGE_PLATFORM) --build-arg VERSION=$(VERSION) --build-arg REVISION=$(REVISION) --build-arg CREATED=$(CREATED) --build-arg TARGETARCH=$(GOARCH) --build-arg SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) -t localhost/katamaran-factory:dev -f Dockerfile.factory .
+	$(CE) build --pull --platform=$(IMAGE_PLATFORM) --build-arg VERSION=$(VERSION) --build-arg REVISION=$(REVISION) --build-arg CREATED=$(CREATED) --build-arg TARGETARCH=$(GOARCH) --build-arg SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) -t localhost/katamaran-factory:dev -f Dockerfile.factory .
 	$(CE) save localhost/katamaran-factory:dev -o factory.tar.tmp && mv factory.tar.tmp factory.tar
 
 # Remove build artifacts

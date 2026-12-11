@@ -106,12 +106,18 @@ stamps itself `dev`; `REVISION`/`CREATED` feed the OCI provenance labels
 and are label-only, never compiled in):
 
 ```bash
-podman build --build-arg VERSION="$(git describe --tags --exact-match 2>/dev/null || grep '^var Version =' internal/buildinfo/buildinfo.go | cut -d'"' -f2)" \
+podman build --pull --platform="linux/$(go env GOARCH)" \
+  --build-arg TARGETARCH="$(go env GOARCH)" \
+  --build-arg VERSION="$(git describe --tags --exact-match 2>/dev/null || grep '^var Version =' internal/buildinfo/buildinfo.go | cut -d'"' -f2)" \
   --build-arg REVISION="$(git rev-parse HEAD)" \
   --build-arg CREATED="$(date -u -d "@$(git log -1 --format=%ct)" +%Y-%m-%dT%H:%M:%SZ)" \
   --build-arg SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" \
   -t localhost/katamaran:dev .
 ```
+
+`--pull` + `--platform`/`TARGETARCH` mirror `make image`: a stale
+local base or a cross-arch binary in a same-arch image otherwise
+changes the shipped layers with no source change.
 
 Sanity check:
 

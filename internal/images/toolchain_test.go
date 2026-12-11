@@ -135,6 +135,37 @@ func TestHostileGoEnvPinnedInMakefileAndCI(t *testing.T) {
 	}
 }
 
+// TestMakefileImageBuildsPullBases pins the reproducibility hazard the
+// shipped-image builds shared with the modules builder until now: without
+// --pull a stale local copy of a digest-pinned base is reused silently, so
+// shipped layers differ by host cache state instead of source. Every
+// Makefile image target must pull, mirroring build-minikube-modules.sh;
+// the manual podman build in INSTALL.md carries the same flag plus a
+// matched --platform/TARGETARCH so a cross-arch binary cannot land in a
+// same-arch image.
+func TestMakefileImageBuildsPullBases(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "Makefile"))
+	if err != nil {
+		t.Fatalf("read Makefile: %v", err)
+	}
+	const pullBuild = "$(CE) build --pull --platform=$(IMAGE_PLATFORM)"
+	if n := strings.Count(string(raw), pullBuild); n != 4 {
+		t.Errorf("Makefile: %q found %d times, want 4 (image/dashboard/mgr/factory must all --pull bases)", pullBuild, n)
+	}
+	install, err := os.ReadFile(filepath.Join(repoRoot(t), "docs/INSTALL.md"))
+	if err != nil {
+		t.Fatalf("read docs/INSTALL.md: %v", err)
+	}
+	for _, want := range []string{
+		"podman build --pull --platform=",
+		"--build-arg TARGETARCH=",
+	} {
+		if !strings.Contains(string(install), want) {
+			t.Errorf("docs/INSTALL.md: manual build must contain %q (mirrors make image: pulled base, matched platform/TARGETARCH)", want)
+		}
+	}
+}
+
 // TestGoPinMatchesDockerBuilderTags pins the Makefile exact-compiler check
 // (check-go) to the Docker builders: GO_PIN is what make check and build-%
 // require on PATH, so a builder bump leaving GO_PIN behind would gate local

@@ -1145,6 +1145,7 @@ func TestCrossCheckMirrorsCI(t *testing.T) {
 		"CGO_ENABLED=0",
 		"go build ./cmd/... ./internal/...",
 		"go vet -composites.whitelist=false -stdversion=true ./...",
+		"GOROOT= GO111MODULE= GOFIPS140=",
 		"gofmt -s -w",
 		"module cache populated",
 	} {
