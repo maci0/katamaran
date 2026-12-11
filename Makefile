@@ -343,13 +343,25 @@ check-node:
 # ci.yml/release.yml). Deliberately not part of `check`: it needs network
 # (vuln DB) and a locally installed binary, so the offline default loop
 # stays reproducible. CI runs it as its own step; `make vuln` reproduces it.
+# The installed binary's version is verified before scanning, mirroring
+# .github/actions/govulncheck: a stale or wrong govulncheck on PATH would
+# otherwise scan at a different vuln-DB vintage than CI and pass green.
 GOVULNCHECK_VERSION ?= v1.7.0
 vuln:
-	@command -v govulncheck >/dev/null 2>&1 || test -x "$$HOME/go/bin/govulncheck" || { \
+	@if command -v govulncheck >/dev/null 2>&1; then bin=govulncheck; \
+	elif test -x "$$HOME/go/bin/govulncheck"; then bin="$$HOME/go/bin/govulncheck"; \
+	else \
 		printf 'govulncheck not found; CI pins %s:\n' "$(GOVULNCHECK_VERSION)" >&2; \
 		printf '  go install golang.org/x/vuln/cmd/govulncheck@617f44b718537dccdea1915395650e0529e3b72e  # %s\n' "$(GOVULNCHECK_VERSION)" >&2; \
-		exit 1; }
-	@if command -v govulncheck >/dev/null 2>&1; then govulncheck ./...; else "$$HOME/go/bin/govulncheck" ./...; fi
+		exit 1; fi; \
+	installed=$$($$bin --version 2>&1); \
+	case "$$installed" in \
+		*"govulncheck@$(GOVULNCHECK_VERSION)"*) ;; \
+		*) printf 'govulncheck version mismatch: %s (want govulncheck@%s)\n' "$$installed" "$(GOVULNCHECK_VERSION)" >&2; \
+		   printf '  go install golang.org/x/vuln/cmd/govulncheck@617f44b718537dccdea1915395650e0529e3b72e  # %s\n' "$(GOVULNCHECK_VERSION)" >&2; \
+		   exit 1 ;; \
+	esac; \
+	$$bin ./...
 
 # Run smoke tests (no VMs required)
 smoke:
@@ -479,25 +491,31 @@ CE ?= $(shell command -v podman 2>/dev/null || echo docker)
 # is a build input, so `make image SOURCE_DATE_EPOCH=0` still works.
 SOURCE_DATE_EPOCH ?= $(shell git log -1 --format=%ct 2>/dev/null || echo 0)
 export SOURCE_DATE_EPOCH
+# --platform must name $(GOARCH) too: TARGETARCH only sets the binary's
+# GOARCH, so without it `make image GOARCH=arm64` on an amd64 host builds
+# an arm64 binary into an amd64 image (exec format error, found only when
+# the tar is loaded). The images are linux-only; cross-OS local image
+# builds are not supported (build-% pins GOOS empty the same way).
+IMAGE_PLATFORM := linux/$(GOARCH)
 
 # Build the katamaran container image
 image:
-	$(CE) build --build-arg VERSION=$(VERSION) --build-arg TARGETARCH=$(GOARCH) --build-arg SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) -t localhost/katamaran:dev .
+	$(CE) build --platform=$(IMAGE_PLATFORM) --build-arg VERSION=$(VERSION) --build-arg TARGETARCH=$(GOARCH) --build-arg SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) -t localhost/katamaran:dev .
 	$(CE) save localhost/katamaran:dev -o katamaran.tar.tmp && mv katamaran.tar.tmp katamaran.tar
 
 # Build the dashboard container image
 dashboard:
-	$(CE) build --build-arg VERSION=$(VERSION) --build-arg TARGETARCH=$(GOARCH) --build-arg SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) -t localhost/katamaran-dashboard:dev -f Dockerfile.dashboard .
+	$(CE) build --platform=$(IMAGE_PLATFORM) --build-arg VERSION=$(VERSION) --build-arg TARGETARCH=$(GOARCH) --build-arg SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) -t localhost/katamaran-dashboard:dev -f Dockerfile.dashboard .
 	$(CE) save localhost/katamaran-dashboard:dev -o dashboard.tar.tmp && mv dashboard.tar.tmp dashboard.tar
 
 # Build the Migration controller container image
 mgr:
-	$(CE) build --build-arg VERSION=$(VERSION) --build-arg TARGETARCH=$(GOARCH) --build-arg SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) -t localhost/katamaran-mgr:dev -f Dockerfile.mgr .
+	$(CE) build --platform=$(IMAGE_PLATFORM) --build-arg VERSION=$(VERSION) --build-arg TARGETARCH=$(GOARCH) --build-arg SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) -t localhost/katamaran-mgr:dev -f Dockerfile.mgr .
 	$(CE) save localhost/katamaran-mgr:dev -o mgr.tar.tmp && mv mgr.tar.tmp mgr.tar
 
 # Build the VM factory server container image
 factory:
-	$(CE) build --build-arg VERSION=$(VERSION) --build-arg TARGETARCH=$(GOARCH) --build-arg SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) -t localhost/katamaran-factory:dev -f Dockerfile.factory .
+	$(CE) build --platform=$(IMAGE_PLATFORM) --build-arg VERSION=$(VERSION) --build-arg TARGETARCH=$(GOARCH) --build-arg SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) -t localhost/katamaran-factory:dev -f Dockerfile.factory .
 	$(CE) save localhost/katamaran-factory:dev -o factory.tar.tmp && mv factory.tar.tmp factory.tar
 
 # Remove build artifacts

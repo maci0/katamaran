@@ -16,7 +16,7 @@ import (
 // Invariants: never panics; mode is always auto, text, or json (a bad
 // value preserves an earlier valid mode and yields nil rest); with no
 // bad value the rest is exactly the input with output tokens removed
-// (a subsequence, and a fixed point of a second TakeOutput); Gate agrees
+// (a subsequence, and a fixed point of a second takeOutput); Gate agrees
 // with takeOutput on the doc's value flags modulo the bare-command
 // prefix strip, and only ever returns exit code 0 handled or 2.
 func FuzzTakeOutputAndGate(f *testing.F) {
@@ -81,11 +81,11 @@ func FuzzTakeOutputAndGate(f *testing.F) {
 		}
 		if bad != "" {
 			if rest != nil {
-				t.Fatalf("TakeOutput(%q): bad %q but rest=%q, want nil", args, bad, rest)
+				t.Fatalf("takeOutput(%q): bad %q but rest=%q, want nil", args, bad, rest)
 			}
 		} else {
 			if !subsequence(rest, args) {
-				t.Fatalf("TakeOutput(%q): rest %q is not input minus output tokens", args, rest)
+				t.Fatalf("takeOutput(%q): rest %q is not input minus output tokens", args, rest)
 			}
 			mode2, rest2, bad2 := takeOutput(rest, nil)
 			if bad2 != "" || mode2 != "auto" || !slices.Equal(rest2, rest) {

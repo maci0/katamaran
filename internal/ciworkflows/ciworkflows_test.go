@@ -95,7 +95,9 @@ var compositeActionFiles = []string{
 // the Makefile GO_PIN / Docker builders name: go-version-file reads
 // go.mod's floor (1.26.12), so CI would run a different compiler than
 // the images and than check-go requires, passing green on a toolchain
-// that ships nothing.
+// that ships nothing. Every setup-go step must pin GO_PIN: counting
+// only that at least one does would let a second job drift to the
+// go.mod floor (or any other version) while the test stays green.
 func TestSetupGoUsesPinnedVersion(t *testing.T) {
 	makefile := readRepoFile(t, "Makefile")
 	m := regexp.MustCompile(`(?m)^GO_PIN \?= (.+)$`).FindStringSubmatch(makefile)
@@ -108,8 +110,58 @@ func TestSetupGoUsesPinnedVersion(t *testing.T) {
 		if strings.Contains(body, "go-version-file:") {
 			t.Errorf("%s: setup-go must pin go-version %s, not read go.mod floor", rel, pin)
 		}
-		if n := strings.Count(body, "go-version: "+pin); n == 0 {
-			t.Errorf("%s: setup-go must pin go-version %s (Makefile GO_PIN)", rel, pin)
+		steps := strings.Count(body, "actions/setup-go@")
+		pinned := strings.Count(body, "go-version: "+pin)
+		if steps == 0 {
+			t.Errorf("%s: no setup-go step found", rel)
+		}
+		if pinned != steps {
+			t.Errorf("%s: %d setup-go steps but only %d pin go-version %s (Makefile GO_PIN); every job must run the identical compiler", rel, steps, pinned, pin)
+		}
+	}
+}
+
+// TestToolVersionPinsAgree pins the tool versions that are necessarily
+// duplicated across the two workflows (and, for govulncheck, the
+// Makefile): GOVULNCHECK_VERSION in ci.yml/release.yml/Makefile and
+// SHELLCHECK_VERSION plus its per-arch hashes in ci.yml/release.yml.
+// Each copy is independently checksummed or version-verified at run
+// time, but nothing compared the copies: bumping one workflow's
+// shellcheck (or a hash typo in one) would run CI and release on
+// different analyzers while both stayed green.
+func TestToolVersionPinsAgree(t *testing.T) {
+	pin := func(label, body, re string) string {
+		m := regexp.MustCompile(re).FindStringSubmatch(body)
+		if m == nil {
+			t.Fatalf("%s: no %s pin", label, re)
+		}
+		return m[1]
+	}
+	ci := readRepoFile(t, ".github/workflows/ci.yml")
+	rel := readRepoFile(t, ".github/workflows/release.yml")
+	mk := readRepoFile(t, "Makefile")
+
+	govulnCI := pin("ci.yml", ci, `(?m)^\s+GOVULNCHECK_VERSION: (\S+)`)
+	govulnRel := pin("release.yml", rel, `(?m)^\s+GOVULNCHECK_VERSION: (\S+)`)
+	govulnMK := pin("Makefile", mk, `(?m)^GOVULNCHECK_VERSION \?= (\S+)`)
+	if govulnRel != govulnCI || govulnMK != govulnCI {
+		t.Errorf("GOVULNCHECK_VERSION drift: ci.yml %s, release.yml %s, Makefile %s; bump all three together", govulnCI, govulnRel, govulnMK)
+	}
+	// make vuln must verify the installed binary before scanning
+	// (mirroring the CI composite), or a local run silently scans at
+	// whatever govulncheck happens to be on PATH.
+	for _, want := range []string{"govulncheck@$(GOVULNCHECK_VERSION)", "version mismatch"} {
+		if !strings.Contains(mk, want) {
+			t.Errorf("Makefile vuln target must verify the installed govulncheck version (missing %q)", want)
+		}
+	}
+
+	for _, key := range []string{"SHELLCHECK_VERSION", "SHELLCHECK_SHA256", "SHELLCHECK_SHA256_X86_64", "SHELLCHECK_SHA256_AARCH64"} {
+		re := `(?m)^\s+` + key + `: (\S+)`
+		ciVal := pin("ci.yml "+key, ci, re)
+		relVal := pin("release.yml "+key, rel, re)
+		if ciVal != relVal {
+			t.Errorf("%s drift: ci.yml %s, release.yml %s; bump both together", key, ciVal, relVal)
 		}
 		// Every setup-go must pin the exact GO_PIN in the quoted
 		// `'X.Y.Z'` form: an unquoted or partial pin (`go-version: 1.27`,
