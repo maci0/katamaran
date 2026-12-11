@@ -1051,6 +1051,44 @@ func TestDockerCacheScopesAreIsolated(t *testing.T) {
 	}
 }
 
+// TestImageBuildsPullPinnedBases pins --pull/pull:true on every image
+// build (Makefile image targets + build-push steps): the bases are
+// digest-pinned, but without a forced pull a stale local copy of the
+// same tag is reused silently, the exact hazard
+// build-minikube-modules.sh already guards with --pull. It also pins
+// SOURCE_DATE_EPOCH on the local Go builds (build-% and cross-check),
+// which previously inherited the host clock while the Dockerfiles and
+// image targets pinned it. The smoke rebuild must fail the target,
+// not swallow it.
+func TestImageBuildsPullPinnedBases(t *testing.T) {
+	makefile := readRepoFile(t, "Makefile")
+	for _, want := range []string{
+		"$(CE) build --pull --platform=$(IMAGE_PLATFORM)",
+		"SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH)",
+		"go build -trimpath -buildvcs=false -mod=readonly ./cmd/... ./internal/...",
+	} {
+		if !strings.Contains(makefile, want) {
+			t.Errorf("Makefile: must contain %q (pulled bases + pinned SOURCE_DATE_EPOCH)", want)
+		}
+	}
+	if strings.Contains(makefile, "build-katamaran >/dev/null 2>&1 || true") {
+		t.Error("Makefile smoke: rebuild must fail loud, not swallow")
+	}
+	ci := readRepoFile(t, ".github/workflows/ci.yml")
+	if n := strings.Count(jobBlocks(ci)["docker"], "pull: true"); n != 2 {
+		t.Errorf("ci.yml docker job: must pull on both build-push steps, got %d pull:true", n)
+	}
+	rel := readRepoFile(t, ".github/workflows/release.yml")
+	if n := strings.Count(jobBlocks(rel)["images"], "pull: true"); n != 2 {
+		t.Errorf("release.yml images job: must pull on both build-push steps, got %d pull:true", n)
+	}
+	for _, want := range []string{"GOAMD64=v1", "GOARM64=v8.0", "LC_ALL=C"} {
+		if !strings.Contains(jobBlocks(ci)["cross-build"], want) {
+			t.Errorf("ci.yml cross-build job: must pin %q (mirrors build-%%)", want)
+		}
+	}
+}
+
 // TestDependabotDockerEntriesNameRealDockerfiles pins that every
 // docker-ecosystem entry in dependabot.yml names a directory holding a
 // real Dockerfile* file. Dependabot's docker ecosystem only scans
@@ -1155,7 +1193,7 @@ func TestCrossCheckMirrorsCI(t *testing.T) {
 	for _, want := range []string{
 		"for target in " + targets,
 		"CGO_ENABLED=0",
-		"go build -mod=readonly ./cmd/... ./internal/...",
+		"go build -trimpath -buildvcs=false -mod=readonly ./cmd/... ./internal/...",
 		"GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local GOROOT= GO111MODULE= GOFIPS140=",
 		"go vet -composites.whitelist=false -stdversion=true ./...",
 		"GOROOT= GO111MODULE= GOFIPS140=",

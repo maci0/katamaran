@@ -69,6 +69,15 @@ export GOENV := off
 # cross-OS local build.
 export GOARCH ?= $(shell go env GOARCH)
 
+# SOURCE_DATE_EPOCH: commit time, else epoch 0 (same derivation the image
+# targets and CI/release use). Exported so every recipe inherits it, and
+# pinned per-command in build-%/cross-check like the Dockerfiles' ENV:
+# Go honors it for embedded timestamps, so an ambient/host-clock value
+# must not reach a shipped binary. Defined here, not near the image
+# targets, because build-% (above them) reads it at expansion time.
+SOURCE_DATE_EPOCH ?= $(shell git log -1 --format=%ct 2>/dev/null || echo 0)
+export SOURCE_DATE_EPOCH
+
 # No --dirty: the version stamp must not change when a tracked file is
 # edited between two builds of the same commit, or the same source
 # produces different binaries. -buildvcs=false already keeps VCS state
@@ -126,9 +135,12 @@ build: build-katamaran
 # readonly build should never need (cache hits stay offline).
 # GOROOT=/GO111MODULE=/GOFIPS140= (exported empty above, re-pinned here)
 # stop an ambient other-Go root, GOPATH-mode module resolution, or FIPS
-# mode from the host shell reaching the shipped binary.
+# mode from the host shell reaching the shipped binary. SDE is the commit
+# time (derived above, exported): Go honors SOURCE_DATE_EPOCH for embedded
+# timestamps (e.g. runtime debug timestamps), so pin it here rather than
+# inheriting the host clock/`date` output of two builds at different times.
 build-%: check-go
-	@LC_ALL=C TZ=UTC GOFLAGS= GOTOOLCHAIN=local GOENV=off GOWORK=off GOPROXY=off GOSUMDB=off GOEXPERIMENT= GOROOT= GO111MODULE= GOFIPS140= GOOS= GOARCH=$(GOARCH) GOAMD64=v1 GOARM64=v8.0 CGO_ENABLED=0 go build -trimpath -buildvcs=false -mod=readonly -ldflags "$(LDFLAGS) -B none -buildid=" -o "bin/$*" "./cmd/$*/" || { \
+	@LC_ALL=C TZ=UTC GOFLAGS= GOTOOLCHAIN=local GOENV=off GOWORK=off GOPROXY=off GOSUMDB=off GOEXPERIMENT= GOROOT= GO111MODULE= GOFIPS140= GOOS= GOARCH=$(GOARCH) GOAMD64=v1 GOARM64=v8.0 SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) CGO_ENABLED=0 go build -trimpath -buildvcs=false -mod=readonly -ldflags "$(LDFLAGS) -B none -buildid=" -o "bin/$*" "./cmd/$*/" || { \
 		printf 'build failed; on a fresh clone the module cache may be empty (GOPROXY=off above never fetches):\n' >&2; \
 		printf '  make setup        # populate the cache (pinned fetch env), then re-run make\n' >&2; \
 		printf '  make doctor       # check every pinned tool/toolchain version at once\n' >&2; \
@@ -492,9 +504,9 @@ cross-check: check-go
 	@set -e; \
 	for target in darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do \
 		printf 'cross-check: %s build\n' "$$target"; \
-		GOOS="$${target%%/*}" GOARCH="$${target##*/}" CGO_ENABLED=0 GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local GOROOT= GO111MODULE= GOFIPS140= go build -mod=readonly ./cmd/... ./internal/...; \
+		LC_ALL=C TZ=UTC GOOS="$${target%%/*}" GOARCH="$${target##*/}" GOAMD64=v1 GOARM64=v8.0 SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) CGO_ENABLED=0 GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local GOROOT= GO111MODULE= GOFIPS140= go build -trimpath -buildvcs=false -mod=readonly ./cmd/... ./internal/...; \
 		printf 'cross-check: %s vet\n' "$$target"; \
-		GOOS="$${target%%/*}" GOARCH="$${target##*/}" CGO_ENABLED=0 GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local GOROOT= GO111MODULE= GOFIPS140= go vet -composites.whitelist=false -stdversion=true ./...; \
+		LC_ALL=C TZ=UTC GOOS="$${target%%/*}" GOARCH="$${target##*/}" GOAMD64=v1 GOARM64=v8.0 SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) CGO_ENABLED=0 GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local GOROOT= GO111MODULE= GOFIPS140= go vet -composites.whitelist=false -stdversion=true ./...; \
 	done
 
 # Run fuzz test seed corpus (instant, validates seeds across every package)
@@ -636,8 +648,8 @@ CE ?= $(shell command -v podman 2>/dev/null || echo docker)
 # SOURCE_DATE_EPOCH defaults to the commit time (CI/release derive it the
 # same way) so a local `make image` stamps the same layer timestamps a
 # rebuild of this commit would, instead of the build clock. SOURCE_DATE_EPOCH
-# is a build input, so `make image SOURCE_DATE_EPOCH=0` still works.
-SOURCE_DATE_EPOCH ?= $(shell git log -1 --format=%ct 2>/dev/null || echo 0)
+# is a build input, so `make image SOURCE_DATE_EPOCH=0` still works. The
+# definition itself lives near GO_PIN at the top (build-% pins it too).
 export SOURCE_DATE_EPOCH
 # OCI label provenance for the image targets below: REVISION is the git
 # commit, CREATED is the same SOURCE_DATE_EPOCH above rendered RFC3339

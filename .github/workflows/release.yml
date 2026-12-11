@@ -245,6 +245,7 @@ jobs:
             REVISION=${{ env.REVISION }}
             CREATED=${{ env.CREATED }}
             SOURCE_DATE_EPOCH=${{ env.SOURCE_DATE_EPOCH }}
+          pull: true
           cache-from: type=gha,scope=release-${{ matrix.name }}
       - name: Smoke-test ${{ matrix.name }} image
         env:
@@ -265,6 +266,7 @@ jobs:
             REVISION=${{ env.REVISION }}
             CREATED=${{ env.CREATED }}
             SOURCE_DATE_EPOCH=${{ env.SOURCE_DATE_EPOCH }}
+          pull: true
           cache-from: type=gha,scope=release-${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=release-${{ matrix.name }}
           provenance: mode=max
