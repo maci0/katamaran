@@ -40,6 +40,9 @@ func (n *native) tailProgress(ctx context.Context, id MigrationID, run *nativeRu
 		}
 		return // source pod never appeared; poll will surface the failure
 	}
+	run.resultMu.Lock()
+	run.srcPodName = srcPod
+	run.resultMu.Unlock()
 	// The KATAMARAN_* markers below are the wire protocol printed by the
 	// source binary; reference the shared constants in internal/migcontract
 	// so scraper and emitter cannot drift apart.
@@ -271,6 +274,7 @@ func (n *native) succeededUpdate(ctx context.Context, id MigrationID, run *nativ
 	run.resultMu.Lock()
 	captured := run.resultCaptured
 	downtimeCaptured := run.downtimeCaptured
+	srcPodName := run.srcPodName
 	if captured {
 		u.DowntimeMS = run.resultDowntime
 		u.RAMTransferred = run.resultRAMTransferred
@@ -295,7 +299,7 @@ func (n *native) succeededUpdate(ctx context.Context, id MigrationID, run *nativ
 	// tailProgress would have supplied them had it won the race.
 	scrapeCtx, cancel := context.WithTimeout(ctx, finalScrapeTimeout)
 	defer cancel()
-	res, ok := n.scrapeResultMarker(scrapeCtx, run.srcJob)
+	res, ok := n.scrapeResultMarker(scrapeCtx, run.srcJob, srcPodName)
 	if ok.result || ok.downtime {
 		run.resultMu.Lock()
 		if ok.result {
@@ -342,18 +346,24 @@ type scrapeFound struct {
 // log tail and returns the latest KATAMARAN_RESULT and
 // KATAMARAN_DOWNTIME_LIMIT markers' fields. found marks which groups were
 // present; a group is absent when no source pod exists, the log stream
-// fails, or its marker is not in the captured window.
-func (n *native) scrapeResultMarker(ctx context.Context, srcJob string) (scrapeMarkers, scrapeFound) {
+// fails, or its marker is not in the captured window. knownPod, when
+// non-empty, is the source pod the run already resolved (see
+// nativeRun.srcPodName) and skips the resolution wait; empty resolves here.
+func (n *native) scrapeResultMarker(ctx context.Context, srcJob, knownPod string) (scrapeMarkers, scrapeFound) {
 	var res scrapeMarkers
 	var found scrapeFound
-	pod, err := n.firstSourcePod(ctx, srcJob, 0)
-	if err != nil {
-		// The terminal update proceeds without these stamps either way;
-		// this Debug line (at most one per migration) is the only evidence
-		// of why. The common cause is the caller's 5s bound expiring while
-		// waiting for a pod that may already be gone.
-		slog.Debug("Final status scrape: no source pod found", "source_job", srcJob, "error", err)
-		return res, found
+	pod := knownPod
+	if pod == "" {
+		var err error
+		pod, err = n.firstSourcePod(ctx, srcJob, 0)
+		if err != nil {
+			// The terminal update proceeds without these stamps either way;
+			// this Debug line (at most one per migration) is the only evidence
+			// of why. The common cause is the caller's 5s bound expiring while
+			// waiting for a pod that may already be gone.
+			slog.Debug("Final status scrape: no source pod found", "source_job", srcJob, "error", err)
+			return res, found
+		}
 	}
 	tailLines := int64(200)
 	limitBytes := int64(logScannerMaxBuf)

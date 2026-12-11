@@ -109,12 +109,20 @@ func cleanFormValues(r *http.Request) {
 }
 
 func formFieldSet(keys ...string) map[string]struct{} {
+	if len(keys) == 0 {
+		return emptyFormFieldSet
+	}
 	set := make(map[string]struct{}, len(keys))
 	for _, key := range keys {
 		set[key] = struct{}{}
 	}
 	return set
 }
+
+// emptyFormFieldSet is the shared allowlist for endpoints accepting no
+// fields at all. checkFields only reads it, so one allocation serves
+// every such request instead of a fresh empty map per call.
+var emptyFormFieldSet = map[string]struct{}{}
 
 // rejectUnknownPostFormFields applies the allowlist to the request body
 // only. A repeated field is rejected too: FormValue returns the first

@@ -1489,8 +1489,13 @@ func copyNvdimmImage(src string) (string, error) {
 // live VM as its block backend, so a close that could not flush is reported as
 // a copy failure rather than a silently short file. srcPath only names the
 // source in the error message.
+// nvdimmCopyBufSize sizes the copy buffer for the nvdimm image copy:
+// io.Copy's 32 KiB default would issue one write syscall per 32 KiB of an
+// image that can span gigabytes, so amortize over 1 MiB chunks.
+const nvdimmCopyBufSize = 1 << 20
+
 func copyAndClose(dst io.WriteCloser, dstPath, srcPath string, src io.Reader) error {
-	if _, err := io.Copy(dst, src); err != nil {
+	if _, err := io.CopyBuffer(dst, src, make([]byte, nvdimmCopyBufSize)); err != nil {
 		_ = dst.Close()
 		return fmt.Errorf("copy %s -> %s: %w", srcPath, dstPath, err)
 	}
