@@ -204,3 +204,58 @@ func TestFactoryGateLeavesProbeForDispatch(t *testing.T) {
 		t.Fatalf("serve --help: handled=%v rest=%v stdout=%q stderr=%q", handled, rest, stdout.String(), stderr.String())
 	}
 }
+
+// TestRemoveStaleSocket pins the startup symlink guard: a planted
+// symlink (or regular file) at the listen path must fail closed and
+// survive untouched, while a genuine stale socket is removed.
+func TestRemoveStaleSocket(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+
+	// Missing path: no-op.
+	if err := removeStaleSocket(filepath.Join(dir, "missing.sock")); err != nil {
+		t.Fatalf("missing: %v", err)
+	}
+
+	// Regular file: refused, left intact.
+	reg := filepath.Join(dir, "reg.sock")
+	if err := os.WriteFile(reg, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := removeStaleSocket(reg); err == nil {
+		t.Fatal("regular file: want error, got nil")
+	}
+	if _, err := os.Lstat(reg); err != nil {
+		t.Fatalf("regular file must survive: %v", err)
+	}
+
+	// Symlink to a regular file: refused, link and target both intact.
+	target := filepath.Join(dir, "target")
+	if err := os.WriteFile(target, []byte("y"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "link.sock")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := removeStaleSocket(link); err == nil {
+		t.Fatal("symlink: want error, got nil")
+	}
+	if got, err := os.ReadFile(target); err != nil || string(got) != "y" {
+		t.Fatalf("symlink target must survive: got=%q err=%v", got, err)
+	}
+
+	// Genuine stale socket: removed.
+	sock := filepath.Join(dir, "stale.sock")
+	lis, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = lis.Close()
+	if err := removeStaleSocket(sock); err != nil {
+		t.Fatalf("stale socket: %v", err)
+	}
+	if _, err := os.Lstat(sock); !os.IsNotExist(err) {
+		t.Fatalf("stale socket must be gone, lstat err=%v", err)
+	}
+}

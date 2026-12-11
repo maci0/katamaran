@@ -497,6 +497,7 @@ func TestTransformCmdline_TapScriptDefaults(t *testing.T) {
 		name string
 		arg  string
 		want string
+		drop bool
 	}{
 		{
 			name: "neither script configured",
@@ -531,9 +532,9 @@ func TestTransformCmdline_TapScriptDefaults(t *testing.T) {
 			want: "tap,id=net-ifname=custom,ifname=tap0_kata,script=no,downscript=no",
 		},
 		{
-			name: "non tap backend unchanged",
+			name: "non tap backend dropped",
 			arg:  "user,id=net0",
-			want: "user,id=net0",
+			drop: true,
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -543,7 +544,10 @@ func TestTransformCmdline_TapScriptDefaults(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := []string{"-netdev", tt.want, "-incoming", "defer"}
+			want := []string{"-incoming", "defer"}
+			if !tt.drop {
+				want = []string{"-netdev", tt.want, "-incoming", "defer"}
+			}
 			if !slices.Equal(got, want) {
 				t.Fatalf("transformed args = %q, want %q", got, want)
 			}

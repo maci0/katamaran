@@ -683,13 +683,15 @@ func transformCmdline(args []string, rw cmdlineRewrite) (binary string, qemuArgs
 				if strings.Contains(next, "readonly=") {
 					next = readonlyRegex.ReplaceAllString(next, "")
 				}
-				// A socket netdev without an allowlisted path= (or fd=,
+				// A socket/udp netdev without an allowlisted path= (or fd=,
 				// stripped above) would bind a capture-chosen TCP/unix
 				// endpoint once host=/port=/listen= are gone only by
-				// accident of key pairing; kata-shim emits tap netdevs,
-				// so drop the backend outright.
-				if backend, _, _ := strings.Cut(next, ","); backend == "socket" {
-					slog.Warn("Dropped captured socket netdev", "value", args[i+1])
+				// accident of key pairing; udp uses localaddr/localport,
+				// which stripFDKeys never names, so it binds even after
+				// the strip. kata-shim emits tap netdevs, so drop every
+				// non-tap, non-vhostUser-in-sandbox backend outright.
+				if backend, _, _ := strings.Cut(next, ","); backend != "tap" && !strings.HasPrefix(backend, "vhost-user") {
+					slog.Warn("Dropped captured non-tap netdev", "value", args[i+1])
 					i++
 					continue
 				}
@@ -713,9 +715,16 @@ func transformCmdline(args []string, rw cmdlineRewrite) (binary string, qemuArgs
 			continue
 		case "-nic":
 			// -nic wraps a netdev backend (tap script= is exec'd by QEMU).
-			// Same treatment as -netdev: strip fds, force scripts off.
+			// Same treatment as -netdev: strip fds, force scripts off,
+			// and drop non-tap backends outright (see -netdev).
 			if i+1 < len(args) {
-				out = append(out, a, sanitizeCapturedOptValue(stripFDKeys(args[i+1]), rw))
+				next := sanitizeCapturedOptValue(stripFDKeys(args[i+1]), rw)
+				if backend, _, _ := strings.Cut(next, ","); backend != "tap" && !strings.HasPrefix(backend, "vhost-user") {
+					slog.Warn("Dropped captured non-tap nic", "value", args[i+1])
+					i++
+					continue
+				}
+				out = append(out, a, next)
 				i++
 			}
 			continue

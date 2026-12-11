@@ -32,13 +32,23 @@ func TestTransformCmdline_DropsUnsafeReplayOptions(t *testing.T) {
 		"-chardev", "socket,id=ok,path=/run/vc/vm/src/vhost-fs.sock", "-chardev", "socket,id=tcp,host=0.0.0.0,port=4444",
 		"-chardev", "socket,id=mixed,path=/run/vc/vm/src/vhost-fs.sock,host=0.0.0.0,port=9999,server=on",
 		"-serial", "chardev:c0", "-serial", "telnet:0.0.0.0:4444", "-serial", "mon:telnet:0.0.0.0:4444",
-		"-nic", "tap,id=n0,script=/tmp/evil.sh", "-machine", "accel=kvm,file=/etc/shadow"}
+		"-nic", "tap,id=n0,script=/tmp/evil.sh", "-machine", "accel=kvm,file=/etc/shadow",
+		"-netdev", "udp,id=n1,localaddr=0.0.0.0,localport=1234,host=10.0.0.1,port=9999",
+		"-netdev", "socket,id=n2,localaddr=0.0.0.0,localport=1235",
+		"-netdev", "l2tpv3,id=n5,localaddr=0.0.0.0,localport=1236,host=10.0.0.1,port=9999",
+		"-netdev", "bridge,id=n6,br=br0",
+		"-netdev", "user,id=n7,hostfwd=tcp::8080-:80",
+		"-netdev", "hubport,id=n8",
+		"-netdev", "dump,id=n9,len=65536",
+		"-nic", "udp,id=n3,host=10.0.0.1,port=9999",
+		"-nic", "socket,id=n4,host=10.0.0.1,port=9999",
+		"-nic", "user,id=n10,hostfwd=tcp::8080-:80"}
 	_, out, err := transformCmdline(args, cmdlineRewrite{srcSandboxDir: "/run/vc/vm/src", dstSandboxDir: "/run/vc/vm/dst"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	j := strings.Join(out, " ")
-	for _, bad := range []string{"/etc/shadow", "/etc/cron.d/pwn", "vnc=:0", "gdb:tcp", "10.0.0.1", "telnet:0.0.0.0", "/tmp/evil.sh", "pty,id=p", "pipe,id=pp", "host=0.0.0.0"} {
+	for _, bad := range []string{"/etc/shadow", "/etc/cron.d/pwn", "vnc=:0", "gdb:tcp", "10.0.0.1", "telnet:0.0.0.0", "/tmp/evil.sh", "pty,id=p", "pipe,id=pp", "host=0.0.0.0", "localaddr=0.0.0.0", "localport=1234", "localport=1235", "localport=1236", "udp,id=n1", "socket,id=n2", "udp,id=n3", "socket,id=n4", "l2tpv3,id=n5", "bridge,id=n6", "user,id=n7", "user,id=n10", "hubport,id=n8", "dump,id=n9", "hostfwd"} {
 		if strings.Contains(j, bad) {
 			t.Errorf("LEAK %s in %s", bad, j)
 		}
