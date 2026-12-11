@@ -433,12 +433,10 @@ func handleAPIFallback(allowed map[string]string) http.HandlerFunc {
 	}
 }
 
-// Static probe response bodies, hoisted so each Kubernetes probe doesn't
-// allocate a fresh []byte conversion on the hot path.
-var (
-	probeOKBody       = []byte("ok\n")
-	probeNotReadyBody = []byte("orchestrator not wired\n")
-)
+// probeOKBody is the static probe success body, hoisted so each
+// Kubernetes probe doesn't allocate a fresh []byte conversion on the
+// hot path.
+var probeOKBody = []byte("ok\n")
 
 // handleHealthz is a lightweight health check endpoint for Kubernetes probes.
 // Unlike /api/status, it avoids mutex acquisition and JSON serialization.
@@ -459,11 +457,8 @@ func handleHealthz(w http.ResponseWriter, _ *http.Request) {
 // discoverer every 10s probe beat; a nil discoverer (operator not yet
 // wired, or a test App) falls back to the orch-wired check alone.
 func (a *App) handleReadyz(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
 	if a.draining.Load() {
-		w.WriteHeader(http.StatusServiceUnavailable)
-		_, _ = io.WriteString(w, "shutting down\n")
+		jsonError(w, r, "shutting down", http.StatusServiceUnavailable)
 		return
 	}
 	if a.orch == nil {
@@ -480,6 +475,8 @@ func (a *App) handleReadyz(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	a.readinessFailures.Store(0)
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(probeOKBody)
 }
@@ -494,8 +491,13 @@ func (a *App) readinessFailed(w http.ResponseWriter, r *http.Request, reason str
 	dashboardReadinessFailuresTotal.Add(1)
 	n := int(a.readinessFailures.Add(1))
 	slog.Log(r.Context(), logging.TransientLevel(n), "Readiness check failed", "consecutive_failures", n, "error", reason)
-	w.WriteHeader(http.StatusServiceUnavailable)
-	_, _ = w.Write(probeNotReadyBody)
+	// The 503 carries the shared JSON error envelope naming this
+	// failure's own reason, like mgr's /readyz (internal/mgr/probe_
+	// envelope_test.go) and every dashboard /api error — kubelet only
+	// reads the status code, but a human curling the probe learns
+	// whether wiring or the apiserver is down instead of one static
+	// text body for every cause.
+	jsonError(w, r, reason, http.StatusServiceUnavailable)
 }
 
 // counterSnapshot returns the current values of the lifetime migration

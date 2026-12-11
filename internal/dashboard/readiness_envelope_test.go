@@ -1,0 +1,66 @@
+package dashboard
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+// TestHandleReadyzErrorsUseJSONEnvelope pins that every /readyz failure
+// branch answers with the shared {"error": ...} JSON envelope (like mgr's
+// debug listener and dashboard's own /api handlers) naming its own reason,
+// instead of text/plain with a body that always says "orchestrator not
+// wired" even when the apiserver is the failing dependency. The 200 body
+// stays plain "ok" for kubelet probes.
+func TestHandleReadyzErrorsUseJSONEnvelope(t *testing.T) {
+	t.Parallel()
+	assertErr := func(t *testing.T, w *httptest.ResponseRecorder, wantSubstr string) {
+		t.Helper()
+		if w.Code != http.StatusServiceUnavailable {
+			t.Fatalf("status=%d, want 503 (body=%s)", w.Code, w.Body.String())
+		}
+		if ct := w.Header().Get("Content-Type"); ct != "application/json" {
+			t.Fatalf("Content-Type=%q, want application/json (body=%s)", ct, w.Body.String())
+		}
+		if cc := w.Header().Get("Cache-Control"); cc != "no-store" {
+			t.Fatalf("Cache-Control=%q, want no-store", cc)
+		}
+		var body map[string]string
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+			t.Fatalf("body is not the JSON error envelope: %v (body=%s)", err, w.Body.String())
+		}
+		if !strings.Contains(body["error"], wantSubstr) {
+			t.Fatalf("error=%q, want substring %q", body["error"], wantSubstr)
+		}
+	}
+
+	t.Run("not wired", func(t *testing.T) {
+		t.Parallel()
+		w := httptest.NewRecorder()
+		(&App{}).handleReadyz(w, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+		assertErr(t, w, "orchestrator not wired")
+	})
+
+	t.Run("draining", func(t *testing.T) {
+		t.Parallel()
+		app := &App{}
+		app.draining.Store(true)
+		w := httptest.NewRecorder()
+		app.handleReadyz(w, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+		assertErr(t, w, "shutting down")
+	})
+
+	t.Run("apiserver down names dependency not wiring", func(t *testing.T) {
+		t.Parallel()
+		app := &App{orch: dummyOrchestrator(t), discoverer: &stubDiscoverer{nodesErr: errors.New("apiserver unreachable")}}
+		w := httptest.NewRecorder()
+		app.handleReadyz(w, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+		assertErr(t, w, "apiserver unavailable")
+		if strings.Contains(w.Body.String(), "not wired") {
+			t.Fatalf("apiserver failure must not blame wiring: %s", w.Body.String())
+		}
+	})
+}

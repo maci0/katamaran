@@ -504,7 +504,14 @@ func (s *Server) Status(ctx context.Context, _ *emptypb.Empty) (*cachepb.GrpcSta
 
 // Quit signals the server to shut down gracefully. Subsequent Config,
 // GetBaseVM, and Status calls return Unavailable on the closed quit channel.
-func (s *Server) Quit(_ context.Context, _ *emptypb.Empty) (*emptypb.Empty, error) {
+// A canceled or expired caller context is reported with the matching
+// Canceled / DeadlineExceeded code and does not quit the server, like
+// every sibling RPC: a caller that is already gone must not shut the
+// factory down as a side effect it will never learn about.
+func (s *Server) Quit(ctx context.Context, _ *emptypb.Empty) (*emptypb.Empty, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, ctxErrStatus(err)
+	}
 	s.quitOnce.Do(func() {
 		slog.Info("Quit requested via gRPC")
 		close(s.quit)
