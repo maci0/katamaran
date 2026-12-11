@@ -573,7 +573,7 @@ func TestRunDestination_NonShared_CommandArguments(t *testing.T) {
 func TestSurviveContainerExit_HappyPath(t *testing.T) {
 	root := t.TempDir()
 	qmpDir := t.TempDir()
-	if err := os.WriteFile(qmpDir+"/pid", []byte("12345\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(qmpDir, "pid"), []byte("12345\n"), 0o644); err != nil {
 		t.Fatalf("seed pid: %v", err)
 	}
 	// The kernel populates every cgroup v2 directory with the marker file;
@@ -591,10 +591,10 @@ func TestSurviveContainerExit_HappyPath(t *testing.T) {
 	adoptedCgroupRoot = root
 	t.Cleanup(func() { adoptedCgroupRoot = prev })
 
-	surviveContainerExit(qmpDir+"/qmp.sock", 0)
+	surviveContainerExit(filepath.Join(qmpDir, "qmp.sock"), 0)
 
 	sandboxID := filepath.Base(qmpDir)
-	procs, err := os.ReadFile(root + "/" + sandboxID + "/cgroup.procs")
+	procs, err := os.ReadFile(filepath.Join(root, sandboxID, "cgroup.procs"))
 	if err != nil {
 		t.Fatalf("cgroup.procs read: %v", err)
 	}

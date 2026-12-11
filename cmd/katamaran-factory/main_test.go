@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -120,7 +121,14 @@ func TestRunProbeCLIHealthyAndUnhealthy(t *testing.T) {
 	}
 
 	// Live factory on a temp Unix socket: probe must pass.
-	socket := filepath.Join(t.TempDir(), "factory.sock")
+	// Short MkdirTemp root, not t.TempDir(): Darwin's 104-byte sun_path
+	// cap rejects /var/folders/... paths (see qmptest.TempDir).
+	socketDir, err := os.MkdirTemp("", "kf")
+	if err != nil {
+		t.Fatalf("mkdir socket dir: %v", err)
+	}
+	t.Cleanup(func() { os.RemoveAll(socketDir) })
+	socket := filepath.Join(socketDir, "factory.sock")
 	lis, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatalf("listen: %v", err)

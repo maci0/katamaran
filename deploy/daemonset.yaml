@@ -250,7 +250,9 @@ spec:
           - |
             echo "katamaran node setup complete"
             trap 'rm -f /host-bin/katamaran /host-bin/katamaran-factory /host-bin/containerd-shim-katamaran-adopted-v2; echo "katamaran binaries removed"' TERM
-            sleep infinity &
+            # BusyBox sleep before 1.37 rejects "infinity" (GNU-only);
+            # a large finite duration serves every BusyBox build.
+            sleep 2147483647 &
             wait $!
         lifecycle:
           preStop:

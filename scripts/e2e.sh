@@ -272,7 +272,7 @@ fi
 log "Untainting nodes..."
 kubectl --context "${CTX}" taint nodes --all node-role.kubernetes.io/control-plane- || true
 log "Waiting for nodes to register..."
-for _ in $(seq 1 60); do
+for ((i = 0; i < 60; i++)); do
     NODE_COUNT=$(kubectl --context "${CTX}" get nodes --no-headers 2>/dev/null | wc -l || echo 0)
     if [[ "${NODE_COUNT}" -ge 2 ]]; then break; fi
     sleep 5
@@ -373,7 +373,7 @@ KATA_CFG_CANDIDATES=(
 KATA_CFG=""
 for node in "${NODE1}" "${NODE2}"; do
     log "Waiting for Kata configuration on node ${node}..."
-    for _ in $(seq 1 60); do
+    for ((i = 0; i < 60; i++)); do
         for candidate in "${KATA_CFG_CANDIDATES[@]}"; do
             if node_exec "${node}" "[ -f ${candidate} ]" 2>/dev/null; then
                 KATA_CFG="${candidate}"
@@ -391,7 +391,7 @@ fi
 log "Detected Kata config: ${KATA_CFG}"
 for node in "${NODE1}" "${NODE2}"; do
     # Ensure config exists on this node (kata-deploy may still be rolling out).
-    for _ in $(seq 1 60); do
+    for ((i = 0; i < 60; i++)); do
         if node_exec "${node}" "[ -f ${KATA_CFG} ]" 2>/dev/null; then break; fi
         sleep 2
     done
@@ -580,7 +580,7 @@ success "Source pod IP: ${SRC_POD_IP}"
 
 log "Finding source QMP socket..."
 SRC_SOCK=""
-for _ in $(seq 1 30); do
+for ((i = 0; i < 30; i++)); do
     SRC_SOCK=$(node_exec "${NODE1}" "${SUDO} find /run/vc 2>/dev/null -name extra-monitor.sock | head -n 1")
     if [[ -n "${SRC_SOCK}" ]]; then break; fi
     sleep 2
@@ -639,7 +639,7 @@ success "Helper pod IP: ${DST_POD_IP}"
 
 # Get the helper container's PID for nsenter.
 MIG_HELPER_PID=""
-for _ in $(seq 1 15); do
+for ((i = 0; i < 15; i++)); do
     MIG_HELPER_PID=$(node_exec "${NODE2}" "${SUDO} crictl ps -q --label io.kubernetes.pod.name=mig-helper 2>/dev/null | head -1 | xargs -I{} ${SUDO} crictl inspect -o go-template --template '{{.info.pid}}' {} 2>/dev/null" 2>/dev/null || true)
     if [[ -n "${MIG_HELPER_PID}" && "${MIG_HELPER_PID}" =~ ^[0-9]+$ ]]; then break; fi
     sleep 1
@@ -772,7 +772,7 @@ else
 fi
 
 # Wait for QMP socket to appear
-for _ in $(seq 1 15); do
+for ((i = 0; i < 15; i++)); do
     if node_exec "${NODE2}" "[ -S ${DST_SOCK} ]" 2>/dev/null; then break; fi
     sleep 1
 done

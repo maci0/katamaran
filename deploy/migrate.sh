@@ -521,7 +521,7 @@ deploy_dest_job() {
     envsubst '$NODE_NAME $QMP_SOCKET $IMAGE $EXTRA_ARGS $KATAMARAN_MIGRATION_ID $JOB_SUFFIX' < "${SCRIPT_DIR}/../internal/orchestrator/templates/job-dest.yaml" | "${KUBECTL[@]}" apply -f -
 
     echo ">>> Waiting for destination pod to appear..."
-    for _ in $(seq 1 30); do
+    for ((i = 0; i < 30; i++)); do
         if "${KUBECTL[@]}" -n kube-system get pod -l "job-name=${DEST_JOB_NAME}" --no-headers 2>/dev/null | grep -q .; then
             break
         fi
@@ -532,7 +532,7 @@ deploy_dest_job() {
 
     echo ">>> Waiting for destination service loop to become ready..."
     ready=0
-    for _ in $(seq 1 60); do
+    for ((i = 0; i < 60; i++)); do
         if "${KUBECTL[@]}" -n kube-system logs "job/${DEST_JOB_NAME}" 2>/dev/null | grep -q "Waiting for QEMU RESUME"; then
             ready=1
             break
@@ -570,7 +570,7 @@ ship_cmdline_to_dest() {
 
     echo ">>> Waiting for source job to capture QEMU cmdline..."
     src_pod=""
-    for _ in $(seq 1 60); do
+    for ((i = 0; i < 60; i++)); do
         src_pod="$("${KUBECTL[@]}" -n kube-system get pod -l "job-name=${SOURCE_JOB_NAME}" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)"
         if [[ -n "$src_pod" ]] && "${KUBECTL[@]}" -n kube-system logs "$src_pod" 2>/dev/null | grep -q "KATAMARAN_CMDLINE_AT="; then
             break
