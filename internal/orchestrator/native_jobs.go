@@ -82,7 +82,10 @@ func renderDestJob(req Request, id MigrationID, extraArgs string) (*batchv1.Job,
 						MatchExpressions: []corev1.NodeSelectorRequirement{{
 							Key:      "kubernetes.io/hostname",
 							Operator: corev1.NodeSelectorOpNotIn,
-							Values:   []string{req.SourceNode},
+							// NFC-canonicalize: apiserver hostname label values are
+							// NFC, so an NFD SourceNode would never match and the
+							// dest Job could schedule back onto the source node.
+							Values: []string{norm.NFC.String(req.SourceNode)},
 						}},
 					}},
 				},

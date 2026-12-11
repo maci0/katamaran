@@ -1064,9 +1064,17 @@ func (w *logWriter) Write(p []byte) (int, error) {
 	}
 	// A child that logs without newlines must not grow pending without bound.
 	// Flush whole lines' worth; the trailing partial line stays buffered.
+	// Cut on a rune boundary, not the raw byte cap: cutting inside a
+	// multibyte sequence would hand emit() a partial head and a partial
+	// tail, each sanitized to U+FFFD, corrupting one character into two
+	// replacement characters (e.g. an astral emoji straddling byte 4096).
 	for len(w.pending) > maxChildProcessLogLine {
-		w.emit(w.pending[:maxChildProcessLogLine])
-		w.pending = w.pending[maxChildProcessLogLine:]
+		cut := maxChildProcessLogLine
+		for cut > 0 && !utf8.RuneStart(w.pending[cut]) {
+			cut--
+		}
+		w.emit(w.pending[:cut])
+		w.pending = w.pending[cut:]
 	}
 	return len(p), nil
 }

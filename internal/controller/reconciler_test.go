@@ -796,6 +796,16 @@ func TestResolveSourcePodDiscovery_FailuresAndSelectorMerge(t *testing.T) {
 			wantErr: "already runs on destNode",
 			wantMsg: "invalid spec",
 		},
+		{
+			// DestNode typed in NFD is the apiserver NFC node: canonicalized at ingestion and rejected as source node.
+			name: "NFD destNode same-node rejected",
+			disc: &fakeDiscoverer{podNode: "caf\u00e9-node", nodeIP: "10.0.0.20"},
+			mutateCR: func(cr *unstructured.Unstructured) {
+				_ = unstructured.SetNestedField(cr.Object, "cafe\u0301-node", "spec", "destNode")
+			},
+			wantErr: "already runs on destNode",
+			wantMsg: "invalid spec",
+		},
 	}
 
 	for _, tt := range tests {

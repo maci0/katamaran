@@ -36,6 +36,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/text/unicode/norm"
+
 	batchv1 "k8s.io/api/batch/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -516,7 +518,13 @@ func (r *Reconciler) resolveSourcePodDiscovery(ctx, discoveryCtx context.Context
 		r.patchFailedStatus(ctx, key, "", "resolve source pod node", lerr.Error())
 		return lerr
 	}
-	req.SourceNode = src.Node
+	// NFC-canonicalize both spellings at ingestion, mirroring
+	// orchestrator.Validate and the NODE_NAME env: a DestNode typed in
+	// NFD (macOS) must still find the apiserver's NFC node object and
+	// must compare equal to SourceNode below, instead of missing the
+	// Get and slipping past the same-node rejection.
+	req.SourceNode = norm.NFC.String(src.Node)
+	req.DestNode = norm.NFC.String(req.DestNode)
 
 	if req.DestNode == "" {
 		// Auto-select mode: copy the source pod's scheduling

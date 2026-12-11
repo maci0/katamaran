@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"golang.org/x/text/unicode/norm"
+
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -297,7 +299,10 @@ func (n *native) Apply(ctx context.Context, req Request) (MigrationID, error) {
 			n.cleanupDestJob(ctx, destJob.Name, "scheduling wait failed")
 			return "", fmt.Errorf("wait for dest pod scheduling: %w", err)
 		}
-		if destNodeName == req.SourceNode {
+		// NFC-equal names are the same node: destNodeName comes from the
+		// apiserver (NFC) while SourceNode may be client-supplied NFD,
+		// mirroring Validate's same-node rejection.
+		if norm.NFC.String(destNodeName) == norm.NFC.String(req.SourceNode) {
 			n.cleanupDestJob(ctx, destJob.Name, "same-node scheduling")
 			return "", fmt.Errorf("dest pod scheduled on source node %s; cannot migrate to same node", destNodeName)
 		}
