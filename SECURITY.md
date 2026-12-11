@@ -32,13 +32,16 @@ short, a report is in scope when it concerns:
   through it the guest, through a crafted source pod log (B6). The binary
   executed is pinned and is not attacker-chosen, and host-path-bearing
   captured options are sanitized in `transformCmdline`
-  (`internal/migration/destspawn.go:373`, sanitizer
-  `internal/migration/destspawn.go:216`); path-free device/model flags
+  (`internal/migration/destspawn.go:548`, sanitizer
+  `internal/migration/destspawn.go:220`); path-free device/model flags
   remain attacker-chosen.
 - Reaching the factory gRPC socket or the QMP socket on a node (B5).
 - Bypassing the target screening on the dashboard load generators (B1).
 - Pushing a compromised image through the node DaemonSet, whose privileged
   init container rewrites host containerd and Kata configuration (B11, T11).
+- Spoofing the adoption bypass: adoption-shaped pod labels/annotations
+  alone do not bypass the pending-adoption deny; only the mgr
+  ServiceAccount creator identity does (`docs/THREAT_MODEL.md` B3, §4).
 
 Not in scope: performance or availability findings that require the attacker's
 own workload, and anything needing physical access to a node.
