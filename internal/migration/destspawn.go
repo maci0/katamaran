@@ -924,6 +924,31 @@ func findSrcSandboxDir(args []string, sandboxRoot string) (sandboxDir, sandboxID
 //
 // Mutates cfg.QMPSocket to point at the spawned QEMU's monitor socket.
 func spawnReplayedQEMU(ctx context.Context, cfg *DestConfig) error {
+	// Idempotency guard: a retried dest execution against the same
+	// DestConfig (in-pod retry of RunDestination) would otherwise spawn a
+	// second virtiofsd+QEMU pair fighting over the same sockets/tap. A
+	// completed spawn on this cfg with its QMP socket still present is
+	// the converged state: converge on it instead of respawning. Keyed on
+	// replaySpawned (stamped only here on success), not the socket alone:
+	// a stale socket from a previous dest-pod incarnation must still fall
+	// through to the wipe-and-respawn below. A vanished socket clears the
+	// stamp and likewise falls through.
+	if cfg.replaySpawned {
+		dstSandboxID := cfg.SandboxID
+		if dstSandboxID == "" {
+			dstSandboxID = destReplayDefaultSandbox
+		}
+		dstSocket := filepath.Join(sandboxRoot, dstSandboxID, extraMonitorSocketName)
+		if cfg.QMPSocket == dstSocket {
+			if fi, serr := os.Stat(dstSocket); serr == nil && fi.Mode()&os.ModeSocket != 0 {
+				slog.Info("Replayed QEMU already running; skipping duplicate spawn", "qmp_socket", dstSocket, "pid", cfg.replayQEMUPID)
+				return nil
+			}
+			cfg.replaySpawned = false
+			cfg.replayQEMUPID = 0
+			cfg.replayVirtiofsdPID = 0
+		}
+	}
 	args, err := readCmdlineFile(cfg.ReplayCmdlineFile)
 	if err != nil {
 		return err
@@ -1068,6 +1093,7 @@ func spawnReplayedQEMU(ctx context.Context, cfg *DestConfig) error {
 	slog.Info("Destination QEMU is up; QMP socket ready", "qmp_socket", dstSocket)
 
 	cfg.QMPSocket = dstSocket
+	cfg.replaySpawned = true
 	return nil
 }
 

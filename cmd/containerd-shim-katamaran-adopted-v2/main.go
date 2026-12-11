@@ -528,14 +528,15 @@ func (s *adoptedTaskService) Create(_ context.Context, req *taskAPI.CreateTaskRe
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// A retried Create for the task this shim already adopted is a
-	// duplicate delivery, not a new adoption: answer from the recorded
-	// state. Re-running the lookup would reset startedAt and, worse,
-	// resurrect an exited task as RUNNING (exited stays set but a
-	// concurrent Start-arming watcher can re-report it), and a Create
-	// carrying a different task ID must never silently rebind this
-	// shim to another sandbox's QEMU.
+	// duplicate delivery (containerd may retry after a lost response),
+	// not a new adoption: answer from the recorded state. Re-running
+	// the lookup would reset startedAt and, worse, resurrect an exited
+	// task as RUNNING (exited stays set but a concurrent Start-arming
+	// watcher can re-report it), and a Create carrying a different task
+	// ID must never silently rebind this shim to another sandbox's QEMU.
 	if s.qemuPid != 0 {
 		if req.ID == s.id && !s.exited {
+			s.logFn("Create: id=%s already adopted pid=%d, returning recorded pid", req.ID, s.qemuPid)
 			return &taskAPI.CreateTaskResponse{Pid: uint32(s.qemuPid)}, nil
 		}
 		return nil, fmt.Errorf("Create for task %q on shim already holding task %q (pid %d, exited=%v)", req.ID, s.id, s.qemuPid, s.exited)

@@ -286,6 +286,11 @@ type DestConfig struct {
 	// never travel through a shared global; zero for a Kata-spawned dest.
 	replayQEMUPID      int64
 	replayVirtiofsdPID int64
+	// replaySpawned marks a completed spawnReplayedQEMU on this cfg so a
+	// retried dest execution converges on the running QEMU instead of
+	// spawning a second pair over the same sockets (see the guard at the
+	// top of spawnReplayedQEMU). Stamped only on spawn success.
+	replaySpawned bool
 }
 
 // migrationCapabilities builds the QEMU migration capability list both ends

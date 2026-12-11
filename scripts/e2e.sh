@@ -511,6 +511,13 @@ if [[ "${STORAGE}" == "nfs" ]]; then
     NFS_MNT="/mnt/nfs-katamaran"
     for node in "${NODE1}" "${NODE2}"; do
         node_exec "${node}" "${SUDO} mkdir -p ${NFS_MNT}"
+        # Rerun-safe: an e2e retry after a partial run finds the mountpoint
+        # already mounted, where a bare mount fails with "already mounted"
+        # (and the vers=4 fallback then fails too). mountpoint -q converges.
+        if node_exec "${node}" "${SUDO} mountpoint -q ${NFS_MNT}"; then
+            success "NFS already mounted on ${node}, skipping mount"
+            continue
+        fi
         if ! node_exec "${node}" "${SUDO} mount -t nfs -o vers=3,nolock ${NFS_SERVER_IP}:${NFS_EXPORT_PATH} ${NFS_MNT}" 2>/dev/null; then
             # NFSv4 with fsid=0 exports the path as root, so mount via / not the export path.
             if ! node_exec "${node}" "${SUDO} mount -t nfs -o vers=4 ${NFS_SERVER_IP}:/ ${NFS_MNT}" 2>/dev/null; then
