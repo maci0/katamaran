@@ -204,8 +204,10 @@ func hasPathPrefix(p, prefix string) bool {
 	if p == clean {
 		return true
 	}
+	// Root "/" already ends in the separator; appending another would
+	// collapse to "//" and never match.
 	if clean == string(filepath.Separator) {
-		return strings.HasPrefix(p, clean)
+		clean = ""
 	}
 	return strings.HasPrefix(p, clean+string(filepath.Separator))
 }

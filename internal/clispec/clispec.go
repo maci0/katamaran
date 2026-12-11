@@ -204,14 +204,10 @@ func valueFlagAt(arg string, valueFlags []string) bool {
 	return false
 }
 
-// TakeOutput removes -o / --output from args. mode is auto when the flag is
+// takeOutput removes -o / --output from args. mode is auto when the flag is
 // absent. bad is set when the value is missing or not auto, text, or json.
 // On a bad value the mode from an earlier valid flag is preserved, so a
 // caller that already asked for json still gets the json error envelope.
-func TakeOutput(args []string) (mode string, rest []string, bad string) {
-	return takeOutput(args, nil)
-}
-
 func takeOutput(args []string, valueFlags []string) (mode string, rest []string, bad string) {
 	mode = "auto"
 	rest = make([]string, 0, len(args))

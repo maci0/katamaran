@@ -172,11 +172,11 @@ func TestVersionAndTextAreNotJSON(t *testing.T) {
 }
 
 func TestTakeOutputLeavesTheRest(t *testing.T) {
-	mode, rest, bad := TakeOutput([]string{"--output=json", "--mode", "source"})
+	mode, rest, bad := takeOutput([]string{"--output=json", "--mode", "source"}, nil)
 	if bad != "" || mode != "json" || strings.Join(rest, " ") != "--mode source" {
 		t.Fatalf("mode=%s rest=%v bad=%s", mode, rest, bad)
 	}
-	_, _, bad = TakeOutput([]string{"-o"})
+	_, _, bad = takeOutput([]string{"-o"}, nil)
 	if bad == "" {
 		t.Fatal("missing value")
 	}
@@ -190,12 +190,12 @@ func TestTakeOutputSpellings(t *testing.T) {
 		{"-output=json", "version"},
 		{"--output", "JSON", "version"},
 	} {
-		mode, rest, bad := TakeOutput(args)
+		mode, rest, bad := takeOutput(args, nil)
 		if bad != "" || mode != "json" || strings.Join(rest, " ") != "version" {
-			t.Fatalf("TakeOutput(%v) = mode=%s rest=%v bad=%q", args, mode, rest, bad)
+			t.Fatalf("takeOutput(%v) = mode=%s rest=%v bad=%q", args, mode, rest, bad)
 		}
 	}
-	mode, _, bad := TakeOutput([]string{"-o", "json", "-o", "bogus"})
+	mode, _, bad := takeOutput([]string{"-o", "json", "-o", "bogus"}, nil)
 	if bad == "" || mode != "json" {
 		t.Fatalf("bad-after-json mode=%s bad=%q", mode, bad)
 	}

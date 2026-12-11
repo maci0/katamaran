@@ -8,21 +8,16 @@ import (
 	"os"
 )
 
-// asciiLower folds ASCII A-Z to a-z and leaves every other byte/run
-// untouched.
+// AsciiLower folds ASCII A-Z to a-z, leaving all other bytes untouched.
 // Protocol enums (log level/format, modes) are ASCII tokens: full Unicode
 // lowercasing would turn "INFO" typed with a dotted İ (U+0130) into
 // "i̇nfo" under Go's simple fold or "info" under a Turkish locale,
 // silently accepting a distinct token, and would let "INFＯ" (fullwidth)
 // drift. ASCII-only folding keeps matching byte-exact outside A-Z:
 // non-ASCII input simply fails validation instead of being normalized
-// into a valid enum it never spelled.
-// AsciiLower folds ASCII A-Z to a-z, leaving all other bytes untouched.
-// Exported for protocol-enum flags (mode, tunnel-mode) whose consumers
-// switch on lowercase ASCII literals.
-func AsciiLower(s string) string { return asciiLower(s) }
-
-func asciiLower(s string) string {
+// into a valid enum it never spelled. Exported for protocol-enum flags
+// (mode, tunnel-mode) whose consumers switch on lowercase ASCII literals.
+func AsciiLower(s string) string {
 	b := []byte(s)
 	for i, c := range b {
 		if c >= 'A' && c <= 'Z' {
