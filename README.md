@@ -427,8 +427,6 @@ internal/
     nofollow_other.go           # O_NOFOLLOW open helper (non-unix fallback)
     procgroup_unix.go           # Process-group spawn/kill for QEMU and virtiofsd (unix)
     procgroup_other.go          # Process-group spawn/kill fallback (non-unix)
-    prochelper_unix.go            # Helper process-group spawn/kill (unix)
-    prochelper_other.go           # Helper process-group fallback (non-unix)
     utf8sanitize.go             # Invalid UTF-8 sanitization shared by CLI output paths
     utf8sanitize_test.go        # UTF-8 sanitization tests
     vmconfigwrite_test.go       # VMConfig write failure handling tests
