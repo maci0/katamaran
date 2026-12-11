@@ -120,9 +120,10 @@ func TestSetupLogger(t *testing.T) {
 		{"text", "info", ""},
 		{"json", "debug", ""},
 		{"text", "warn", ""},
+		{"text", "warning", ""},
 		{"json", "error", ""},
 		{"yaml", "info", "invalid log format"},
-		{"text", "trace", "invalid log level"},
+		{"text", "trace", "invalid log level \"trace\" (valid: debug, info, warn, warning, error)"},
 		{"", "info", "invalid log format"},
 		{"text", "", "invalid log level"},
 	}

@@ -33,7 +33,7 @@ katamaran --mode <source|dest> [flags]
 | `--shared-storage` | no | `false` | Skip NBD storage mirroring |
 | `--multifd-channels` | no | `4` | Parallel TCP channels for RAM migration (0 to disable, max 255) |
 | `--log-format` | no | `text` | Log output format: `text` or `json` |
-| `--log-level` | no | `info` | Log level: `debug`, `info`, `warn`, or `error` |
+| `--log-level` | no | `info` | Log level: `debug`, `info`, `warn`/`warning`, or `error` |
 | `--version`, `-v` | no | n/a | Show version and exit |
 | `--output`, `-o` | no | `auto` | `auto`, `text`, or `json`. `auto` stays text on a pipe. Place it before the command. `-oFMT` and `--output=FMT` are accepted |
 | `schema` | no | n/a | Print the CLI spec. `katamaran schema` needs no cluster and no config |

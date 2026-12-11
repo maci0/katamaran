@@ -93,7 +93,7 @@ func canonicalAttrs(groups []string, a slog.Attr) slog.Attr {
 func SetupLogger(w io.Writer, format, level, component string) error {
 	lvl, ok := parseLevel(AsciiLower(level))
 	if !ok {
-		return fmt.Errorf("invalid log level %q (valid: debug, info, warn, error)", level)
+		return fmt.Errorf("invalid log level %q (valid: debug, info, warn, warning, error)", level)
 	}
 	opts := &slog.HandlerOptions{Level: lvl, ReplaceAttr: canonicalAttrs}
 	var h slog.Handler
