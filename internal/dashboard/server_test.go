@@ -1068,11 +1068,23 @@ func TestHandlePingStart_AlreadyRunning(t *testing.T) {
 		t.Fatalf("first start: expected 202, got %v", w.Code)
 	}
 
+	// Idempotent replay: the same start again (double-click, lost
+	// 202) replays the accepted start instead of a 409 or a second
+	// generator.
 	req2 := httptest.NewRequest(http.MethodPost, "/api/ping?target=192.0.2.1", nil)
 	w2 := httptest.NewRecorder()
 	app.handlePingStart(w2, req2)
-	if w2.Code != http.StatusConflict {
-		t.Fatalf("duplicate start: expected 409, got %v", w2.Code)
+	if w2.Code != http.StatusAccepted {
+		t.Fatalf("duplicate start (same target): expected 202 replay, got %v", w2.Code)
+	}
+
+	// A start naming a different target while one runs is a genuine
+	// conflict, still 409.
+	req3 := httptest.NewRequest(http.MethodPost, "/api/ping?target=192.0.2.2", nil)
+	w3 := httptest.NewRecorder()
+	app.handlePingStart(w3, req3)
+	if w3.Code != http.StatusConflict {
+		t.Fatalf("different-target start: expected 409, got %v", w3.Code)
 	}
 }
 
@@ -1149,11 +1161,28 @@ func TestHandleHTTPStart_AlreadyRunning(t *testing.T) {
 		t.Fatalf("first start: expected 202, got %v", w.Code)
 	}
 
+	// Idempotent replay: same type and target replays the accepted
+	// start (202) instead of 409ing a retry.
 	req2 := httptest.NewRequest(http.MethodPost, "/api/httpgen?target=192.0.2.1", nil)
 	w2 := httptest.NewRecorder()
 	app.handleHTTPStart(w2, req2)
-	if w2.Code != http.StatusConflict {
-		t.Fatalf("duplicate start: expected 409, got %v", w2.Code)
+	if w2.Code != http.StatusAccepted {
+		t.Fatalf("duplicate start (same target): expected 202 replay, got %v", w2.Code)
+	}
+
+	// A different target (or the other generator type) while running
+	// is a genuine conflict.
+	req3 := httptest.NewRequest(http.MethodPost, "/api/httpgen?target=192.0.2.2", nil)
+	w3 := httptest.NewRecorder()
+	app.handleHTTPStart(w3, req3)
+	if w3.Code != http.StatusConflict {
+		t.Fatalf("different-target start: expected 409, got %v", w3.Code)
+	}
+	req4 := httptest.NewRequest(http.MethodPost, "/api/ping?target=192.0.2.1", nil)
+	w4 := httptest.NewRecorder()
+	app.handlePingStart(w4, req4)
+	if w4.Code != http.StatusConflict {
+		t.Fatalf("different-type start: expected 409, got %v", w4.Code)
 	}
 }
 

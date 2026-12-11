@@ -279,8 +279,32 @@ func RunSource(ctx context.Context, cfg SourceConfig) error {
 		// Safety net for every early return above the explicit cancel below.
 		defer func() { cancelMirrorJobs(ctx, client, mirrorJobIDs) }()
 
+		// A rerun of RunSource on a QEMU whose first run already
+		// started a mirror (the first attempt's drive-mirror response
+		// was applied but lost, or the source Job restarted with
+		// backoff) must reuse that job: QEMU refuses a second
+		// drive-mirror on a device that already has one, and a
+		// duplicate job-id is an error, so issuing drive-mirror again
+		// would fail a migration that needs only to be waited on.
+		// Probe query-block-jobs once up front and skip the already-
+		// mirrored drives; waitForStorageSync below still validates
+		// every job it waits on (present, not terminal-failed).
+		existingMirrors := make(map[string]bool, len(cfg.DriveIDs))
+		if raw, qerr := client.Execute(ctx, "query-block-jobs", nil); qerr == nil {
+			var jobs []qmp.BlockJobInfo
+			if jerr := json.Unmarshal(raw, &jobs); jerr == nil {
+				for _, job := range jobs {
+					existingMirrors[job.Device] = true
+				}
+			}
+		}
 		for _, driveID := range cfg.DriveIDs {
 			jobID := "mirror-" + driveID
+			if existingMirrors[jobID] {
+				slog.Info("Reusing running storage mirror from previous attempt (drive-mirror already started)", "job_id", jobID, "drive_id", driveID)
+				mirrorJobIDs = append(mirrorJobIDs, jobID)
+				continue
+			}
 			targetNBD := fmt.Sprintf("nbd:%s:%s:exportname=%s", formatQEMUHost(cfg.DestIP), nbdPort, driveID)
 			slog.Info("Initiating storage mirror (drive-mirror)", "target", targetNBD, "drive_id", driveID)
 			if _, err = client.Execute(ctx, "drive-mirror", qmp.DriveMirrorArgs{

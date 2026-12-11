@@ -63,10 +63,35 @@ func (a *App) stopLoadgen() {
 	}
 }
 
+// loadgenIdempotencyKey validates the optional Idempotency-Key header on
+// a loadgen start, mirroring /api/migrate: an invalid key is a 400
+// before any state is touched. Empty means the caller sent no key.
+func (a *App) loadgenIdempotencyKey(w http.ResponseWriter, r *http.Request) (string, bool) {
+	key := r.Header.Get(migrateIdempotencyKeyHeader)
+	if key != "" && !validRequestID(key) {
+		slog.Warn("Load generator request rejected: invalid Idempotency-Key", "request_id", requestIDFromContext(r.Context()))
+		jsonError(w, r, "Invalid Idempotency-Key header", http.StatusBadRequest)
+		return "", false
+	}
+	return key, true
+}
+
+// loadgenAlreadyRunningAs reports whether the running generator is
+// exactly this logical start (same type and target). A retry whose
+// 202 was lost, or a double-click, carries the same type and target;
+// replaying the accepted start (202, no new generator, no ping-log
+// reset) is the idempotent outcome. A start naming a different type
+// or target is a genuine conflict and keeps the legacy 409.
+func (a *App) loadgenAlreadyRunningAs(loadgenType, target string) bool {
+	a.loadgenMutex.Lock()
+	defer a.loadgenMutex.Unlock()
+	return a.loadgenRunning && a.loadgenType == loadgenType && a.loadgenTarget == target
+}
+
 // tryStartLoadgen atomically checks if a load generator is already running,
 // and if not, marks it as started and returns a cancellable context.
 // On conflict it writes the HTTP 409 response and returns false.
-func (a *App) tryStartLoadgen(w http.ResponseWriter, r *http.Request, loadgenType string) (context.Context, bool) {
+func (a *App) tryStartLoadgen(w http.ResponseWriter, r *http.Request, loadgenType string, target, idemKey string) (context.Context, bool) {
 	a.loadgenMutex.Lock()
 	if a.loadgenRunning {
 		runningType := a.loadgenType
@@ -82,6 +107,8 @@ func (a *App) tryStartLoadgen(w http.ResponseWriter, r *http.Request, loadgenTyp
 	gen := a.loadgenGen
 	a.loadgenRunning = true
 	a.loadgenType = loadgenType
+	a.loadgenTarget = target
+	a.loadgenIdemKey = idemKey
 	a.pingLog = a.pingLog[:0]
 	a.pingSeq++
 	ctx, cancel := context.WithCancel(context.Background())
@@ -121,6 +148,8 @@ func (a *App) resetLoadgen(ctx context.Context) {
 	}
 	a.loadgenRunning = false
 	a.loadgenType = ""
+	a.loadgenTarget = ""
+	a.loadgenIdemKey = ""
 	a.loadgenCancel = nil
 	a.loadgenGen++
 }
@@ -195,7 +224,19 @@ func (a *App) handlePingStart(w http.ResponseWriter, r *http.Request) {
 	// resolve to a different address afterwards.
 	pingTarget := ips[0].String()
 
-	ctx, ok := a.tryStartLoadgen(w, r, "ping")
+	idemKey, ok := a.loadgenIdempotencyKey(w, r)
+	if !ok {
+		return
+	}
+	// Idempotent replay: this exact start is already running (lost
+	// 202, double-click). Replay the accepted start instead of
+	// 409ing a retry the caller cannot distinguish from failure.
+	if a.loadgenAlreadyRunningAs("ping", pingTarget) {
+		writeJSON(w, r, http.StatusAccepted, map[string]string{"message": "Ping load generator already running", "target": pingTarget})
+		return
+	}
+
+	ctx, ok := a.tryStartLoadgen(w, r, "ping", pingTarget, idemKey)
 	if !ok {
 		return
 	}
@@ -328,7 +369,16 @@ func (a *App) handleHTTPStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, ok := a.tryStartLoadgen(w, r, "http")
+	idemKey, ok := a.loadgenIdempotencyKey(w, r)
+	if !ok {
+		return
+	}
+	if a.loadgenAlreadyRunningAs("http", target) {
+		writeJSON(w, r, http.StatusAccepted, map[string]string{"message": "HTTP load generator already running", "target": target})
+		return
+	}
+
+	ctx, ok := a.tryStartLoadgen(w, r, "http", target, idemKey)
 	if !ok {
 		return
 	}

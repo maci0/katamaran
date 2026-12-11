@@ -713,9 +713,16 @@ func TestRunSource_NonShared_HappyPath(t *testing.T) {
 func TestRunSource_NonShared_CommandArguments(t *testing.T) {
 	t.Parallel()
 
+	var blockJobProbes atomic.Int32
 	sock, rec := startRecordingQMP(t, func(conn net.Conn, cmd recordedQMPCommand) string {
 		switch cmd.Execute {
 		case "query-block-jobs":
+			// First call is the rerun probe: a fresh source has no
+			// mirror yet, so drive-mirror must still be issued.
+			// Later calls are waitForStorageSync seeing it ready.
+			if blockJobProbes.Add(1) == 1 {
+				return `{"return":[]}`
+			}
 			return `{"return":[{"device":"mirror-drive-virtio-disk0","len":1000,"offset":1000,"ready":true,"status":"running","type":"mirror"}]}`
 		case "migrate":
 			return `{"return":{}}` + "\n" + `{"event":"STOP"}`
@@ -740,6 +747,8 @@ func TestRunSource_NonShared_CommandArguments(t *testing.T) {
 	}
 
 	commands := rec.Commands()
+	// The rerun probe's query-block-jobs precedes drive-mirror here;
+	// the stub answers it empty (fresh source), so drive-mirror runs.
 	assertRecordedSubsequence(t, commands, []string{
 		"drive-mirror",
 		"query-block-jobs",
@@ -786,6 +795,47 @@ func TestRunSource_NonShared_CommandArguments(t *testing.T) {
 	decodeRecordedArgs(t, findRecordedCommand(t, commands, "block-job-cancel"), &cancel)
 	if cancel.Device != "mirror-drive-virtio-disk0" || !cancel.Force {
 		t.Fatalf("unexpected block-job-cancel args: %+v", cancel)
+	}
+}
+
+// A rerun whose first attempt already started the drive-mirror (the
+// response was applied but lost, or the source Job restarted) must
+// reuse the running job instead of issuing drive-mirror again, which
+// QEMU rejects for a device that already has a mirror / a duplicate
+// job-id. The rerun waits on the existing job and completes.
+func TestRunSource_RerunReusesRunningMirror(t *testing.T) {
+	t.Parallel()
+
+	sock, rec := startRecordingQMP(t, func(conn net.Conn, cmd recordedQMPCommand) string {
+		switch cmd.Execute {
+		case "query-block-jobs":
+			return `{"return":[{"device":"mirror-drive-virtio-disk0","len":1000,"offset":1000,"ready":true,"status":"running","type":"mirror"}]}`
+		case "drive-mirror":
+			return `{"error":{"class":"GenericError","desc":"Job already exists"}}`
+		case "migrate":
+			return `{"return":{}}` + "\n" + `{"event":"STOP"}`
+		case "query-migrate":
+			return `{"return":{"status":"completed","downtime":10,"total-time":800,"setup-time":30}}`
+		default:
+			return `{"return":{}}`
+		}
+	})
+
+	err := RunSource(context.Background(), SourceConfig{
+		QMPSocket:       sock,
+		DestIP:          testDestIP,
+		VMIP:            testVMIP,
+		DriveIDs:        []string{"drive-virtio-disk0"},
+		TunnelMode:      TunnelModeNone,
+		DowntimeLimitMS: 25,
+	})
+	if err != nil {
+		t.Fatalf("RunSource rerun with running mirror: %v", err)
+	}
+	for _, cmd := range rec.Commands() {
+		if cmd.Execute == "drive-mirror" {
+			t.Fatal("rerun issued drive-mirror for an already-mirrored drive; want reuse of the running job")
+		}
 	}
 }
 
@@ -1009,7 +1059,11 @@ func TestRunSource_PartialDriveMirrorFailureCleansUp(t *testing.T) {
 			}
 			cancelled = append(cancelled, args.Device)
 		}
-		if cmd.Execute == "query-block-jobs" || cmd.Execute == "migrate" {
+		// query-block-jobs also appears before the mirrors now: the
+		// rerun probe that skips drives a previous attempt already
+		// mirrored. It is read-only; the pinned behaviour is that
+		// migrate never runs after a partial mirror failure.
+		if cmd.Execute == "migrate" {
 			t.Errorf("unexpected command after partial mirror failure: %s", cmd.Execute)
 		}
 	}

@@ -293,6 +293,44 @@ func TestPendingAdoption_ExpiresOnInjectedClock(t *testing.T) {
 	}
 }
 
+// A duplicate Mark for the same migration (a retried reconcile
+// re-running the outcome) must not restart the TTL: repeated passes
+// would otherwise keep the webhook denying the owner's replacement
+// pod indefinitely. A Mark for a different migration does restart it.
+func TestPendingAdoption_DuplicateMarkSameMigrationDoesNotExtendTTL(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	reg := newPendingAdoptionRegistry()
+	reg.now = func() time.Time { return now }
+
+	uid := types.UID("rs-1")
+	reg.Mark(uid, "mig-abc")
+
+	// Redeliver the same adoption near the end of the window.
+	now = now.Add(pendingAdoptionTTL - time.Second)
+	reg.Mark(uid, "mig-abc")
+
+	// The original window still governs: past the first Mark's TTL
+	// the entry lapses even though the duplicate arrived later.
+	now = now.Add(2 * time.Second)
+	if got := reg.MigrationFor(uid); got != "" {
+		t.Fatalf("MigrationFor after duplicate Mark past original TTL = %q, want empty", got)
+	}
+
+	// A different migration overwrites and re-arms from its own Mark.
+	reg.Mark(uid, "mig-abc")
+	reg.Mark(uid, "mig-def")
+	if got := reg.MigrationFor(uid); got != "mig-def" {
+		t.Fatalf("MigrationFor after different-migration Mark = %q, want mig-def", got)
+	}
+	now = now.Add(pendingAdoptionTTL - time.Second)
+	reg.Mark(uid, "mig-def")
+	now = now.Add(2 * time.Second)
+	if got := reg.MigrationFor(uid); got != "" {
+		t.Fatalf("MigrationFor = %q, want empty (mig-def window not extended by its duplicate)", got)
+	}
+}
+
 func TestShouldDenyPodCreate_NilSafe(t *testing.T) {
 	t.Parallel()
 	var r *Reconciler

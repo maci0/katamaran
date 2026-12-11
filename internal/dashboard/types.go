@@ -165,4 +165,12 @@ type App struct {
 	loadgenRunning bool
 	loadgenType    string // "ping" or "http"; empty when not running
 	loadgenCancel  context.CancelFunc
+	// loadgenTarget/loadgenIdemKey identify the running generator for
+	// Idempotency-Key replay: a retry of one logical start (lost 202,
+	// double-click) carrying the same key, or starting the same type
+	// and target already running, replays the accepted start instead
+	// of a 409. Cleared when the slot clears (reset/stop paths go
+	// through resetLoadgen).
+	loadgenTarget  string
+	loadgenIdemKey string
 }

@@ -167,8 +167,17 @@ func TestRunReportsQEMPErrors(t *testing.T) {
 	code := Run(context.Background(), []string{sock, "/disks/data.img"}, &stdout, &stderr)
 	// A failed blockdev-add must stop the sequence: attaching the device
 	// anyway leaves a virtio-blk pointing at a node that was never added.
-	if strings.Join(got, ",") != "query-blockdev" {
-		t.Fatalf("commands after a failed blockdev-add = %v, want only query-blockdev", got)
+	// The second query-blockdev is the lost-response recheck: the
+	// failure was generic (backend still absent), so it must still
+	// abort with code 1 below and no device_add.
+	// serveStubQMP answers the failing blockdev-add itself, so the
+	// callback records only the two query-blockdev calls (pre-check
+	// and lost-response recheck); the add itself is absent here.
+	if strings.Join(got, ",") != "query-blockdev,query-blockdev" {
+		t.Fatalf("commands after a failed blockdev-add = %v, want pre-check and recheck queries only", got)
+	}
+	if strings.Contains(strings.Join(got, ","), "device_add") {
+		t.Fatalf("device_add must not run after a failed blockdev-add: %v", got)
 	}
 	if code != 1 {
 		t.Fatalf("Run code = %d, want 1", code)
@@ -261,6 +270,35 @@ func serveStubQMP(t *testing.T, opts stubOptions, handle func(cmd string, args j
 // and a duplicate-id device_add error is success, not a failure. This is
 // the e2e retry path, where the first run's response can be lost after
 // QEMU applied both commands.
+func TestRunBlockdevAddLostResponseRaceConverges(t *testing.T) {
+	var got []string
+	queries := 0
+	sock := serveStubQMP(t, stubOptions{}, func(cmd string, _ json.RawMessage) (string, bool) {
+		got = append(got, cmd)
+		switch cmd {
+		case "query-blockdev":
+			queries++
+			if queries == 1 {
+				return `{"return":[]}`, true
+			}
+			return `{"return":[{"node-name":"drive-virtio-disk0","file":"/disks/data.img"}]}`, true
+		case "blockdev-add":
+			return `{"error":{"class":"GenericError","desc":"Duplicate ID 'drive-virtio-disk0' for node-name"}}`, true
+		case "device_add":
+			return `{"error":{"class":"GenericError","desc":"Device with id 'data-disk0' already exists"}}`, true
+		default:
+			return "", false
+		}
+	})
+	var stdout, stderr bytes.Buffer
+	if code := Run(context.Background(), []string{sock, "/disks/data.img"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("lost-response rerun code = %d, want 0 (stderr: %s)", code, stderr.String())
+	}
+	if strings.Join(got, ",") != "query-blockdev,blockdev-add,query-blockdev,device_add" {
+		t.Fatalf("commands = %v, want query-blockdev,blockdev-add,query-blockdev,device_add", got)
+	}
+}
+
 func TestRunRerunIsIdempotent(t *testing.T) {
 	var got []string
 	sock := serveStubQMP(t, stubOptions{}, func(cmd string, _ json.RawMessage) (string, bool) {

@@ -70,7 +70,12 @@ func newPendingAdoptionRegistry() *pendingAdoptionRegistry {
 }
 
 // Mark records that the RS identified by uid is in the source-deleted-
-// adoption-pending window for the named migration.
+// adoption-pending window for the named migration. A duplicate Mark
+// for the same uid with the same migration ID is a redelivery of the
+// same adoption (a retried reconcile tick re-running the outcome):
+// it must not restart the TTL, or repeated passes keep the webhook
+// denying the owner's replacement pod forever. Only a Mark naming a
+// different migration overwrites the entry and restarts the window.
 func (p *pendingAdoptionRegistry) Mark(uid types.UID, migrationID string) {
 	if uid == "" {
 		return
@@ -86,6 +91,9 @@ func (p *pendingAdoptionRegistry) Mark(uid types.UID, migrationID string) {
 		if now.Sub(e.markedAt) > pendingAdoptionTTL {
 			delete(p.entries, k)
 		}
+	}
+	if prev, ok := p.entries[uid]; ok && prev.migrationID == migrationID {
+		return // same adoption redelivered: keep the original window
 	}
 	p.entries[uid] = pendingAdoption{
 		migrationID: migrationID,

@@ -13,6 +13,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"strings"
 
 	"github.com/maci0/katamaran/internal/buildinfo"
@@ -181,7 +182,17 @@ func attach(ctx context.Context, socketPath, diskImage string) error {
 				Filename: diskImage,
 			},
 		}); err != nil {
-			return fmt.Errorf("blockdev-add: %w", err)
+			// Lost-response race with the pre-check above: another
+			// attach (or this tool's own first attempt whose reply
+			// was lost) created the backend between query-blockdev
+			// and blockdev-add. The backend now exists under our
+			// exact node-name for this image, which is the desired
+			// end state — verify that, do not fail the attach.
+			if exists, qerr := hasBlockdev(ctx, client, diskNodeName, diskImage); qerr == nil && exists {
+				slog.Info("blockdev-add raced a concurrent attach; backend already present, converging", "node_name", diskNodeName, "file", diskImage)
+			} else {
+				return fmt.Errorf("blockdev-add: %w", err)
+			}
 		}
 	}
 
