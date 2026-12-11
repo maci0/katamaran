@@ -98,6 +98,9 @@ func IsMigrateCommand(line string) bool {
 //
 // Keys are matched with strings.Contains against the raw line; include quotes
 // to disambiguate (the key `"migrate"` matches only the bare migrate command).
+// When several keys match one line the longest key wins, so a script such as
+// {"migrate": ..., "query-migrate": ...} is deterministic: ranging over the
+// map directly would let Go's random map order pick the response per run.
 func StartScriptedQMP(t *testing.T, script map[string][]string) string {
 	t.Helper()
 	return StartFakeQMP(t, func(conn net.Conn) {
@@ -110,10 +113,11 @@ func StartScriptedQMP(t *testing.T, script map[string][]string) string {
 			}
 			line := string(buf[:n])
 			responses := []string{`{"return":{}}`}
+			best := 0
 			for key, resp := range script {
-				if strings.Contains(line, key) {
+				if len(key) > best && strings.Contains(line, key) {
+					best = len(key)
 					responses = resp
-					break
 				}
 			}
 			for _, resp := range responses {

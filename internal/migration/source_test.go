@@ -908,6 +908,36 @@ func TestMigrationTerminalError(t *testing.T) {
 	}
 }
 
+// TestRamProgressPct pins the same [0,100] contract transferPercent enforces
+// (internal/dashboard), for the source-side log line.
+func TestRamProgressPct(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name               string
+		transferred, total int64
+		want               float64
+	}{
+		{"zero total", 100, 0, 0},
+		{"negative total", 100, -1, 0},
+		{"empty", 0, 1024, 0},
+		{"quarter", 256, 1024, 25},
+		{"half", 512, 1024, 50},
+		{"complete", 1024, 1024, 100},
+		{"over total clamps to 100", 2048, 1024, 100},
+		{"negative transferred clamps to 0", -512, 1024, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var info qmp.MigrateInfo
+			info.RAM.Transferred = tc.transferred
+			info.RAM.Total = tc.total
+			if got := ramProgressPct(info); got != tc.want {
+				t.Errorf("ramProgressPct(transferred=%d,total=%d)=%v want %v", tc.transferred, tc.total, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestMeasureRTT(t *testing.T) {
 	// measureRTT uses raw ICMP which needs CAP_NET_RAW (or
 	// net.ipv4.ping_group_range covering this uid). Skip when we can't

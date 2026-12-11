@@ -559,10 +559,17 @@ func TestSurviveContainerExit_SkipsNonCgroupV2Tree(t *testing.T) {
 // exist (e.g., QEMU was started via a non-default flag). Migration
 // must still succeed; we just won't have a surviving QEMU.
 func TestSurviveContainerExit_MissingPidFileIsBestEffort(t *testing.T) {
+	root := t.TempDir()
 	prev := adoptedCgroupRoot
-	adoptedCgroupRoot = t.TempDir() + "/no-such-tree"
+	adoptedCgroupRoot = root
 	t.Cleanup(func() { adoptedCgroupRoot = prev })
 
-	// No pid file and no cgroup tree: must not panic, must not error.
-	surviveContainerExit("/no/such/qmp.sock")
+	qmpDir := t.TempDir()
+	// No pid file: must not panic, and must not create a cgroup dir for a
+	// pid it never read (a stray dir under the root is the observable half
+	// of a regression that reordered the read after MkdirAll).
+	surviveContainerExit(filepath.Join(qmpDir, "qmp.sock"))
+	if _, err := os.Stat(filepath.Join(root, filepath.Base(qmpDir))); !os.IsNotExist(err) {
+		t.Fatalf("cgroup dir created despite missing pid file (stat err = %v)", err)
+	}
 }
