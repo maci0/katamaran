@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/maci0/katamaran/internal/adopt"
+	"github.com/maci0/katamaran/internal/logging"
 )
 
 // Defaults for cmdline replay. Var-not-const so tests can swap them.
@@ -191,7 +192,10 @@ func sanitizeCapturedOptValue(v string, rw cmdlineRewrite) string {
 			out = append(out, part)
 			continue
 		}
-		lower := strings.ToLower(strings.TrimSpace(key))
+		// QEMU option names are byte-exact ASCII; fold ASCII only so a
+		// non-ASCII key spelling (dotted İ, Kelvin sign) cannot fold
+		// into script=/file= here while QEMU ignores it as inert.
+		lower := logging.AsciiLower(strings.TrimSpace(key))
 		switch lower {
 		case "fd", "fds", "vhostfd", "vhostfds":
 			// Inherited-fd transports (kata-shim hands QMP/vsock/tap fds

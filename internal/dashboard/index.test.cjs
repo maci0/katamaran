@@ -264,3 +264,20 @@ test('history table truncates migration id by code point, not UTF-16 unit', () =
     assert.equal(context.trunc('\u{1F600}23456789'), '\u{1F600}2345678');
     assert.equal(context.trunc('0123456789abcdef'), '01234567');
 });
+
+// asciiLower folds ASCII only, mirroring logging.AsciiLower: dotted
+// capital I (U+0130) must stay put, not fold toward "i".
+test('asciiLower folds ASCII case only', () => {
+    const html = readFileSync(join(__dirname, 'index.html'), 'utf8');
+    const start = html.indexOf('    function asciiLower(s) {');
+    const end = html.indexOf('    function classifyLog(line) {', start);
+    assert.notEqual(start, -1);
+    assert.notEqual(end, -1);
+    const context = {};
+    runInNewContext(`${html.slice(start, end)}\nthis.asciiLower = asciiLower;`, context, { timeout: 1000 });
+    assert.equal(context.asciiLower('ERROR'), 'error');
+    assert.equal(context.asciiLower('\u0130'), '\u0130');
+    assert.equal(context.asciiLower('\u212a'), '\u212a');
+    assert.ok(html.includes("destNode.normalize('NFC')"), 'expected NFC node comparison in index.html');
+    assert.equal('cafe\u0301-node'.normalize('NFC'), 'caf\u00e9-node'.normalize('NFC'));
+});

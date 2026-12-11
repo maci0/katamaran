@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"github.com/maci0/katamaran/internal/logging"
 )
 
 // Command is one invocable command in the spec.
@@ -152,7 +154,10 @@ func TakeOutput(args []string) (mode string, rest []string, bad string) {
 			return mode, nil, err
 		}
 		if ok {
-			value = strings.ToLower(value)
+			// Protocol enum: fold ASCII only, so a non-ASCII spelling
+			// (e.g. dotted İ for i) fails validation instead of being
+			// folded into a valid token it never spelled.
+			value = logging.AsciiLower(value)
 			if value != "auto" && value != "text" && value != "json" {
 				return mode, nil, "Error: --output requires auto, text, or json"
 			}

@@ -613,7 +613,10 @@
                 clearFieldState(destNodeManual);
             }
             var selectedSource = sourcePodSelect.selectedOptions && sourcePodSelect.selectedOptions[0];
-            if (selectedSource && selectedSource.dataset.node && destNode === selectedSource.dataset.node) {
+            // NFC-compare node names: an NFD spelling from a manual
+            // entry must still match the source node (apiserver
+            // values are NFC), mirroring orchestrator.Validate.
+            if (selectedSource && selectedSource.dataset.node && destNode.normalize('NFC') === selectedSource.dataset.node.normalize('NFC')) {
                 var destField = destNodeSelect.value ? destNodeSelect : destNodeManual;
                 markFieldInvalid(destField, 'Choose a destination node different from the source pod node');
                 if (!firstInvalidRef.field) firstInvalidRef.field = destField;
@@ -626,7 +629,7 @@
             requireField(getField('dest_ip'), 'Enter the destination IP address', firstInvalidRef);
             requireField(getField('vm_ip'), 'Enter the VM IP address', firstInvalidRef);
             requireField(getField('tap'), 'Enter the tap interface', firstInvalidRef);
-            if (getField('source_node').value.trim() && destNode && getField('source_node').value.trim() === destNode) {
+            if (getField('source_node').value.trim() && destNode && getField('source_node').value.trim().normalize('NFC') === destNode.normalize('NFC')) {
                 markFieldInvalid(destNodeManual, 'Enter a destination node different from the source node');
                 if (!firstInvalidRef.field) firstInvalidRef.field = destNodeManual;
             }
@@ -923,8 +926,16 @@
         document.getElementById('progress-meta').textContent = meta;
     }
 
+    // Fold ASCII A-Z only, mirroring the Go side (logging.AsciiLower):
+    // log levels/keywords are ASCII tokens, and Unicode lowercasing
+    // folds a dotted İ (U+0130) toward "i" and the Kelvin sign toward
+    // "k", letting a non-ASCII spelling classify as a keyword it
+    // never spelled. Non-ASCII input simply falls through unmatched.
+    function asciiLower(s) {
+        return s.replace(/[A-Z]/g, function(c) { return String.fromCharCode(c.charCodeAt(0) + 32); });
+    }
     function classifyLog(line) {
-        var l = line.toLowerCase();
+        var l = asciiLower(line);
         if (l.indexOf('error') !== -1 || l.indexOf('failed') !== -1 || l.indexOf('fatal') !== -1) return 'text-red-400';
         if (l.indexOf('warning') !== -1 || l.indexOf('warn') !== -1) return 'text-amber-400';
         if (l.indexOf('success') !== -1 || l.indexOf('complete') !== -1 || l.indexOf('finished successfully') !== -1) return 'text-emerald-400';
