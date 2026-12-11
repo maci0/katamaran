@@ -21,6 +21,7 @@ import (
 
 	"github.com/maci0/katamaran/internal/adopt"
 	"github.com/maci0/katamaran/internal/logging"
+	"github.com/maci0/katamaran/internal/migrationmeta"
 )
 
 // Defaults for cmdline replay. Var-not-const so tests can swap them.
@@ -1239,27 +1240,10 @@ func captureSourceCmdline(qemuPID int, outPath string) error {
 	// same durability contract migrationmeta.WriteMigrationMetaFile gives
 	// its publish. Without it a crash can lose the rename while the file
 	// contents stay synced.
-	if err := syncDir(dir); err != nil {
+	if err := migrationmeta.SyncDir(dir); err != nil {
 		return fmt.Errorf("sync directory %s after publishing %s: %w", dir, outPath, err)
 	}
 	return nil
-}
-
-// syncDir flushes a directory entry so a completed rename survives a crash.
-func syncDir(dir string) error {
-	d, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	syncErr := d.Sync()
-	closeErr := d.Close()
-	if syncErr != nil && closeErr != nil {
-		return errors.Join(syncErr, closeErr)
-	}
-	if syncErr != nil {
-		return syncErr
-	}
-	return closeErr
 }
 
 // findSrcSandboxDir scans the captured cmdline for the source's

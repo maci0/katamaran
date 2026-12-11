@@ -95,7 +95,7 @@ func WriteMigrationMetaFile(dir string, meta MigrationMeta) (string, error) {
 	// the caller must hear about it instead of treating the publish as durable.
 	// Flush the directory before closing: a close error must not skip the
 	// flush that makes the rename durable.
-	dirErr := syncDir(dir)
+	dirErr := SyncDir(dir)
 	// The fd still names the published file after the rename. Close it before
 	// claiming success: a close error is a flush the caller would otherwise
 	// never see, and the fd would stay open until process exit.
@@ -121,10 +121,10 @@ func writeAndSync(f *os.File, data []byte) error {
 	return f.Sync()
 }
 
-// syncDir flushes a directory entry so a completed rename survives a crash.
+// SyncDir flushes a directory entry so a completed rename survives a crash.
 // Both the open and the fsync are returned: dropping either leaves the caller
 // believing the published metadata is durable when a crash can still lose it.
-func syncDir(dir string) error {
+func SyncDir(dir string) error {
 	d, err := os.Open(dir)
 	if err != nil {
 		return err
