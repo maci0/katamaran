@@ -223,24 +223,46 @@ RUN make toolchain -j\$(nproc) 2>&1 | tail -5 && \\
 FROM toolchain AS builder
 
 ARG KVER
-# Verify the tarball against kernel.org's signed sha256sums.asc before
-# extracting it: a mirror compromise or a truncated download must fail
-# here, not surface later as a wrong-arch .ko. Download to a file first
-# (same download-then-verify pattern as the ShellCheck pin in
-# .github/actions/setup-shellcheck); extracting under the inherited
+# Verify the tarball before extracting it: a mirror compromise or a
+# truncated download must fail here, not surface later as a wrong-arch
+# .ko. Two checks, matching kernel.org's own kernel-src-download.sh:
+# (1) sha256sums.asc is itself clearsign-PGP-signed by the kernel.org
+# autosigner (autosigner@kernel.org); verify it with gpgv against the
+# autosigner key fetched via the Web Key Directory, then check the
+# tarball's sha256 against that verified list. Checking the hash alone
+# (as before) authenticates nothing: the same CDN serves both files, so
+# a compromised mirror could serve a matching pair. (2) The developer
+# signature (linux-\${KVER}.tar.sign, over the uncompressed tar) is
+# verified with gpgv against the torvalds/gregkh keys, also via WKD.
+# gpgv ships in the gnupg package; xz-utils provides xz. Download to
+# files first (same download-then-verify pattern as the ShellCheck pin
+# in .github/actions/setup-shellcheck); extracting under the inherited
 # WORKDIR (/buildroot) while the next line cd's to /linux-\${KVER} would
 # run the build in an empty directory, so extract to / where WORKDIR
 # below expects the tree.
-RUN KMAJOR=\$(echo "\${KVER}" | cut -d. -f1) && \\
+RUN apt-get update && \\
+    apt-get install -y --no-install-recommends gnupg xz-utils && \\
+    rm -rf /var/lib/apt/lists/* && \\
+    KMAJOR=\$(echo "\${KVER}" | cut -d. -f1) && \\
     wget -q "https://cdn.kernel.org/pub/linux/kernel/v\${KMAJOR}.x/linux-\${KVER}.tar.xz" \\
         -O "/tmp/linux-\${KVER}.tar.xz" && \\
-    wget -q "https://cdn.kernel.org/pub/linux/kernel/v\${KMAJOR}.x/sha256sums.asc" \\
+    wget -q "https://www.kernel.org/pub/linux/kernel/v\${KMAJOR}.x/sha256sums.asc" \\
         -O /tmp/sha256sums.asc && \\
+    wget -q "https://cdn.kernel.org/pub/linux/kernel/v\${KMAJOR}.x/linux-\${KVER}.tar.sign" \\
+        -O "/tmp/linux-\${KVER}.tar.sign" && \\
+    export GNUPGHOME="\$(mktemp -d)" && chmod 700 "\${GNUPGHOME}" && \\
+    gpg --batch --quiet --auto-key-locate wkd \\
+        --locate-keys autosigner@kernel.org torvalds@kernel.org gregkh@kernel.org && \\
+    gpg --batch --export autosigner@kernel.org > /tmp/shakeyring.gpg && \\
+    gpg --batch --export torvalds@kernel.org gregkh@kernel.org > /tmp/devkeyring.gpg && \\
+    gpgv --keyring=/tmp/shakeyring.gpg /tmp/sha256sums.asc && \\
     grep " linux-\${KVER}.tar.xz\$" /tmp/sha256sums.asc > /tmp/linux.sha256 && \\
     test -s /tmp/linux.sha256 && \\
     (cd /tmp && sha256sum -c linux.sha256) && \\
+    xz -cd "/tmp/linux-\${KVER}.tar.xz" | gpgv --keyring=/tmp/devkeyring.gpg "/tmp/linux-\${KVER}.tar.sign" - && \\
     tar -xJf "/tmp/linux-\${KVER}.tar.xz" -C / && \\
-    rm -f "/tmp/linux-\${KVER}.tar.xz" /tmp/sha256sums.asc /tmp/linux.sha256
+    rm -rf "\${GNUPGHOME}" "/tmp/linux-\${KVER}.tar.xz" "/tmp/linux-\${KVER}.tar.sign" \\
+        /tmp/sha256sums.asc /tmp/linux.sha256 /tmp/shakeyring.gpg /tmp/devkeyring.gpg
 
 WORKDIR /linux-\${KVER}
 COPY config .config

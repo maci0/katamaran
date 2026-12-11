@@ -572,6 +572,13 @@ func TestFuzzLongRunsOnSchedule(t *testing.T) {
 	if !strings.Contains(job, "make -j4 fuzz-long") {
 		t.Errorf("ci.yml fuzz-long job: must run make -j4 fuzz-long")
 	}
+	// A crasher saved to testdata/fuzz/ dies with the ephemeral runner
+	// unless the job uploads it: the upload step must run on every
+	// outcome (if: always), or a failing run — the only run that has a
+	// crasher to save — skips it.
+	if !strings.Contains(job, "actions/upload-artifact@") || !strings.Contains(job, "if: always()") || !strings.Contains(job, "testdata/fuzz/**/crash-*") {
+		t.Errorf("ci.yml fuzz-long job: must upload fuzz crashers with if: always() (testdata/fuzz/**/crash-*)")
+	}
 	docker := jobBlocks(ci)["docker"]
 	if idx := strings.Index(docker, "needs:"); idx >= 0 && strings.Contains(docker[idx:], "fuzz-long") {
 		t.Errorf("ci.yml docker job: fuzz-long must not be in needs")

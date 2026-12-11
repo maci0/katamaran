@@ -204,6 +204,30 @@ jobs:
           cache: true
       - name: Fuzz (30s per target, 4 in parallel)
         run: make -j4 fuzz-long
+      # A crasher is written to the target's testdata/fuzz/ corpus in the
+      # workspace; without this step it dies with the runner and the
+      # nightly job reports only that it failed. Upload on every outcome
+      # (if: always) so the saved input survives for reproduction; a
+      # clean run has no new corpus files and uploads nothing.
+      - name: Upload fuzz crashers
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: fuzz-crashers
+          path: |
+            internal/qmp/testdata/fuzz/**/crash-*
+            internal/migration/testdata/fuzz/**/crash-*
+            internal/hotplug/testdata/fuzz/**/crash-*
+            internal/factory/testdata/fuzz/**/crash-*
+            internal/orchestrator/testdata/fuzz/**/crash-*
+            internal/controller/testdata/fuzz/**/crash-*
+            internal/dashboard/testdata/fuzz/**/crash-*
+            internal/sandboxpersist/testdata/fuzz/**/crash-*
+            cmd/katamaran-orchestrator/testdata/fuzz/**/crash-*
+            internal/mgr/testdata/fuzz/**/crash-*
+            cmd/containerd-shim-katamaran-adopted-v2/testdata/fuzz/**/crash-*
+          if-no-files-found: ignore
+          retention-days: 30
 
   docker:
     runs-on: ubuntu-24.04
