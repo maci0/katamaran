@@ -131,7 +131,7 @@ usage() {
         echo "  --auto-downtime         Auto-calculate downtime based on RTT (overrides --downtime)"
         echo "  --auto-downtime-floor-ms <ms>"
         echo "                          Lower bound + overhead for auto-downtime in ms (default: 25)"
-        echo "  --multifd-channels <n>  Parallel TCP channels for RAM migration (default: 4, 0 to disable)"
+        echo "  --multifd-channels <n>  Parallel TCP channels for RAM migration (default: 4, 0 to disable, max 255)"
         echo "  --cni-convergence-delay <s>  Post-cutover CNI convergence wait in seconds, 0-600 (default: built-in 5s)"
         echo "  --log-level <level>     Log level for katamaran: debug, info, warn, warning, error"
         echo "  --log-format <fmt>      Log output format for katamaran: text or json"
@@ -293,6 +293,11 @@ fi
 
 if [[ ! "$MULTIFD_CHANNELS" =~ ^[0-9]+$ ]]; then
     echo "Error: --multifd-channels must be a non-negative integer, got '$MULTIFD_CHANNELS'" >&2
+    exit 2
+fi
+
+if [[ "$MULTIFD_CHANNELS" -gt 255 ]]; then
+    echo "Error: --multifd-channels must be between 0 and 255, got '$MULTIFD_CHANNELS'" >&2
     exit 2
 fi
 

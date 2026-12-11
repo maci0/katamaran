@@ -97,7 +97,16 @@ const (
 // for RAM migration. Multifd distributes page transfer across channels,
 // improving throughput when per-connection bandwidth is limited (e.g.
 // nested KVM, high-latency links). Set to 0 to disable multifd.
+// See MaxMultifdChannels for the accepted range.
 const DefaultMultifdChannels = 4
+
+// MaxMultifdChannels is the upper bound accepted for --multifd-channels
+// at every layer. QEMU's multifd-channels migration parameter is a uint8
+// (1-255 when multifd is enabled; migrate_params_check rejects anything
+// outside), so a larger value would only fail inside the migration Job
+// at migrate-set-parameters instead of at validation. Zero disables
+// multifd and stays valid.
+const MaxMultifdChannels = 255
 
 // MaxDowntimeMS is the upper bound (in milliseconds) accepted for a
 // downtime limit at every layer: the katamaran CLI's --downtime, the

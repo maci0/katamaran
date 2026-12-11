@@ -156,6 +156,20 @@
                             <span class="text-xs text-slate-300">Shared Storage <span class="text-slate-400">(skip disk copy)</span></span>
                             <span id="shared-storage-help" class="sr-only">Use shared storage instead of Network Block Device replication</span>
                         </label>
+                        <label class="flex items-center gap-2 cursor-pointer py-1">
+                            <input type="checkbox" name="replay_cmdline" id="replay_cmdline" value="true" aria-describedby="replay-cmdline-help" class="w-4 h-4 rounded bg-slate-900 border-slate-600 text-hull-500 focus:ring-hull-500">
+                            <span class="text-xs text-slate-300">Replay cmdline <span class="text-slate-400">(spawn dest QEMU from source cmdline; Dest Pod optional)</span></span>
+                            <span id="replay-cmdline-help" class="sr-only">Capture the source QEMU command line and replay it on the destination node. Requires a source pod.</span>
+                        </label>
+                        <div>
+                            <label for="tunnel_mode" class="block text-xs text-slate-400 mb-1">Tunnel Mode</label>
+                            <select name="tunnel_mode" id="tunnel_mode" aria-describedby="tunnel-mode-help" class="w-full bg-slate-900/80 border border-slate-600/50 rounded-lg px-3 py-2 text-sm text-slate-200">
+                                <option value="ipip" selected>IPIP (default)</option>
+                                <option value="gre">GRE</option>
+                                <option value="none">None</option>
+                            </select>
+                            <p id="tunnel-mode-help" class="text-xs text-slate-400 -mt-1">Encapsulation for the post-cutover IP tunnel.</p>
+                        </div>
                         <details class="border border-slate-700 rounded-lg p-3">
                             <summary class="cursor-pointer text-sm font-semibold text-slate-300">Advanced (override auto-discovery)</summary>
                             <div class="space-y-3 mt-3">

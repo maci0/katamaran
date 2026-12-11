@@ -67,7 +67,7 @@ Common flags:
   --qmp string             Path to QEMU QMP unix socket (default "/run/vc/vm/extra-monitor.sock")
   --drive-id string        QEMU block device ID(s), comma-separated for multi-disk (default "drive-virtio-disk0")
   --shared-storage         Skip NBD drive-mirror (use with shared storage)
-  --multifd-channels int   Parallel TCP channels for RAM migration, 0 to disable (default 4)
+  --multifd-channels int   Parallel TCP channels for RAM migration, 0 to disable, max 255 (default 4)
   --log-format string      Log output format: 'text' or 'json' (default "text")
   --log-level string       Log level: 'debug', 'info', 'warn'/'warning', or 'error' (default "info")
 

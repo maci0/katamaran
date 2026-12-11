@@ -52,11 +52,15 @@ func ValidateDestConfig(cfg DestConfig) error {
 	return validateDrives(cfg.DriveIDs, cfg.SharedStorage)
 }
 
-// validateMultifdChannels rejects a negative channel count. Zero disables
-// multifd and is valid.
+// validateMultifdChannels rejects a negative channel count and any
+// count above QEMU's uint8 multifd-channels limit (see
+// migcontract.MaxMultifdChannels). Zero disables multifd and is valid.
 func validateMultifdChannels(channels int) error {
 	if channels < 0 {
 		return fmt.Errorf("%w: --multifd-channels must be non-negative, got %d", ErrInvalidConfig, channels)
+	}
+	if channels > migcontract.MaxMultifdChannels {
+		return fmt.Errorf("%w: --multifd-channels must be between 0 and %d, got %d", ErrInvalidConfig, migcontract.MaxMultifdChannels, channels)
 	}
 	return nil
 }

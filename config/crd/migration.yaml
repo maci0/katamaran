@@ -136,9 +136,12 @@ spec:
                 description: |
                   Parallel TCP channels for RAM migration. Zero disables
                   multifd. Matches the katamaran CLI default
-                  (migcontract.DefaultMultifdChannels).
+                  (migcontract.DefaultMultifdChannels). QEMU's
+                  multifd-channels parameter is a uint8, so values above
+                  255 are rejected.
                 type: integer
                 minimum: 0
+                maximum: 255
                 default: 4
               podWaitTimeoutSeconds:
                 description: |

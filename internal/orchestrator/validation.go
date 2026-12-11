@@ -101,8 +101,13 @@ func Validate(req Request) error {
 	if req.DowntimeMS < 0 || req.DowntimeMS > migcontract.MaxDowntimeMS {
 		return fmt.Errorf("downtimeMS must be between 0 and %d, got %d", migcontract.MaxDowntimeMS, req.DowntimeMS)
 	}
-	if req.MultifdChannels < 0 {
-		return fmt.Errorf("multifdChannels must be non-negative, got %d", req.MultifdChannels)
+	// MultifdChannels above QEMU's uint8 limit would be rejected by
+	// migrate-set-parameters inside the Job (see
+	// migcontract.MaxMultifdChannels); longer captures a matching CRD
+	// maximum. Reject here so no entry point submits a Job that can
+	// only fail at runtime.
+	if req.MultifdChannels < 0 || req.MultifdChannels > migcontract.MaxMultifdChannels {
+		return fmt.Errorf("multifdChannels must be between 0 and %d, got %d", migcontract.MaxMultifdChannels, req.MultifdChannels)
 	}
 	// AutoDowntimeFloorMS is the lower bound for the auto-calculated downtime
 	// and becomes the programmed downtime directly when the RTT is ~0, so it is

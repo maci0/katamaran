@@ -31,7 +31,7 @@ katamaran --mode <source|dest> [flags]
 | `--qmp` | no | `/run/vc/vm/extra-monitor.sock` | QEMU QMP socket path |
 | `--drive-id` | no | `drive-virtio-disk0` | QEMU block device ID(s), comma-separated for multi-disk migrations |
 | `--shared-storage` | no | `false` | Skip NBD storage mirroring |
-| `--multifd-channels` | no | `4` | Parallel TCP channels for RAM migration (0 to disable) |
+| `--multifd-channels` | no | `4` | Parallel TCP channels for RAM migration (0 to disable, max 255) |
 | `--log-format` | no | `text` | Log output format: `text` or `json` |
 | `--log-level` | no | `info` | Log level: `debug`, `info`, `warn`, or `error` |
 | `--version`, `-v` | no | n/a | Show version and exit |
