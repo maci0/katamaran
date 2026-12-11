@@ -2,6 +2,7 @@ package mgr
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"expvar"
 	"fmt"
@@ -71,6 +72,33 @@ func securityHeaders(next http.Handler) http.Handler {
 // dashboard_readiness_failures_total.
 var ReadinessFailuresTotal = expvar.NewInt("katamaran_readiness_failures_total")
 
+// jsonError writes the shared error envelope {"error": msg}. The mgr
+// listeners serve no HTML, so every error they emit, including the mux
+// fallback for an unknown path or wrong method, uses this shape matching
+// the dashboard API envelope instead of net/http's default text/plain body.
+func jsonError(w http.ResponseWriter, r *http.Request, msg string, status int) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
+}
+
+// muxFallback answers requests no registered pattern matched: 405 with an
+// Allow header when the path is known under another method, 404 otherwise.
+// Go's ServeMux computes Allow for these cases, but its body is text/plain;
+// an explicit catch-all keeps the envelope and 404/405 distinction identical
+// across the mgr listeners and the dashboard API fallback.
+func muxFallback(allowed map[string]string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if allow, ok := allowed[r.URL.Path]; ok {
+			w.Header().Set("Allow", allow)
+			jsonError(w, r, fmt.Sprintf("Method %s not allowed", r.Method), http.StatusMethodNotAllowed)
+			return
+		}
+		jsonError(w, r, "Not found", http.StatusNotFound)
+	}
+}
+
 func DebugMux(ctx context.Context, enableDebug bool, ready DependencyCheck) *http.ServeMux {
 	mux := http.NewServeMux()
 	// Probes arrive concurrently, so the escalation counter is atomic.
@@ -122,8 +150,23 @@ func DebugMux(ctx context.Context, enableDebug bool, ready DependencyCheck) *htt
 		mux.Handle("GET /debug/vars", expvar.Handler())
 	}
 	mux.HandleFunc("GET /metrics", ServePrometheusMetrics)
+	mux.HandleFunc("/", muxFallback(debugMuxAllowedMethods(enableDebug)))
 
 	return mux
+}
+
+// debugMuxAllowedMethods maps each DebugMux path to its Allow value,
+// mirroring dashboard.apiAllowedMethods: a GET pattern also serves HEAD.
+func debugMuxAllowedMethods(enableDebug bool) map[string]string {
+	allowed := map[string]string{
+		"/healthz": "GET, HEAD",
+		"/readyz":  "GET, HEAD",
+		"/metrics": "GET, HEAD",
+	}
+	if enableDebug {
+		allowed["/debug/vars"] = "GET, HEAD"
+	}
+	return allowed
 }
 
 const httpShutdownTimeout = 15 * time.Second

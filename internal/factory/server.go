@@ -284,8 +284,15 @@ func (s *Server) logExpired(dropped []string) {
 
 // Config returns the stored VMConfig + AgentConfig from the most recent
 // migration-meta.json. Returns Unavailable until SetConfig has been called,
-// so the shim falls back to direct VM creation in that window.
+// so the shim falls back to direct VM creation in that window. After Quit
+// it returns Unavailable ("shutting down"), like GetBaseVM, so a caller
+// cannot adopt a VM from a factory that is going away.
 func (s *Server) Config(_ context.Context, _ *emptypb.Empty) (*cachepb.GrpcVMConfig, error) {
+	select {
+	case <-s.quit:
+		return nil, status.Error(codes.Unavailable, "factory shutting down")
+	default:
+	}
 	s.mu.Lock()
 	if len(s.vmConfig) > 0 {
 		vmConfig := bytes.Clone(s.vmConfig)
@@ -388,7 +395,14 @@ func (s *Server) GetBaseVM(ctx context.Context, _ *emptypb.Empty) (*cachepb.Grpc
 }
 
 // Status returns the number of VMs currently queued and the server's PID.
+// After Quit it returns Unavailable, matching GetBaseVM/Config, instead of
+// reporting a live-looking queue for a factory that is shutting down.
 func (s *Server) Status(_ context.Context, _ *emptypb.Empty) (*cachepb.GrpcStatus, error) {
+	select {
+	case <-s.quit:
+		return nil, status.Error(codes.Unavailable, "factory shutting down")
+	default:
+	}
 	s.mu.Lock()
 	dropped := s.expiryLocked(s.clockOrReal())
 	n := len(s.queue)
@@ -409,8 +423,8 @@ func (s *Server) Status(_ context.Context, _ *emptypb.Empty) (*cachepb.GrpcStatu
 	}, nil
 }
 
-// Quit signals the server to shut down gracefully. Subsequent GetBaseVM
-// calls return Unavailable on the closed quit channel.
+// Quit signals the server to shut down gracefully. Subsequent Config,
+// GetBaseVM, and Status calls return Unavailable on the closed quit channel.
 func (s *Server) Quit(_ context.Context, _ *emptypb.Empty) (*emptypb.Empty, error) {
 	s.quitOnce.Do(func() {
 		slog.Info("Quit requested via gRPC")

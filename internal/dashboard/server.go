@@ -385,6 +385,11 @@ func (a *App) newMux(enableDebug bool) *http.ServeMux {
 	fallback := handleAPIFallback(a.apiAllowedMethods())
 	mux.HandleFunc("/api", fallback)
 	mux.HandleFunc("/api/", fallback)
+	// Catch-all for unmatched non-API paths: same JSON error envelope as
+	// /api (and an Allow header for a known path under the wrong method,
+	// mirroring handleAPIFallback) instead of net/http's text/plain 404.
+	// Registered last so the specific patterns above keep precedence.
+	mux.HandleFunc("/", handleNonAPIFallback())
 	for _, rt := range a.apiRoutes() {
 		mux.HandleFunc(rt.pattern, rt.handler)
 	}
@@ -405,6 +410,35 @@ func (a *App) newMux(enableDebug bool) *http.ServeMux {
 		mux.Handle("GET /debug/vars", expvar.Handler())
 	}
 	return mux
+}
+
+// handleNonAPIFallback answers unmatched non-API paths with the JSON error
+// envelope: 405 with Allow for a registered path probed with the wrong
+// method (the ServeMux default body is text/plain), 404 otherwise. Paths
+// under /api/ never reach it (handleAPIFallback owns them). The home page
+// (GET /{$}) and assets keep their specific patterns.
+func handleNonAPIFallback() http.HandlerFunc {
+	allowed := map[string]string{
+		"/healthz":                            "GET, HEAD",
+		"/readyz":                             "GET, HEAD",
+		"/metrics":                            "GET, HEAD",
+		"/":                                   "GET, HEAD",
+		"/assets/tailwind-3.4.17.js":          "GET, HEAD",
+		"/assets/tailwind-3.4.17.LICENSE.txt": "GET, HEAD",
+		"/assets/chart-4.5.1.min.js":          "GET, HEAD",
+		"/assets/chart-4.5.1.LICENSE.txt":     "GET, HEAD",
+	}
+	return func(w http.ResponseWriter, r *http.Request) {
+		if allow, ok := allowed[r.URL.Path]; ok {
+			w.Header().Set("Allow", allow)
+			writeJSON(w, r, http.StatusMethodNotAllowed, map[string]string{
+				"error": fmt.Sprintf("Method %s not allowed", r.Method),
+				"allow": allow,
+			})
+			return
+		}
+		jsonError(w, r, "Not found", http.StatusNotFound)
+	}
 }
 
 func handleAPIFallback(allowed map[string]string) http.HandlerFunc {

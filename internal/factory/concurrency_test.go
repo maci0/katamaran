@@ -89,6 +89,17 @@ func TestServerConcurrentAccess(t *testing.T) {
 	}
 	wg.Wait()
 
+	// The queue is capped, so the total offered is bounded by the cap and
+	// everything the consumers drained is gone. Counted pre-Quit: Status
+	// after Quit is Unavailable (see below).
+	statusResp, err := srv.Status(ctx, &emptypb.Empty{})
+	if err != nil {
+		t.Fatalf("Status: %v", err)
+	}
+	if len(statusResp.Vmstatus) > maxQueuedVMs {
+		t.Fatalf("queue depth %d exceeds cap %d", len(statusResp.Vmstatus), maxQueuedVMs)
+	}
+
 	// Quit is one-shot: concurrent callers must not double-close, which
 	// panics. Every caller then observes the closed channel via QuitCh.
 	var quitWG sync.WaitGroup
@@ -107,15 +118,11 @@ func TestServerConcurrentAccess(t *testing.T) {
 	if _, err := srv.GetBaseVM(ctx, &emptypb.Empty{}); status.Code(err) != codes.Unavailable {
 		t.Fatalf("GetBaseVM after Quit = %v, want Unavailable", status.Code(err))
 	}
-
-	// The queue is capped, so the total offered is bounded by the cap and
-	// everything the consumers drained is gone.
-	statusResp, err := srv.Status(ctx, &emptypb.Empty{})
-	if err != nil {
-		t.Fatalf("Status: %v", err)
+	if _, err := srv.Status(ctx, &emptypb.Empty{}); status.Code(err) != codes.Unavailable {
+		t.Fatalf("Status after Quit = %v, want Unavailable", status.Code(err))
 	}
-	if len(statusResp.Vmstatus) > maxQueuedVMs {
-		t.Fatalf("queue depth %d exceeds cap %d", len(statusResp.Vmstatus), maxQueuedVMs)
+	if _, err := srv.Config(ctx, &emptypb.Empty{}); status.Code(err) != codes.Unavailable {
+		t.Fatalf("Config after Quit = %v, want Unavailable", status.Code(err))
 	}
 }
 

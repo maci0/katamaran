@@ -185,18 +185,9 @@ func PatchWebhookConfigCABundle(ctx context.Context, kube kubernetes.Interface, 
 // install-time, not user-configurable.
 const WebhookConfigName = "katamaran-mgr"
 
-// serveWebhook starts the admission HTTPS server on addr using the
-// supplied cert. Blocks until ctx cancel.
-//
-// The caBundle that pairs with cert MUST be patched onto the
-// ValidatingWebhookConfiguration BEFORE this leader's webhook starts
-// answering apiserver requests, otherwise apiserver TLS validation
-// fails and (with failurePolicy=Ignore) every admission decision
-// short-circuits to allow. Patching is the LEADER's job (see main()'s
-// OnStartedLeading callback), not serveWebhook's, so multi-replica
-// mgr deployments don't have followers overwriting the leader's
-// caBundle with their own (unused) cert.
-func ServeWebhook(ctx context.Context, addr string, cert tls.Certificate, rec *controller.Reconciler) error {
+// webhookMux is ServeWebhook's route table, extracted so tests exercise
+// the production routing (including the JSON error fallback) without TLS.
+func webhookMux(rec *controller.Reconciler) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /admit", func(w http.ResponseWriter, r *http.Request) { HandleAdmit(w, r, rec) })
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
@@ -204,6 +195,21 @@ func ServeWebhook(ctx context.Context, addr string, cert tls.Certificate, rec *c
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write([]byte("ok\n"))
 	})
+	mux.HandleFunc("/", muxFallback(map[string]string{"/admit": "POST", "/healthz": "GET, HEAD"}))
+	return mux
+}
+
+// ServeWebhook starts the admission HTTPS server on addr using the supplied
+// cert. Blocks until ctx cancel. The caBundle that pairs with cert MUST be
+// patched onto the ValidatingWebhookConfiguration BEFORE this leader's
+// webhook starts answering apiserver requests, otherwise apiserver TLS
+// validation fails and (with failurePolicy=Ignore) every admission decision
+// short-circuits to allow. Patching is the LEADER's job (see main()'s
+// OnStartedLeading callback), not ServeWebhook's, so multi-replica mgr
+// deployments don't have followers overwriting the leader's caBundle with
+// their own (unused) cert.
+func ServeWebhook(ctx context.Context, addr string, cert tls.Certificate, rec *controller.Reconciler) error {
+	mux := webhookMux(rec)
 
 	srv := &http.Server{
 		Addr:              addr,
