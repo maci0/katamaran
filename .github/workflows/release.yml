@@ -80,7 +80,7 @@ jobs:
             exit 1
           fi
       - name: Verify go modules
-        run: go mod verify
+        run: GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=https://proxy.golang.org,direct GOSUMDB=sum.golang.org GOPRIVATE=off GOTOOLCHAIN=local go mod verify
       - name: Record build toolchain
         run: |
           {

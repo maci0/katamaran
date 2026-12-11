@@ -24,8 +24,12 @@ runs:
       run: |
         GOVULNCHECK_COMMIT="617f44b718537dccdea1915395650e0529e3b72e"
         if [[ ! -x "$HOME/go/bin/govulncheck" ]]; then
-          GOPROXY="${GOPROXY:-https://proxy.golang.org,direct}" \
-          GOSUMDB="${GOSUMDB:-sum.golang.org}" \
+          # Pinned literals, not shell-default expansions: an ambient GOPROXY/GOPRIVATE
+          # (or a `go env -w` file) must not redirect this fetch or bypass
+          # sumdb; GOENV=off/GOPRIVATE=off close both. GOTOOLCHAIN=local
+          # stops a toolchain download replacing the job's pinned compiler.
+          GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=https://proxy.golang.org,direct \
+          GOSUMDB=sum.golang.org GOPRIVATE=off GOTOOLCHAIN=local \
             go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_COMMIT}"
         fi
         # Verify cached govulncheck version on every run: a cache hit
