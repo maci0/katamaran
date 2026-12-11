@@ -60,7 +60,11 @@ done
 # Results directory for raw logs and TSV output
 RESULTS_DIR="${PROJECT_ROOT}/sweep-results"
 mkdir -p "$RESULTS_DIR"
-TIMESTAMP=$(date -u +%Y%m%d-%H%M%S)
+# PID suffix: bare seconds collide when a run is restarted (or a second
+# sweep starts) within the same second — the header truncate at the TSV
+# write below would erase the first run's rows, and both runs would share
+# one RUN_LOGDIR. Same pattern as MIG_NAME in scripts/e2e.sh.
+TIMESTAMP="$(date -u +%Y%m%d-%H%M%S)-$$"
 TSV_FILE="${RESULTS_DIR}/sweep-${TIMESTAMP}.tsv"
 
 echo "============================================================"
