@@ -467,10 +467,10 @@ fuzz:
 
 # Run actual fuzzing for 30s per target. Each target is its own
 # prerequisite so `make -j4 fuzz-long` runs four targets at a time instead
-# of 37 serial 30s runs (~18 min wall). Targets write only their own
+# of 40 serial 30s runs (~20 min wall). Targets write only their own
 # testdata/fuzz/<name>/ corpus on a crasher, so parallel targets never
 # share an output path. Serial `make fuzz-long` still runs every target
-# exactly once; -j only overlaps them. (37 targets)
+# exactly once; -j only overlaps them. (40 targets)
 FUZZ_LONG_TARGETS := fuzz-qmp-ResponseUnmarshal fuzz-qmp-ClientProtocol \
 	fuzz-qmp-BlockJobInfoUnmarshal fuzz-qmp-MigrateInfoUnmarshal \
 	fuzz-qmp-ErrorFormat fuzz-qmp-ArgsSerialization \
@@ -482,9 +482,11 @@ FUZZ_LONG_TARGETS := fuzz-qmp-ResponseUnmarshal fuzz-qmp-ClientProtocol \
 	fuzz-factory-WatcherScanMeta \
 	fuzz-orchestrator-ValidateSafeArgValue fuzz-orchestrator-ParseProgressFields \
 	fuzz-orchestrator-ParseInt64 fuzz-orchestrator-PhaseFromMarker \
-	fuzz-controller-SpecToRequest fuzz-dashboard-SplitTarget \
+	fuzz-controller-SpecToRequest fuzz-controller-ShouldDenyPodCreate \
+	fuzz-dashboard-SplitTarget \
 	fuzz-dashboard-ValidTargetPort fuzz-dashboard-ValidFormValue \
 	fuzz-dashboard-HandleMigrate fuzz-dashboard-HandleStatus \
+	fuzz-dashboard-HandleLoadgenStart fuzz-dashboard-HandleLoadgenStartTarget \
 	fuzz-dashboard-BlockedTargetIP fuzz-dashboard-CSRFAndRequestID \
 	fuzz-sandboxpersist-FindSandboxPersist fuzz-orchestratorcmd-ReadRequest \
 	fuzz-mgr-HandleAdmit fuzz-shim-ValidAdoptedSandboxID \
@@ -538,6 +540,8 @@ fuzz-orchestrator-PhaseFromMarker:
 	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/orchestrator/ -fuzz=FuzzPhaseFromMarker -fuzztime=30s
 fuzz-controller-SpecToRequest:
 	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/controller/ -fuzz=FuzzSpecToRequest -fuzztime=30s
+fuzz-controller-ShouldDenyPodCreate:
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/controller/ -fuzz=FuzzShouldDenyPodCreate -fuzztime=30s
 fuzz-dashboard-SplitTarget:
 	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/dashboard/ -fuzz=FuzzSplitTarget -fuzztime=30s
 fuzz-dashboard-ValidTargetPort:
@@ -548,6 +552,10 @@ fuzz-dashboard-HandleMigrate:
 	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/dashboard/ -fuzz=FuzzHandleMigrate -fuzztime=30s
 fuzz-dashboard-HandleStatus:
 	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/dashboard/ -fuzz=FuzzHandleStatus -fuzztime=30s
+fuzz-dashboard-HandleLoadgenStart:
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/dashboard/ -fuzz=FuzzHandleLoadgenStart -fuzztime=30s
+fuzz-dashboard-HandleLoadgenStartTarget:
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/dashboard/ -fuzz=FuzzHandleLoadgenStartTarget -fuzztime=30s
 fuzz-dashboard-BlockedTargetIP:
 	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/dashboard/ -fuzz=FuzzBlockedTargetIP -fuzztime=30s
 fuzz-sandboxpersist-FindSandboxPersist:
