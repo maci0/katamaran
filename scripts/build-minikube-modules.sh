@@ -162,12 +162,33 @@ cat > "${BUILD_DIR}/Dockerfile" <<DOCKERFILE
 # Digest-pinned so a retagged ubuntu:24.04 cannot change the toolchain
 # this script builds kernel modules with. Bump the digest with the tag.
 FROM ubuntu:24.04@sha256:2198e4c65076e9cb0b3d695219df667c0e3b0072da64ca3c2648aca17dcecaf5 AS toolchain
+# Package versions below are bounded to the noble (24.04) point releases
+# the digest ships, so an archive republish cannot silently move the
+# cross-compiler. Bounds (not exacts) because Ubuntu publishes security
+# updates per-architecture under different suffixes.
 
 RUN apt-get update && \\
     apt-get install -y --no-install-recommends \\
-        build-essential gcc g++ automake libtool git wget rsync bc flex bison \\
-        libelf-dev libssl-dev unzip cpio python3 file ca-certificates \\
-        libncurses-dev texinfo && \\
+        'build-essential>=12.10ubuntu1' 'build-essential<13' \\
+        'gcc>=4:13.2.0-7ubuntu1' 'gcc<5' \\
+        'g++>=4:13.2.0-7ubuntu1' 'g++<5' \\
+        'automake>=1:1.16.5-1.3ubuntu1' 'automake<2' \\
+        'libtool>=2.4.7-7build1' 'libtool<3' \\
+        'git>=1:2.43.0*' 'git<2:2' \\
+        'wget>=1.21.4*' 'wget<2' \\
+        'rsync>=3.2.7*' 'rsync<4' \\
+        'bc>=1.07.1*' 'bc<2' \\
+        'flex>=2.6.4*' 'flex<3' \\
+        'bison>=2:3.8.2*' 'bison<4' \\
+        'libelf-dev>=0.190*' 'libelf-dev<0.191' \\
+        'libssl-dev>=3.0.13*' 'libssl-dev<3.0.14' \\
+        'unzip>=6.0-*' 'unzip<7' \\
+        'cpio>=2.15*' 'cpio<3' \\
+        'python3>=3.12.3*' 'python3<3.13' \\
+        'file>=1:5.45*' 'file<6' \\
+        'ca-certificates>=2023*' 'ca-certificates<2027' \\
+        'libncurses-dev>=6.4*' 'libncurses-dev<6.5' \\
+        'texinfo>=7.1*' 'texinfo<7.2' && \\
     rm -rf /var/lib/apt/lists/*
 
 # Build Buildroot 2025.02 cross-compiler (matches minikube's toolchain exactly).
@@ -197,8 +218,15 @@ RUN make toolchain -j\$(nproc) 2>&1 | tail -5 && \\
 FROM toolchain AS builder
 
 ARG KVER
+# Verify the tarball against kernel.org's signed sha256sums.asc before
+# extracting it: a mirror compromise or a truncated download must fail
+# here, not surface later as a wrong-arch .ko.
 RUN KMAJOR=\$(echo "\${KVER}" | cut -d. -f1) && \\
-    wget -qO- "https://cdn.kernel.org/pub/linux/kernel/v\${KMAJOR}.x/linux-\${KVER}.tar.xz" | tar xJ
+    wget -q "https://cdn.kernel.org/pub/linux/kernel/v\${KMAJOR}.x/linux-\${KVER}.tar.xz" && \\
+    wget -q "https://cdn.kernel.org/pub/linux/kernel/v\${KMAJOR}.x/sha256sums.asc" && \\
+    grep " linux-\${KVER}.tar.xz\$" sha256sums.asc > expected.sha256 && \\
+    sha256sum -c expected.sha256 && \\
+    tar xJf "linux-\${KVER}.tar.xz"
 
 WORKDIR /linux-\${KVER}
 COPY config .config

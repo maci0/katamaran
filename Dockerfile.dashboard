@@ -25,7 +25,9 @@ FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5
 # envsubst (gettext) are no longer shipped because the dashboard uses the
 # in-process Native orchestrator (client-go). Use katamaran-orchestrator
 # with --script when you need the legacy migrate.sh path locally.
-RUN apk add --no-cache iputils
+# Version-pinned to the alpine:3.24 release the digest above names, so a
+# repository republish cannot change the shipped ping binary silently.
+RUN apk add --no-cache iputils==20250605-r2
 
 RUN addgroup -g 1000 dashboard && \
     adduser -D -u 1000 -G dashboard dashboard

@@ -104,9 +104,17 @@ func TestWorkloadsDeclareHardening(t *testing.T) {
 					if v, ok := csc["allowPrivilegeEscalation"].(bool); !privileged && (!ok || v) {
 						t.Errorf("%s: allowPrivilegeEscalation not false", where)
 					}
-					if _, ok := csc["seccompProfile"]; !ok {
-						if _, ok := podSC["seccompProfile"]; !ok {
-							t.Errorf("%s: no seccompProfile at pod or container level", where)
+					// Privileged containers are exempt from the seccomp
+					// floor: a privileged container runs with
+					// CAP_SYS_ADMIN and the default profile does not
+					// apply to it, so declaring one would be decoration.
+					// The allowlist above is what keeps this exemption
+					// from hiding a new privileged container.
+					if !privileged {
+						if _, ok := csc["seccompProfile"]; !ok {
+							if _, ok := podSC["seccompProfile"]; !ok {
+								t.Errorf("%s: no seccompProfile at pod or container level", where)
+							}
 						}
 					}
 					res, _, _ := unstructured.NestedMap(c, "resources")
@@ -130,7 +138,9 @@ func TestWorkloadsDeclareHardening(t *testing.T) {
 // readiness probe, or a startup probe when it has no HTTP surface (the
 // factory's unix-socket containers). One-shot Jobs are exempt: they are
 // not restarted, so a liveness probe only adds noise. Pause placeholders
-// are exempt (probeExemptContainers).
+// are exempt (probeExemptContainers): pause pods (mig-helper, kata-src)
+// run no server, so a probe can only exec a path the pause image does
+// not ship.
 func TestLongRunningWorkloadsDeclareProbes(t *testing.T) {
 	checked := 0
 	for _, path := range manifestFiles(t) {
@@ -148,6 +158,9 @@ func TestLongRunningWorkloadsDeclareProbes(t *testing.T) {
 				podSpec, _, _ = unstructured.NestedMap(obj.Object, "spec", "template", "spec")
 			}
 			if podSpec == nil {
+				continue
+			}
+			if obj.GetKind() == "Pod" && (obj.GetName() == "mig-helper" || obj.GetName() == "kata-src") {
 				continue
 			}
 			raw, _, _ := unstructured.NestedSlice(podSpec, "containers")
