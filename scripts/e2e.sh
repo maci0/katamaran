@@ -56,6 +56,12 @@ OVN_KUBERNETES_COMMIT="${OVN_KUBERNETES_COMMIT:-251895cd534fcdc797a9fdbb7f289a95
 # Matches the client-go line in go.mod (k8s.io/* v0.37.x); bump together.
 # Override via env when a newer pin is vetted.
 KUBERNETES_VERSION="${KUBERNETES_VERSION:-v1.37.0}"
+# Index digest for kindest/node:v1.37.0 (multi-arch manifest list, kind
+# v0.33.0 release notes): the tag alone resolves whatever bytes upstream
+# last pushed under it, so the kind path pins tag@digest like every other
+# fetch in this harness. Bump with KUBERNETES_VERSION. Override only
+# together with a matching KUBERNETES_VERSION override.
+KIND_NODE_IMAGE_DIGEST="${KIND_NODE_IMAGE_DIGEST:-sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5}"
 CNI="auto"
 STORAGE="none"
 METHOD="job"
@@ -248,9 +254,9 @@ else
         fi
     fi
     if [[ "${CE}" == "podman" ]]; then
-        KIND_EXPERIMENTAL_PROVIDER=podman kind create cluster --name "${PROFILE}" --config "${KIND_CONFIG}" --image "kindest/node:${KUBERNETES_VERSION}" --wait 120s
+        KIND_EXPERIMENTAL_PROVIDER=podman kind create cluster --name "${PROFILE}" --config "${KIND_CONFIG}" --image "kindest/node:${KUBERNETES_VERSION}@${KIND_NODE_IMAGE_DIGEST}" --wait 120s
     else
-        kind create cluster --name "${PROFILE}" --config "${KIND_CONFIG}" --image "kindest/node:${KUBERNETES_VERSION}" --wait 120s
+        kind create cluster --name "${PROFILE}" --config "${KIND_CONFIG}" --image "kindest/node:${KUBERNETES_VERSION}@${KIND_NODE_IMAGE_DIGEST}" --wait 120s
     fi
     NODE1="${PROFILE}-control-plane"
     NODE2="${PROFILE}-worker"

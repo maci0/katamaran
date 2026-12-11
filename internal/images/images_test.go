@@ -65,6 +65,27 @@ func TestBaseImagesAreDigestPinned(t *testing.T) {
 			}
 		}
 	}
+	// scripts/build-minikube-modules.sh generates its builder Dockerfile
+	// inline; its external FROM (ubuntu) is a shipped-toolchain pin too,
+	// so the same digest rule applies. The second FROM names the first
+	// stage (FROM toolchain AS builder) and carries no registry ref.
+	mods := readDockerfile(t, "scripts/build-minikube-modules.sh")
+	for _, line := range strings.Split(mods, "\n") {
+		if !strings.HasPrefix(strings.TrimSpace(line), "FROM ") {
+			continue
+		}
+		fields := strings.Fields(strings.TrimSpace(line))
+		if len(fields) < 2 {
+			t.Errorf("scripts/build-minikube-modules.sh: FROM with no image: %s", line)
+			continue
+		}
+		if fields[1] == "toolchain" {
+			continue
+		}
+		if !strings.Contains(line, "@sha256:") {
+			t.Errorf("scripts/build-minikube-modules.sh: base image is not digest-pinned: %s", line)
+		}
+	}
 }
 
 func TestEntrypointsAreExecForm(t *testing.T) {

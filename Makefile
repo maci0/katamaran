@@ -11,12 +11,11 @@ export GOTOOLCHAIN := local
 # satisfying it (1.26.12 vs the Dockerfiles' 1.27.5) produce different
 # binaries from the same source, so pin the exact compiler too — GO_PIN
 # must match the golang:X.Y.Z tag in every Dockerfile (toolchain_test.go
-# enforces not-older; check-go enforces exact). CI's setup-go reads
-# go.mod's floor, so CI builds run the floor compiler while images run
-# GO_PIN: repro-check only proves same-host determinism, and the version
-# skew is deliberate (floor guards the documented minimum, GO_PIN the
-# reproducible build). GOTOOLCHAIN=local above makes check-go fail loud
-# rather than download the pinned toolchain instead.
+# enforces not-older; check-go enforces exact). CI's setup-go steps pin
+# go-version to GO_PIN (not go-version-file: go.mod floor), so CI, local
+# check-go, and the images all run the identical compiler; repro-check
+# still only proves same-host determinism. GOTOOLCHAIN=local above makes
+# check-go fail loud rather than download the pinned toolchain instead.
 GO_PIN ?= 1.27.5
 check-go:
 	@actual=$$(go env GOVERSION | sed 's/^go//'); \

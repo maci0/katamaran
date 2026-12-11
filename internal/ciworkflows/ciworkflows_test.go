@@ -85,6 +85,7 @@ var compositeActionFiles = []string{
 	".github/actions/lint-js/action.yml",
 	".github/actions/setup-node/action.yml",
 	".github/actions/setup-shellcheck/action.yml",
+	".github/actions/setup-yamllint/action.yml",
 }
 
 // TestExternalActionsAreSHAPinned pins every non-local uses: reference
@@ -408,10 +409,23 @@ func TestE2EFetchesArePinned(t *testing.T) {
 		"KUBERNETES_VERSION",
 		"kindest/node:",
 		"--kubernetes-version=",
+		// The kindest/node tag alone resolves whatever bytes upstream
+		// last pushed under it; the digest pins the exact index bytes.
+		"KIND_NODE_IMAGE_DIGEST",
+		"kindest/node:${KUBERNETES_VERSION}@${KIND_NODE_IMAGE_DIGEST}",
 	} {
 		if !strings.Contains(e2e, want) {
 			t.Errorf("scripts/e2e.sh must pin/hash third-party CNI fetches (missing %q)", want)
 		}
+	}
+	// The digest default must be the pinned index digest for the default
+	// tag, not a movable placeholder: kindest/node:v1.37.0's index
+	// digest from the kind v0.33.0 release notes.
+	e2eDigest := regexp.MustCompile(`KIND_NODE_IMAGE_DIGEST="\$\{KIND_NODE_IMAGE_DIGEST:-sha256:([0-9a-f]{64})\}"`).FindStringSubmatch(e2e)
+	if e2eDigest == nil {
+		t.Errorf("scripts/e2e.sh: KIND_NODE_IMAGE_DIGEST must default to a full sha256 digest")
+	} else if e2eDigest[1] != "a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5" {
+		t.Errorf("scripts/e2e.sh: KIND_NODE_IMAGE_DIGEST is sha256:%s, want the kindest/node:v1.37.0 index digest (bump with KUBERNETES_VERSION)", e2eDigest[1])
 	}
 	iso := readRepoFile(t, "scripts/build-minikube-iso.sh")
 	if !strings.Contains(iso, "c93a4cb9311efc66b90d33ea03f75f2c4120e9b0") {

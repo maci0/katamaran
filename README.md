@@ -280,7 +280,7 @@ Dockerfile.factory              # VM factory container image build
 Dockerfile.mgr                  # Migration controller container image build
 .dockerignore                   # Build context exclusions
 .github/
-  dependabot.yml                # Dependabot config (GitHub Actions + Go modules, weekly)
+  dependabot.yml                # Dependabot config (GitHub Actions + Go modules + Docker, weekly)
   workflows/
     ci.yml                      # GitHub Actions CI (lint, test, fuzz seeds, build, Docker)
     release.yml                 # Multi-arch release workflow (amd64 + arm64)

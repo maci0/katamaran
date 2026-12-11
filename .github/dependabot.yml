@@ -22,3 +22,13 @@ updates:
     groups:
       docker:
         patterns: ["*"]
+  # scripts/build-minikube-modules.sh generates its builder Dockerfile
+  # inline (heredoc); Dependabot's docker ecosystem only scans real
+  # Dockerfile* files, so the ubuntu pin there needs its own entry.
+  - package-ecosystem: docker
+    directory: /scripts
+    schedule:
+      interval: weekly
+    groups:
+      docker:
+        patterns: ["*"]
