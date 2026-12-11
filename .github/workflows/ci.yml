@@ -6,7 +6,7 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
-  # fuzz-long (37 targets x 30s) finds parser fault classes the per-push
+  # fuzz-long (40 targets x 30s) finds parser fault classes the per-push
   # seed corpus cannot reach by mutation. It ran only when someone remembered
   # to type `make fuzz-long` locally, so a fuzz-only regression could sit
   # green per-push for months. Run it nightly on main instead; per-push jobs
@@ -276,7 +276,7 @@ jobs:
         run: |
           start=$(date +%s)
           make -j4 fuzz-long
-          echo "fuzz-long job: make -j4 fuzz-long took $(( $(date +%s) - start ))s (37 targets x 30s, 4 parallel; wall time is the max parallel batch, not the sum)"
+          echo "fuzz-long job: make -j4 fuzz-long took $(( $(date +%s) - start ))s ($(grep -c -- '-fuzztime=30s' Makefile) targets x 30s, 4 parallel; wall time is the max parallel batch, not the sum)"
       # A crasher is written to the target's testdata/fuzz/ corpus in the
       # workspace; without this step it dies with the runner and the
       # nightly job reports only that it failed. Upload on every outcome

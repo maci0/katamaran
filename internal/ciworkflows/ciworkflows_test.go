@@ -937,10 +937,22 @@ func TestGateSkipsAndCachesSaySo(t *testing.T) {
 		t.Error("ci.yml: fuzz-crasher upload must set if-no-files-found: warn")
 	}
 	makefile := readRepoFile(t, "Makefile")
-	for _, want := range []string{"test: %s skipped", "--- SKIP", "fuzz seed cases passed", "--- PASS: Fuzz"} {
+	for _, want := range []string{"test: %s skipped", "test-pkg: %s skipped", "--- SKIP", "fuzz seed cases passed", "--- PASS: Fuzz", "FAILED after", "rebuilding bin/katamaran after smoke failed"} {
 		if !strings.Contains(makefile, want) {
 			t.Errorf("Makefile gate must print %q (skip counts and per-step times must not be silent)", want)
 		}
+	}
+	if strings.Contains(makefile, "build-katamaran >/dev/null 2>&1 || true") {
+		t.Error("Makefile smoke: post-smoke rebuild must not swallow its failure silently (|| true + dropped output)")
+	}
+	// The fuzz-long job's timing line must derive its target count, not a
+	// literal: the hard-coded 37 drifted from the 40 wired targets while
+	// the gate stayed green, misreporting the nightly wall budget.
+	if strings.Contains(ci, "37 targets") {
+		t.Error("ci.yml: fuzz-long timing line must derive the target count (a hard-coded count drifts)")
+	}
+	if !strings.Contains(ci, "grep -c -- '-fuzztime=30s' Makefile") {
+		t.Error("ci.yml fuzz-long job: timing line must count -fuzztime=30s targets from the Makefile")
 	}
 	lintJS := jobBlocks(ci)["lint-js"]
 	if strings.Contains(lintJS, "uses: ./.github/actions/setup-node") {

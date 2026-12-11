@@ -245,13 +245,20 @@ check-yamllint:
 # the same order and the first failure still stops the gate (set -e). The
 # loop also serializes steps under `make -j check`: smoke builds and moves
 # bin/katamaran while `all` writes bin/, so overlapping steps race there.
+# A failed step must also print its line (with FAILED and the exit code):
+# with bare `$(MAKE) $$step` under set -e the printf after it never runs
+# on failure, so the slowest/failing step -- the one the timing exists
+# for -- is the only step with no recorded time.
 check: check-go
 	@set -e; \
-	start=$$(date +%s); GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go mod verify; \
+	start=$$(date +%s); \
+	if GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go mod verify; then rc=0; else rc=$$?; fi; \
+	if [ $$rc -ne 0 ]; then printf 'check: %s FAILED after %ss (exit %s)\n' "go mod verify" "$$(( $$(date +%s) - start ))" "$$rc" >&2; exit $$rc; fi; \
 	printf 'check: %s took %ss\n' "go mod verify" "$$(( $$(date +%s) - start ))" >&2; \
 	for step in vet test smoke fuzz lint-shell lint-js lint-yaml all; do \
 		start=$$(date +%s); \
-		$(MAKE) $$step; \
+		if $(MAKE) $$step; then rc=0; else rc=$$?; fi; \
+		if [ $$rc -ne 0 ]; then printf 'check: %s FAILED after %ss (exit %s)\n' "$$step" "$$(( $$(date +%s) - start ))" "$$rc" >&2; exit $$rc; fi; \
 		printf 'check: %s took %ss\n' "$$step" "$$(( $$(date +%s) - start ))" >&2; \
 	done
 
@@ -387,6 +394,9 @@ test-pkg: check-race
 	@set -e; \
 	if GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test $(PKG) $(if $(TEST),-run '$(TEST)') -race -count=1 -timeout 120s -v > .gate-test-pkg.log 2>&1; then rc=0; else rc=1; fi; \
 	cat .gate-test-pkg.log; \
+	skipped=$$(grep -c -- '--- SKIP' .gate-test-pkg.log || true); \
+	printf 'test-pkg: %s skipped (grep: --- SKIP in .gate-test-pkg.log)\n' "$$skipped"; \
+	if [ "$$skipped" -gt 0 ]; then grep -- '--- SKIP' .gate-test-pkg.log; fi; \
 	if [ -n "$(TEST)" ]; then \
 		matched=$$(grep -c -- '=== RUN' .gate-test-pkg.log || true); \
 		if [ "$$matched" -eq 0 ]; then \
@@ -451,9 +461,13 @@ vuln:
 # Run smoke tests (no VMs required). test.sh moves bin/katamaran into its
 # scratch dir; rebuild it afterwards so the loop leaves the tree as it
 # found it and the next `make` is not a surprising rebuild-only surprise.
+# The rebuild must not swallow its failure silently (`|| true` + dropped
+# output hid a broken rebuild behind a green smoke run): show output and
+# say so, but stay best-effort so a rebuild hiccup a passing smoke run
+# already proved impossible to attribute to the tree does not fail it.
 smoke:
 	./scripts/test.sh
-	@$(MAKE) -s build-katamaran
+	@$(MAKE) -s build-katamaran || printf 'smoke: warning: rebuilding bin/katamaran after smoke failed (bin/katamaran may be stale; `make build-katamaran` shows the error)\n' >&2
 
 # Cross-build + vet the dev-host targets CI checks (darwin/windows): the
 # runtime is Linux-only, but a unix syscall leaking into shared code would
