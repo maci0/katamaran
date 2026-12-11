@@ -339,10 +339,10 @@ fuzz:
 
 # Run actual fuzzing for 30s per target. Each target is its own
 # prerequisite so `make -j4 fuzz-long` runs four targets at a time instead
-# of 33 serial 30s runs (~16 min wall). Targets write only their own
+# of 35 serial 30s runs (~18 min wall). Targets write only their own
 # testdata/fuzz/<name>/ corpus on a crasher, so parallel targets never
 # share an output path. Serial `make fuzz-long` still runs every target
-# exactly once; -j only overlaps them.
+# exactly once; -j only overlaps them. (35 targets)
 FUZZ_LONG_TARGETS := fuzz-qmp-ResponseUnmarshal fuzz-qmp-ClientProtocol \
 	fuzz-qmp-BlockJobInfoUnmarshal fuzz-qmp-MigrateInfoUnmarshal \
 	fuzz-qmp-ErrorFormat fuzz-qmp-ArgsSerialization \
@@ -357,10 +357,10 @@ FUZZ_LONG_TARGETS := fuzz-qmp-ResponseUnmarshal fuzz-qmp-ClientProtocol \
 	fuzz-controller-SpecToRequest fuzz-dashboard-SplitTarget \
 	fuzz-dashboard-ValidTargetPort fuzz-dashboard-ValidFormValue \
 	fuzz-dashboard-HandleMigrate fuzz-dashboard-HandleStatus \
-	fuzz-dashboard-BlockedTargetIP \
+	fuzz-dashboard-BlockedTargetIP fuzz-dashboard-CSRFAndRequestID \
 	fuzz-sandboxpersist-FindSandboxPersist fuzz-orchestratorcmd-ReadRequest \
 	fuzz-mgr-HandleAdmit fuzz-shim-ValidAdoptedSandboxID \
-	fuzz-shim-DecodeAdoptedSandboxID
+	fuzz-shim-DecodeAdoptedSandboxID fuzz-clispec-TakeOutputAndGate
 
 fuzz-long: $(FUZZ_LONG_TARGETS)
 
@@ -430,6 +430,10 @@ fuzz-shim-ValidAdoptedSandboxID:
 	go test ./cmd/containerd-shim-katamaran-adopted-v2/ -fuzz=FuzzValidAdoptedSandboxID -fuzztime=30s
 fuzz-shim-DecodeAdoptedSandboxID:
 	go test ./cmd/containerd-shim-katamaran-adopted-v2/ -fuzz=FuzzDecodeAdoptedSandboxID -fuzztime=30s
+fuzz-dashboard-CSRFAndRequestID:
+	go test ./internal/dashboard/ -fuzz=FuzzCSRFAndRequestID -fuzztime=30s
+fuzz-clispec-TakeOutputAndGate:
+	go test ./internal/clispec/ -fuzz=FuzzTakeOutputAndGate -fuzztime=30s
 
 CE ?= $(shell command -v podman 2>/dev/null || echo docker)
 # GOARCH is declared and exported at the top of this file (see the
