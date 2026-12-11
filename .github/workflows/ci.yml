@@ -6,7 +6,7 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
-  # fuzz-long (35 targets x 30s) finds parser fault classes the per-push
+  # fuzz-long (37 targets x 30s) finds parser fault classes the per-push
   # seed corpus cannot reach by mutation. It ran only when someone remembered
   # to type `make fuzz-long` locally, so a fuzz-only regression could sit
   # green per-push for months. Run it nightly on main instead; per-push jobs
@@ -228,7 +228,7 @@ jobs:
   # scheduled event only: on push/PR this job would add ~15 min of serial
   # fuzz wall time to the critical chain for a fault class the seeds already
   # cover per-push. `make -j4 fuzz-long` runs four targets at a time, so the
-  # 35 x 30s budget finishes in ~5 min wall instead of ~18. A failure here
+  # 37 x 30s budget finishes in ~5 min wall instead of ~18. A failure here
   # saves the crasher to testdata/fuzz/ in the job workspace; the run log
   # names the target and the saved input path, and the daily failure is the
   # notification (GitHub emails the workflow owner on scheduled failures).
@@ -248,7 +248,7 @@ jobs:
         run: |
           start=$(date +%s)
           make -j4 fuzz-long
-          echo "fuzz-long job: make -j4 fuzz-long took $(( $(date +%s) - start ))s (35 targets x 30s, 4 parallel; wall time is the max parallel batch, not the sum)"
+          echo "fuzz-long job: make -j4 fuzz-long took $(( $(date +%s) - start ))s (37 targets x 30s, 4 parallel; wall time is the max parallel batch, not the sum)"
       # A crasher is written to the target's testdata/fuzz/ corpus in the
       # workspace; without this step it dies with the runner and the
       # nightly job reports only that it failed. Upload on every outcome
@@ -272,6 +272,8 @@ jobs:
             internal/mgr/testdata/fuzz/**/crash-*
             internal/clispec/testdata/fuzz/**/crash-*
             cmd/containerd-shim-katamaran-adopted-v2/testdata/fuzz/**/crash-*
+            internal/logging/testdata/fuzz/**/crash-*
+            internal/migrationmeta/testdata/fuzz/**/crash-*
           if-no-files-found: warn
           retention-days: 30
 

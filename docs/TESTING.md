@@ -238,6 +238,8 @@ go test ./internal/mgr/ -fuzz=FuzzHandleAdmit -fuzztime=30s
 | `FuzzDecodeAdoptedSandboxID` | `cmd/containerd-shim-katamaran-adopted-v2` | OCI bundle decoding for sandbox adoption receives arbitrary bytes without panicking |
 | `FuzzSpecToRequest` | `internal/controller` | Migration CR spec to orchestrator request conversion |
 | `FuzzTakeOutputAndGate` | `internal/clispec` | Arbitrary argv through the shared `-o`/`--output` pre-parse and Gate dispatch: a bad value preserves an earlier valid mode, a flag-shaped token inside another flag's value stays a value, mode stays in the declared enum; `Gate` returns only `0` or `2` |
+| `FuzzTruncateUTF8Prefix` | `internal/logging` | Byte-capped grapheme-safe truncation of untrusted log text: prefix + cap invariants, valid UTF-8 in yields valid UTF-8 out, no dangling combining mark/ZWJ/flag half at the cut |
+| `FuzzMigrationMetaWriteRead` | `internal/migrationmeta` | `migration-meta.json` writer -> published file -> reader pair: a successful publish re-decodes to the identical meta, a failed publish leaves no file and no staging entry |
 
 ## 3. Minikube Smoke Test (Single-Node, Real QMP)
 
