@@ -35,6 +35,8 @@
 // If no surviving QEMU is found in the configured cgroup, Create
 // returns an error so containerd surfaces a clear failure
 // instead of silently cold-booting a fresh VM.
+//go:build linux
+
 package main
 
 import (

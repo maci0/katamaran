@@ -22,6 +22,15 @@ Linux VM. E2E tests normally need KVM and nested virtualization; see
 
 ---
 
+**Platform matrix:** runtime `linux/amd64` + `linux/arm64` only (CI runs
+both; release images ship both). The Go code cross-builds for
+`GOOS=darwin` (dev host) and the non-shim commands compile for Windows,
+but neither is a supported runtime: `cmd/containerd-shim-katamaran-adopted-v2`
+is `//go:build linux` (`Setsid`/`Flock`/`Kill`), and scripts assume a
+POSIX dev host with `mktemp` templates, GNU-or-BSD `sed -i.bak`, and
+`uname -m` spellings `x86_64`/`aarch64`/`arm64`. Node-side script commands
+run under POSIX `sh` (kind nodes are Alpine/busybox), never `bash`.
+
 E2E tests run on either minikube or Kind with KVM support. No manual QEMU VM provisioning is needed.
 
 ## Table of Contents

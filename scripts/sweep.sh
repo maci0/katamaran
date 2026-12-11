@@ -209,12 +209,16 @@ for DOWNTIME in "${DOWNTIMES[@]}"; do
     if is_arm64 "$DEST_ARCH"; then
         HELPER_QEMU="/opt/kata/bin/qemu-system-aarch64"
         HELPER_MACHINE="virt,accel=kvm,gic-version=host"
-    else
+    elif [[ "$DEST_ARCH" == "x86_64" ]]; then
         HELPER_QEMU="/opt/kata/bin/qemu-system-x86_64"
         HELPER_MACHINE="q35,accel=kvm,kernel_irqchip=split"
+    else
+        error "Unsupported destination architecture '${DEST_ARCH}' (want x86_64 or aarch64/arm64)."
+        echo -e "${DOWNTIME}\t-\t-\t-\tERROR (unsupported DEST_ARCH=${DEST_ARCH})" >> "$TSV_FILE"
+        continue
     fi
 
-    node_exec "$DEST_NODE" "${SUDO} bash -c 'nohup ${HELPER_QEMU} -name sandbox-mig-helper -machine ${HELPER_MACHINE} -m 2048 -smp 2 -cpu host -no-user-config -nodefaults -nographic -vga none -daemonize -incoming defer -monitor none -qmp unix:/tmp/qmp-dest.sock,server=on,wait=off -object memory-backend-file,id=dimm1,size=2048M,mem-path=/dev/shm,share=on -numa node,memdev=dimm1 -pidfile /tmp/qemu-dest.pid >/tmp/qemu.log 2>&1 &'"
+    node_nohup_bg "$DEST_NODE" "${HELPER_QEMU} -name sandbox-mig-helper -machine ${HELPER_MACHINE} -m 2048 -smp 2 -cpu host -no-user-config -nodefaults -nographic -vga none -daemonize -incoming defer -monitor none -qmp unix:/tmp/qmp-dest.sock,server=on,wait=off -object memory-backend-file,id=dimm1,size=2048M,mem-path=/dev/shm,share=on -numa node,memdev=dimm1 -pidfile /tmp/qemu-dest.pid >/tmp/qemu.log 2>&1"
     DEST_QMP="/tmp/qmp-dest.sock"
 
     # Wait a bit for QEMU to start

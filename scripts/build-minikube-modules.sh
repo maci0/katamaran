@@ -58,7 +58,7 @@ fi
 
 PROFILE="$1"
 shift
-BUILD_DIR=$(mktemp -d)
+BUILD_DIR=$(mktemp -d "${TMPDIR:-/tmp}/katamaran-modules.XXXXXX")
 trap 'rm -rf "${BUILD_DIR}"' EXIT
 
 if [[ -z "${CE:-}" ]]; then

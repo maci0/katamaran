@@ -541,7 +541,7 @@ deploy_source_job() {
 # been deployed yet (the dest job needs the cmdline file to start QEMU).
 ship_cmdline_to_dest() {
     local src_pod
-    LOCAL_CMDLINE_TMP="$(mktemp)"
+    LOCAL_CMDLINE_TMP="$(mktemp "${TMPDIR:-/tmp}/katamaran-cmdline.XXXXXX")"
 
     echo ">>> Waiting for source job to capture QEMU cmdline..."
     src_pod=""

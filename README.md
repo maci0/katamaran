@@ -245,6 +245,16 @@ To ensure absolute safety during orchestration, `katamaran` implements strict co
 
 ## Prerequisites
 
+**Supported platforms:** runtime is Linux only — `linux/amd64` and
+`linux/arm64` (release images, CI on both arches; see
+`.github/workflows/release.yml` and `ci.yml`'s `test-arm64` job). The Go
+binaries cross-build for macOS (`GOOS=darwin`) for development, but
+migration needs Linux (`setns`, `/proc`, `ip`/`tc`, QEMU/KVM), so the
+local contributor loop (`make check`, smoke tests) requires Linux; on
+macOS run it in a Linux VM (the documented TCG E2E path is the exception).
+There is no Windows runtime: the adopted shim is `//go:build linux`
+(`Setsid`/`Flock`/`Kill`), and other Windows builds are dev-host only.
+
 | Component | Minimum Version | Notes |
 |-----------|----------------|-------|
 | **QEMU** | 6.2+ | Must support `drive-mirror`, `nbd-server-start`, `announce-self`, QMP |

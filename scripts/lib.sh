@@ -54,6 +54,18 @@ is_arm64() {
     [[ "$1" == "aarch64" || "$1" == "arm64" ]]
 }
 
+# node_nohup_bg starts a background daemon on a node detached from the
+# exec/ssh session, via the node's POSIX sh. Callers must not use
+# `bash -c` here: kindest/node is Alpine (busybox sh, no bash unless
+# kata-deploy adds it) and node_exec for kind already runs `sh -c`.
+# The command string is POSIX (nohup + redirects + & only).
+# Usage: node_nohup_bg <node> <command-with-redirects>
+node_nohup_bg() {
+    local node="$1"
+    local cmd="$2"
+    node_exec "${node}" "${SUDO} sh -c \"nohup ${cmd} &\""
+}
+
 # --- Provider-aware remote execution ---
 
 # node_exec runs a command on a cluster node.

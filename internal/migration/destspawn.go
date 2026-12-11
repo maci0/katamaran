@@ -15,7 +15,6 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -966,7 +965,7 @@ func copyNvdimmImage(src string) (string, error) {
 	// crafted source-pod cmdline from pointing dest at a symlink under
 	// /opt/kata/ (or another allowed root) that resolves to an arbitrary
 	// host file the dest process would otherwise read into the writable copy.
-	in, err := os.OpenFile(src, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	in, err := openNoFollow(src)
 	if err != nil {
 		return "", fmt.Errorf("open %s: %w", src, err)
 	}

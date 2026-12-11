@@ -638,8 +638,9 @@ if [[ -n "${SRC_NVDIMM_PATH}" ]]; then
 fi
 
 # Start virtiofsd for the vhost-user-fs device.
-# Wrap in 'bash -c "nohup ... &"' so the daemon survives SSH session exit (minikube).
-node_exec "${NODE2}" "${SUDO} bash -c \"nohup /opt/kata/libexec/virtiofsd --socket-path=${DST_VM_DIR}/vhost-fs.sock --shared-dir=/run/kata-containers/shared/sandboxes/${DST_SANDBOX}/shared --cache=auto --thread-pool-size=1 --announce-submounts --sandbox=none --migration-on-error=guest-error >/dev/null 2>&1 &\""
+# node_nohup_bg wraps in POSIX sh (kind nodes are Alpine/busybox, no bash)
+# so the daemon survives SSH/exec session exit on both providers.
+node_nohup_bg "${NODE2}" "/opt/kata/libexec/virtiofsd --socket-path=${DST_VM_DIR}/vhost-fs.sock --shared-dir=/run/kata-containers/shared/sandboxes/${DST_SANDBOX}/shared --cache=auto --thread-pool-size=1 --announce-submounts --sandbox=none --migration-on-error=guest-error >/dev/null 2>&1"
 sleep 2
 if ! node_exec "${NODE2}" "[ -S ${DST_VM_DIR}/vhost-fs.sock ]" 2>/dev/null; then
     error "virtiofsd socket not found."
@@ -729,7 +730,7 @@ DST_QEMU_CMD+=" -incoming defer"
 if [[ "${TCG}" == "true" ]] && is_arm64 "${NODE_ARCH}"; then
     # aarch64 TCG: --no-reboot is stripped so -daemonize would exit on guest
     # crash. Run via nohup instead and log stderr for diagnostics.
-    node_exec "${NODE2}" "${SUDO} bash -c 'nohup ${DST_QEMU_CMD} -D /tmp/dest-qemu-debug.log > /tmp/dest-qemu-stdout.log 2>&1 &'"
+    node_nohup_bg "${NODE2}" "${DST_QEMU_CMD} -D /tmp/dest-qemu-debug.log > /tmp/dest-qemu-stdout.log 2>&1"
 else
     DST_QEMU_CMD+=" -daemonize"
     node_exec "${NODE2}" "${SUDO} ${DST_QEMU_CMD}"
@@ -799,7 +800,7 @@ if [[ "${METHOD}" == "job" ]]; then
         STORAGE_FLAGS="--shared-storage"
     fi
     log "Executing Live Migration (job mode, storage=${STORAGE})..."
-    MIG_LOG=$(mktemp)
+    MIG_LOG=$(mktemp "${TMPDIR:-/tmp}/katamaran-mig.XXXXXX")
     "${PROJECT_ROOT}/deploy/migrate.sh" \
         --context "${CTX}" --source-node "${NODE1}" --dest-node "${NODE2}" \
         --tap "${DST_TAP}" --tap-netns "${DST_TAP_NETNS}" \
@@ -845,7 +846,7 @@ spec:
   replayCmdline: true
   tunnelMode: none
 EOF
-    MIG_LOG=$(mktemp)
+    MIG_LOG=$(mktemp "${TMPDIR:-/tmp}/katamaran-mig.XXXXXX")
     {
         echo ">>> Watching Migration ${MIG_NAME} for terminal phase..."
         # Count elapsed seconds instead of comparing wall-clock epochs: an
