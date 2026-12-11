@@ -22,7 +22,7 @@ runs:
       shell: bash
       run: |
         version=$(sed -n 's|.*biomejs.dev/schemas/\([^/]*\)/.*|\1|p' biome.json)
-        if [ -z "$version" ]; then
+        if [[ -z "$version" ]]; then
           echo "could not read the pinned biome version from biome.json" >&2
           exit 1
         fi

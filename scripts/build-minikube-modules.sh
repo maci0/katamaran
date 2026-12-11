@@ -322,8 +322,13 @@ grep -E "^(Step|Successfully|  LD |  CC |  Built|  WARNING|---)" "${BUILD_LOG}" 
 
 echo ">>> Extracting built modules..."
 CONTAINER_ID=$("${CE}" create minikube-modules-builder)
+# Reap the extract container even when cp fails: under set -e the rm below
+# never ran, leaking a stopped container per failed extraction.
+trap '"${CE}" rm -f "${CONTAINER_ID}" >/dev/null 2>&1 || true' EXIT
 "${CE}" cp "${CONTAINER_ID}:/out/." "${BUILD_DIR}/modules/"
-"${CE}" rm "${CONTAINER_ID}" >/dev/null
+"${CE}" rm -f "${CONTAINER_ID}" >/dev/null
+trap - EXIT
+trap 'rm -rf "${BUILD_DIR}"' EXIT
 
 echo "    Modules extracted:"
 ls -la "${BUILD_DIR}/modules/"*.ko 2>/dev/null || { echo "ERROR: No modules built." >&2; exit 1; }

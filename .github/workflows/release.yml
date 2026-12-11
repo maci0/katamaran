@@ -70,7 +70,7 @@ jobs:
           # before images, not after them.
           version="${REF_NAME#v}"
           declared="$(sed -n 's/^var Version = "\(.*\)"$/\1/p' internal/buildinfo/buildinfo.go)"
-          if [ "$declared" != "$REF_NAME" ]; then
+          if [[ "$declared" != "$REF_NAME" ]]; then
             echo "buildinfo.Version ($declared) does not match release tag $REF_NAME" >&2
             echo "Bump internal/buildinfo/buildinfo.go and rename the [Unreleased] heading before tagging." >&2
             exit 1
@@ -102,7 +102,7 @@ jobs:
           key: shellcheck-${{ runner.os }}-${{ runner.arch }}-${{ env.SHELLCHECK_VERSION }}
       - name: Report ShellCheck cache verdict
         run: |
-          if [ "${{ steps.cache-shellcheck.outputs.cache-hit }}" = "true" ]; then
+          if [[ "${{ steps.cache-shellcheck.outputs.cache-hit }}" == "true" ]]; then
             echo "shellcheck cache: hit (exact key shellcheck-${{ runner.os }}-${{ runner.arch }}-${{ env.SHELLCHECK_VERSION }}); download skipped, version still verified by setup-shellcheck"
           else
             echo "shellcheck cache: miss (download + sha256 verify will run in setup-shellcheck)"
@@ -118,7 +118,7 @@ jobs:
           key: govulncheck-${{ runner.os }}-${{ runner.arch }}-${{ env.GOVULNCHECK_VERSION }}
       - name: Report govulncheck cache verdict
         run: |
-          if [ "${{ steps.cache-govulncheck.outputs.cache-hit }}" = "true" ]; then
+          if [[ "${{ steps.cache-govulncheck.outputs.cache-hit }}" == "true" ]]; then
             echo "govulncheck cache: hit (exact key govulncheck-${{ runner.os }}-${{ runner.arch }}-${{ env.GOVULNCHECK_VERSION }}); install skipped, version still verified by govulncheck action"
           else
             echo "govulncheck cache: miss (go install of the pinned commit will run)"
@@ -302,7 +302,7 @@ jobs:
             in_section && (/^## \[/ || /^\[/) { exit }
             in_section { print }
           ' CHANGELOG.md > release-notes.md
-          if [ ! -s release-notes.md ]; then
+          if [[ ! -s release-notes.md ]]; then
             printf 'CHANGELOG.md has no "## [%s]" section. Add the release\n' "$version" >&2
             printf 'notes and the compare link before pushing the tag.\n' >&2
             exit 1
