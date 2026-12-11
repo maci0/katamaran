@@ -340,6 +340,14 @@ for var_name in SOURCE_NODE DEST_NODE TAP_IFACE TAP_NETNS QMP_SOURCE QMP_DEST DE
         echo "Error: $(arg_label "$var_name") contains invalid characters" >&2
         exit 2
     fi
+    # A leading '-' is shell-safe but flag-shaped: in ${EXTRA_ARGS}
+    # expansion it becomes a new katamaran flag (e.g. --tap -evil or
+    # --tap --qmp=/etc/x), the same injection ValidateSafeArgValue
+    # rejects in the orchestrator.
+    if [[ -n "$val" && "$val" == -* ]]; then
+        echo "Error: $(arg_label "$var_name") must not start with '-'" >&2
+        exit 2
+    fi
 done
 
 for cmd in kubectl envsubst; do

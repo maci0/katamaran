@@ -423,7 +423,15 @@ func main() {
 	// sibling of the watch dir; see sbSiblingDir.
 	sbsDir := sbSiblingDir(*watchDir)
 	factory.LoadVMConfigFromNode(ctx, srv, sbsDir)
-	grpcServer := grpc.NewServer(grpc.UnaryInterceptor(recoverUnaryInterceptor))
+	// Every RPC takes an Empty request and replies are bounded by the
+	// 1MiB migration-meta cap, so the gRPC defaults (4MiB recv) only let a
+	// local socket peer waste memory re-sending oversized frames. Cap both
+	// directions at that meta bound.
+	grpcServer := grpc.NewServer(
+		grpc.UnaryInterceptor(recoverUnaryInterceptor),
+		grpc.MaxRecvMsgSize(1<<20),
+		grpc.MaxSendMsgSize(1<<20),
+	)
 	cachepb.RegisterCacheServiceServer(grpcServer, srv)
 
 	watcher := factory.NewWatcher(*watchDir, srv)
