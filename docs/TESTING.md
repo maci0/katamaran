@@ -214,8 +214,11 @@ go test ./internal/mgr/ -fuzz=FuzzHandleAdmit -fuzztime=30s
 | `FuzzFindSrcSandboxDir` | `internal/migration` | Source sandbox directory discovery from arbitrary path inputs |
 | `FuzzParsePodRef` | `internal/migration` | `<namespace>/<name>` pod reference parsing |
 | `FuzzTransformCmdline` | `internal/migration` | Captured QEMU cmdline rewriting for dest replay: no host path outside the allowlist, no tap script, no readonly, no inherited fd survives |
+| `FuzzEmitVMConfigFrom` | `internal/migration` | Arbitrary `persist.json` bytes through the source-side VMConfig/AgentConfig marker emitter: mismatched or undecodable persists emit nothing |
 | `FuzzRecordSandboxMatches` | `internal/migration` | Raw `/proc` cmdline sandbox-PID scan: recorded uuids match a brute-force literal-needle oracle, lowest PID wins across processes |
 | `FuzzScanPodLogMarkers` | `internal/migration` | Pod-log `KATAMARAN_*_B64` marker harvesting: first occurrence per marker wins, no invented values, byte count exact |
+| `FuzzDecodePodLogVMConfigMarkers` | `internal/migration` | VMConfig/AgentConfig marker payloads from the source-controlled pod log: accepted payloads round-trip, rejected payloads decode to nil per field |
+| `FuzzHasBlockdev` | `internal/hotplug` | Arbitrary `query-blockdev` return bytes through the disk-attach matcher: undecodable returns never match, decodable returns match only on byte-identical node-name and file |
 | `FuzzWatcherScanMeta` | `internal/factory` | `migration-meta.json` bytes through watcher scan -> offer -> `GetBaseVM`/`Config`: undecodable metas never queued, decoded fields served verbatim |
 | `FuzzValidateSafeArgValue` | `internal/orchestrator` | Shell-safety gate for form values assembled into katamaran CLI args |
 | `FuzzParseProgressFields` | `internal/orchestrator` | KATAMARAN_* marker payload parser |
@@ -225,19 +228,16 @@ go test ./internal/mgr/ -fuzz=FuzzHandleAdmit -fuzztime=30s
 | `FuzzValidTargetPort` | `internal/dashboard` | Port validator accepts only canonical decimal ports 1-65535 |
 | `FuzzValidFormValue` | `internal/dashboard` | Form value validation on arbitrary input |
 | `FuzzHandleMigrate` | `internal/dashboard` | Whole `/api/migrate` form POST through handler, validators, and orchestrator `Validate`: 202 iff exactly one validated `Apply` |
+| `FuzzHandleStatus` | `internal/dashboard` | `GET /api/status` query string through cursor parsing and windowing: decodable JSON with arrays never null, malformed cursor is a 400 |
+| `FuzzBlockedTargetIP` | `internal/dashboard` | SSRF screen per-address gate: empty/unparseable input stays blocked, blocked verdicts stick under IPv4-mapped IPv6 wrapping |
+| `FuzzCSRFAndRequestID` | `internal/dashboard` | Method/origin/referer/sec-fetch-site/request-id inputs through the production middleware chain: rejected requests never reach the handler, invalid request IDs are replaced |
 | `FuzzFindSandboxPersist` | `internal/sandboxpersist` | Kata `persist.json` bytes through the node sandbox scanner; a returned record must re-decode to the same fields |
 | `FuzzReadRequest` | `cmd/katamaran-orchestrator` | JSON request decoding + validation on stdin bytes |
 | `FuzzHandleAdmit` | `internal/mgr` | Admission webhook HTTP handler with arbitrary request bodies (must never panic or wedge pod creation) |
 | `FuzzValidAdoptedSandboxID` | `cmd/containerd-shim-katamaran-adopted-v2` | Sandbox-id validation cannot produce cgroup path escapes |
 | `FuzzDecodeAdoptedSandboxID` | `cmd/containerd-shim-katamaran-adopted-v2` | OCI bundle decoding for sandbox adoption receives arbitrary bytes without panicking |
 | `FuzzSpecToRequest` | `internal/controller` | Migration CR spec to orchestrator request conversion |
-| `FuzzBlockedTargetIP` | `internal/dashboard` | Target-IP blocklist: a blocked verdict stays blocked under IPv4-mapped IPv6 wrapping and 4-byte/16-byte re-encoding; an accepted address is never a blocked class |
-| `FuzzCSRFAndRequestID` | `internal/dashboard` | CSRF gate and request-ID handling: rejected needs `403` and the inner handler never runs; a valid client ID echoes verbatim, an invalid one is replaced |
-| `FuzzHandleStatus` | `internal/dashboard` | `GET /api/status` cursor parsing and windowing: a malformed cursor needs `400`, never the full snapshot; a valid cursor echoes with only later entries |
-| `FuzzDecodePodLogVMConfigMarkers` | `internal/migration` | Pod-log VM/agent config marker decoding: a rejected payload (illegal base64 or oversize) decodes to nil for that field only |
-| `FuzzEmitVMConfigFrom` | `internal/migration` | VM/agent config emission from a matching persist.json: payloads decode to the config blobs verbatim; an empty HypervisorConfig emits nothing |
-| `FuzzHasBlockdev` | `internal/hotplug` | `query-blockdev` result matching: an undecodable return yields an error and false; a decodable return matches only on a byte-identical NodeName and File pair |
-| `FuzzTakeOutputAndGate` | `internal/clispec` | Shared `-o`/`--output` handling: a bad value preserves an earlier valid mode; `Gate` returns only `0` or `2` |
+| `FuzzTakeOutputAndGate` | `internal/clispec` | Arbitrary argv through the shared `-o`/`--output` pre-parse and Gate dispatch: a bad value preserves an earlier valid mode, a flag-shaped token inside another flag's value stays a value, mode stays in the declared enum; `Gate` returns only `0` or `2` |
 
 ## 3. Minikube Smoke Test (Single-Node, Real QMP)
 

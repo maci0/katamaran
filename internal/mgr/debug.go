@@ -24,7 +24,7 @@ import (
 // response write.
 const readinessDependencyTimeout = 2 * time.Second
 
-// serveDebug exposes /healthz, /readyz, and /metrics. /debug/vars (expvar)
+// ServeDebug exposes /healthz, /readyz, and /metrics. /debug/vars (expvar)
 // is added only when enableDebug is set: it dumps runtime memstats and
 // every published counter as JSON, and the same endpoint on the dashboard
 // stays behind --enable-debug. Failure to listen is fatal because
@@ -56,6 +56,7 @@ type DependencyCheck func(context.Context) error
 // dashboard_readiness_failures_total.
 var ReadinessFailuresTotal = expvar.NewInt("katamaran_readiness_failures_total")
 
+// DebugMux returns the health, readiness, and metrics handlers ServeDebug serves.
 func DebugMux(ctx context.Context, enableDebug bool, ready DependencyCheck) *http.ServeMux {
 	mux := http.NewServeMux()
 	// Probes arrive concurrently, so the escalation counter is atomic.
@@ -126,7 +127,7 @@ func debugMuxAllowedMethods(enableDebug bool) map[string]string {
 	return allowed
 }
 
-// apiServerReachable returns a readiness dependency check backed by the
+// APIServerReachable returns a readiness dependency check backed by the
 // apiserver's own /readyz endpoint. The controller cannot reconcile or serve
 // admission without a reachable apiserver, so reporting ready while it is
 // down puts a pod in the webhook Service's endpoints that answers every
@@ -210,6 +211,7 @@ func writeLabeledExpvarMap(w io.Writer, name, help, labelName, expvarName string
 	})
 }
 
+// WriteProgressMetrics writes per-migration progress gauges in Prometheus text format. An empty snapshot writes nothing.
 func WriteProgressMetrics(w io.Writer, snap map[string]controller.MigrationProgressEntry) {
 	if len(snap) == 0 {
 		return

@@ -70,7 +70,9 @@ type Orchestrator interface {
 // CR's .status.migrationID without round-tripping through label
 // listing.
 func SourceJobName(id MigrationID) string { return "katamaran-source-" + string(id) }
-func DestJobName(id MigrationID) string   { return "katamaran-dest-" + string(id) }
+
+// DestJobName returns the destination Job name for id; see SourceJobName for the naming convention.
+func DestJobName(id MigrationID) string { return "katamaran-dest-" + string(id) }
 
 // TerminalJobCondition returns the most recent terminal condition (Complete or Failed)
 // on a Job, or "" if neither is set yet. Shared between orchestrator and controller.

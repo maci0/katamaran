@@ -203,6 +203,7 @@ const maxDNS1123Len = 253
 // below then narrows it to ASCII anyway.
 const maxNetnsPathLen = 256
 
+// ValidateTapIface reports whether name is a valid Linux tap interface name.
 func ValidateTapIface(name string) error {
 	if !validIfaceName.MatchString(name) {
 		return fmt.Errorf("invalid tap interface name: %q", name)
@@ -210,6 +211,7 @@ func ValidateTapIface(name string) error {
 	return nil
 }
 
+// ValidateTapNetns reports whether path is a valid network namespace path.
 func ValidateTapNetns(path string) error {
 	if len(path) > maxNetnsPathLen {
 		return fmt.Errorf("netns path too long: %d bytes (max %d)", len(path), maxNetnsPathLen)
