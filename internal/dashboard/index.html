@@ -438,7 +438,7 @@
             if (!r.ok) {
                 return r.text().then(function(t) {
                     var msg;
-                    try { msg = JSON.parse(t).error; } catch(e) {}
+                    try { msg = JSON.parse(t).error; } catch {}
                     msg = msg || t || 'Request failed (' + r.status + ')';
                     showToast(msg, 'error');
                     throw new Error(msg);
@@ -1165,6 +1165,7 @@
                 lostLabel.textContent = 'Dropped';
             }
 
+            var lostEl = document.getElementById('stat-lost');
             if (hasPings) {
                 ensureChart();
                 chartEmpty.style.display = latencyChart ? 'none' : '';
@@ -1173,7 +1174,6 @@
                 var errors = pings.filter(function(p) { return p.error; }).length;
 
                 document.getElementById('stat-sent').textContent = pings.length;
-                var lostEl = document.getElementById('stat-lost');
                 var lostDisplay = lostEl.querySelector('[aria-hidden]');
                 var lostSr = document.getElementById('stat-lost-sr');
                 lostDisplay.textContent = errors;
@@ -1203,7 +1203,7 @@
                 var targetSuffix = loadgenTarget ? ' \u2192 ' + loadgenTarget : '';
                 indicator.textContent = data.loadgen_running ? typePrefix + pings.length + ' samples' + targetSuffix : typePrefix + pings.length + ' samples (stopped)';
                 if (latencyChart) {
-                    latencyChart.data.labels = pings.map(function(p){var d = new Date(p.time); return isNaN(d) ? p.time : d.toLocaleTimeString();});
+                    latencyChart.data.labels = pings.map(function(p){var d = new Date(p.time); return Number.isNaN(d.getTime()) ? p.time : d.toLocaleTimeString();});
                     latencyChart.data.datasets[0].data = pings.map(function(p){return p.error ? null : p.latency;});
 
                     var maxLat = latencies.length > 0 ? Math.max.apply(null, latencies) * 1.5 : 10;
@@ -1243,7 +1243,7 @@
                     latencyChart.update();
                 }
                 document.getElementById('stat-sent').textContent = '0';
-                var lostEl = document.getElementById('stat-lost');
+                lostEl = document.getElementById('stat-lost');
                 lostEl.querySelector('[aria-hidden]').textContent = '0';
                 document.getElementById('stat-lost-sr').textContent = loadgenType === 'HTTP' ? '0 failed requests' : '0 dropped packets';
                 lostEl.className = 'text-2xl font-bold text-emerald-400 mt-1 tabular-nums';
@@ -1291,7 +1291,7 @@
                     var startedText = '—';
                     if (h.started_at) {
                         var startedDate = new Date(h.started_at);
-                        if (!isNaN(startedDate)) {
+                        if (!Number.isNaN(startedDate.getTime())) {
                             var now = new Date();
                             var sameDay = startedDate.toDateString() === now.toDateString();
                             startedText = sameDay

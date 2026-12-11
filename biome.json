@@ -1,18 +1,102 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.5.14/schema.json",
   "files": {
-    "includes": ["internal/dashboard/*.test.cjs"]
+    "includes": [
+      "internal/dashboard/*.test.cjs",
+      "internal/dashboard/index.html"
+    ]
   },
   "linter": {
     "enabled": true,
     "rules": {
       "preset": "recommended",
+      "complexity": {
+        "noUselessSwitchCase": "error"
+      },
+      "correctness": {
+        "noConstantCondition": "error",
+        "noInvalidConstructorSuper": "error",
+        "noUnusedFunctionParameters": "error",
+        "noUnusedImports": "error",
+        "noUnusedVariables": "error"
+      },
+      "performance": {
+        "noAccumulatingSpread": "error",
+        "noBarrelFile": "error",
+        "noDelete": "error",
+        "noReExportAll": "error"
+      },
+      "security": {
+        "noDangerouslySetInnerHtml": "error",
+        "noBlankTarget": "error"
+      },
       "style": {
-        "useBlockStatements": "error"
+        "useBlockStatements": "error",
+        "useConst": "error"
+      },
+      "suspicious": {
+        "noAssignInExpressions": "error",
+        "noDoubleEquals": "error",
+        "noExplicitAny": "error",
+        "noGlobalIsNan": "error"
       }
     }
   },
   "formatter": {
     "enabled": false
-  }
+  },
+  "overrides": [
+    {
+      "includes": ["internal/dashboard/index.html"],
+      "linter": {
+        "rules": {
+          "a11y": {
+            "noNoninteractiveTabindex": "off",
+            "useSemanticElements": "off"
+          },
+          "complexity": {
+            "noUselessSwitchCase": "error"
+          },
+          "correctness": {
+            "noConstantCondition": "error",
+            "noInnerDeclarations": "off",
+            "noInvalidConstructorSuper": "error",
+            "noUnusedFunctionParameters": "error",
+            "noUnusedImports": "error",
+            "noUnusedVariables": "error"
+          },
+          "performance": {
+            "noAccumulatingSpread": "error",
+            "noBarrelFile": "error",
+            "noDelete": "error",
+            "noReExportAll": "error"
+          },
+          "security": {
+            "noDangerouslySetInnerHtml": "error",
+            "noBlankTarget": "error"
+          },
+          "style": {
+            "useBlockStatements": "warn",
+            "useConst": "error"
+          },
+          "suspicious": {
+            "noAssignInExpressions": "error",
+            "noDoubleEquals": "error",
+            "noExplicitAny": "error",
+            "noGlobalIsNan": "error"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["internal/dashboard/*.test.cjs"],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noNodejsModules": "off"
+          }
+        }
+      }
+    }
+  ]
 }

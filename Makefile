@@ -57,10 +57,13 @@ lint-shell:
 		printf 'git ls-files returned no .sh files; run from a git checkout\n' >&2; exit 1; fi; \
 	shellcheck -x --enable=add-default-case,avoid-negated-conditions,avoid-nullary-conditions,deprecate-which,quote-safe-variables,require-double-brackets,useless-use-of-cat $$files
 
-# Lint the hand-written dashboard JS (biome.json scopes the file set and
-# excludes the vendored bundles under internal/dashboard/assets). The
-# formatter is off in biome.json: the checked-in file predates biome and
-# reformatting it is separate work.
+# Lint the hand-written dashboard JS, inline in internal/dashboard/index.html
+# and in its *.test.cjs harness (biome.json scopes the file set and excludes
+# the vendored bundles under internal/dashboard/assets). The overrides in
+# biome.json record the downgrades the legacy inline script cannot yet meet
+# (brace-less statements warn there, error in the harness); everything else
+# runs at error severity. The formatter is off in biome.json: the checked-in
+# files predate biome and reformatting them is separate work.
 lint-js: check-biome
 	biome lint
 
