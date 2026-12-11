@@ -420,7 +420,7 @@ func requestsEqual(a, b orchestrator.Request) bool {
 		if (x == nil) != (y == nil) {
 			return false
 		}
-		return x == nil || (nfc(x.Namespace) == nfc(y.Namespace) && nfc(x.Name) == nfc(y.Name))
+		return x == nil || (nfc(x.Namespace) == nfc(y.Namespace) && nfc(x.Name) == nfc(y.Name) && x.UID == y.UID)
 	}
 	if !podRefEqual(a.SourcePod, b.SourcePod) || !podRefEqual(a.DestPod, b.DestPod) {
 		return false
