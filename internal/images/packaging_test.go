@@ -1,6 +1,7 @@
 package images
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -50,6 +51,69 @@ func TestRuntimeUsersAreNumeric(t *testing.T) {
 				t.Errorf("%s: USER must be numeric 1000:1000 to match the pod securityContexts: %s", name, trimmed)
 			}
 		}
+	}
+}
+
+var apkPinRe = regexp.MustCompile(`[a-z0-9][a-z0-9.-]*==[0-9]`)
+
+// TestApkPinsAreExact pins that every apk package in a runtime stage
+// carries an exact == version. A floating apk add lets a repository
+// republish change the shipped binary silently between two builds of
+// the same source, which is the drift the pinned base digest exists
+// to exclude; the pin value itself lives in the Dockerfile, next to
+// the comment naming the Alpine release it belongs to.
+func TestApkPinsAreExact(t *testing.T) {
+	for name := range dockerfiles {
+		lines := strings.Split(readDockerfile(t, name), "\n")
+		for i, line := range lines {
+			if !strings.Contains(line, "apk add") {
+				continue
+			}
+			// Continuation lines belong to the same RUN; collect them
+			// so a wrapped pin list is checked whole.
+			stmt := line
+			for strings.HasSuffix(strings.TrimSpace(stmt), `\`) && i+1 < len(lines) {
+				i++
+				stmt += " " + strings.TrimSpace(lines[i])
+			}
+			// Drop the flags; everything after them must be name==ver.
+			fields := strings.Fields(stmt)
+			apkAt := -1
+			for j, f := range fields {
+				if f == "add" {
+					apkAt = j
+					break
+				}
+			}
+			if apkAt < 0 {
+				t.Errorf("%s: apk add with no add token: %s", name, stmt)
+				continue
+			}
+			for _, f := range fields[apkAt+1:] {
+				if f == `\` || strings.HasPrefix(f, "-") {
+					continue
+				}
+				if !apkPinRe.MatchString(f) {
+					t.Errorf("%s: apk package without exact == pin: %s", name, f)
+				}
+			}
+		}
+	}
+}
+
+// TestNodeImageShipsNsenter pins the node-agent image's runtime
+// dependency honesty: the migration path shells out to nsenter with
+// long options (--net=<file> in internal/migration, --target 1
+// --mount [--pid] in deploy/daemonset.yaml), which busybox nsenter
+// cannot parse, so util-linux-misc (the package shipping /usr/bin/
+// nsenter in Alpine) must stay in the apk line. Dropping it breaks
+// every netns-crossing migration on a fresh node only.
+func TestNodeImageShipsNsenter(t *testing.T) {
+	body := readDockerfile(t, "Dockerfile")
+	if !strings.Contains(body, "util-linux-misc==") {
+		t.Errorf("Dockerfile: node image does not install util-linux-misc (nsenter): " +
+			"internal/migration and deploy/daemonset.yaml invoke nsenter --net=/--target/--mount, " +
+			"which busybox nsenter rejects")
 	}
 }
 

@@ -32,9 +32,13 @@ FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5
 # (tunnels, tap devices, sch_plug qdiscs). kmod provides modprobe, which
 # deploy/daemonset.yaml runs via nsenter to load the tunnel modules on the
 # host; busybox's applet does not cover the full module syntax.
-# Version-pinned to the alpine:3.24 release the digest above names, so a
-# repository republish cannot change the shipped binaries silently.
-RUN apk add --no-cache iproute2==7.0.0-r0 kmod==34.2-r1
+# util-linux-misc provides nsenter: the migration path and the DaemonSet
+# init container invoke it with long options (--net=<file>, --target 1
+# --mount [--pid]), which busybox nsenter (short options, no
+# --net=<file> form) cannot parse. Version-pinned to the alpine:3.24
+# release the digest above names, so a repository republish cannot change
+# the shipped binaries silently.
+RUN apk add --no-cache iproute2==7.0.0-r0 kmod==34.2-r1 util-linux-misc==2.42.3-r1
 COPY --from=builder /katamaran /usr/local/bin/katamaran
 COPY --from=builder /katamaran-factory /usr/local/bin/katamaran-factory
 COPY --from=builder /containerd-shim-katamaran-adopted-v2 /usr/local/bin/containerd-shim-katamaran-adopted-v2

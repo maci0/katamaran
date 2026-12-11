@@ -39,7 +39,11 @@ ENTRYPOINT ["/usr/local/bin/katamaran-factory"]
 # Probe the default socket path (the --listen default in
 # cmd/katamaran-factory/main.go); an operator who passes a custom
 # --listen overrides health at their orchestrator, the same trade the
-# dashboard/mgr TCP healthchecks make for their default ports.
+# dashboard/mgr TCP healthchecks make for their default ports. busybox
+# test -S has no negation form, and this image ships no other binary
+# that can negate a path check, so the probe is the one shell-form
+# exception to the exec-form healthcheck rule: it must keep exiting 1
+# while the socket is absent.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
   CMD ["/bin/sh", "-c", "test -S /var/run/katamaran/factory.sock"]
 STOPSIGNAL SIGTERM
