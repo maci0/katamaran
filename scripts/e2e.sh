@@ -70,6 +70,13 @@ MINIKUBE_VERSION="${MINIKUBE_VERSION:-v1.38.1}"
 # fetch in this harness. Bump with KUBERNETES_VERSION. Override only
 # together with a matching KUBERNETES_VERSION override.
 KIND_NODE_IMAGE_DIGEST="${KIND_NODE_IMAGE_DIGEST:-sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5}"
+# Pin the host kind binary too, for the same reason as minikube above:
+# kind generates the cluster config and pulls kindest/node, so a host
+# upgrade changes what the cluster runs with no commit saying so. This
+# is the release whose notes source KIND_NODE_IMAGE_DIGEST above; bump
+# together. Override via env when a newer pin is vetted. Checked after
+# the presence loop below, on the kind provider path only.
+KIND_VERSION="${KIND_VERSION:-v0.33.0}"
 CNI="auto"
 STORAGE="none"
 METHOD="job"
@@ -227,6 +234,17 @@ if [[ "${PROVIDER}" == "minikube" ]]; then
     minikube_actual="$(minikube version | sed -n 's/^minikube version: //p')"
     if [[ "${minikube_actual}" != "${MINIKUBE_VERSION}" ]]; then
         error "minikube version mismatch: PATH has ${minikube_actual:-unknown}, this harness pins ${MINIKUBE_VERSION} (matches build-minikube-iso.sh MINIKUBE_BRANCH): install ${MINIKUBE_VERSION} or override MINIKUBE_VERSION when a newer pin is vetted."
+        exit 1
+    fi
+fi
+
+# Same pin discipline for kind: kind version prints the release as
+# its second field, so extract that field rather than matching the
+# whole line (the go/arch suffix changes with every rebuild).
+if [[ "${PROVIDER}" == "kind" ]]; then
+    kind_actual="$(kind version | awk '{print $2}')"
+    if [[ "${kind_actual}" != "${KIND_VERSION}" ]]; then
+        error "kind version mismatch: PATH has ${kind_actual:-unknown}, this harness pins ${KIND_VERSION} (matches KIND_NODE_IMAGE_DIGEST above): install ${KIND_VERSION} or override KIND_VERSION when a newer pin is vetted."
         exit 1
     fi
 fi

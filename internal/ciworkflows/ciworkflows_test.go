@@ -667,6 +667,21 @@ func TestE2EFetchesArePinned(t *testing.T) {
 	if minikubeVersion != "" && !strings.Contains(iso, `MINIKUBE_BRANCH="`+minikubeVersion+`"`) {
 		t.Errorf("MINIKUBE_VERSION %s must match MINIKUBE_BRANCH in scripts/build-minikube-iso.sh (bump together)", minikubeVersion)
 	}
+	// Host kind binary pin: kind generates the cluster config and
+	// pulls kindest/node, so a presence-only check let a host upgrade
+	// change the kind cluster with no commit. The pin sources the
+	// node-image digest above (kind v0.33.0 release notes), so the
+	// version literal and the verified digest must stay paired.
+	kindRe := regexp.MustCompile(`KIND_VERSION="\$\{KIND_VERSION:-(v[0-9]+\.[0-9]+\.[0-9]+)\}"`)
+	km := kindRe.FindStringSubmatch(e2e)
+	if km == nil {
+		t.Errorf("scripts/e2e.sh: must pin KIND_VERSION with a full vX.Y.Z default (kind provider path)")
+	} else if km[1] != "v0.33.0" {
+		t.Errorf("scripts/e2e.sh: KIND_VERSION is %s, want v0.33.0 (the release whose notes source KIND_NODE_IMAGE_DIGEST; bump together)", km[1])
+	}
+	if !strings.Contains(e2e, "kind version") || !strings.Contains(e2e, "kind version mismatch") {
+		t.Errorf("scripts/e2e.sh: must fail loud on a kind version mismatch (kind provider path)")
+	}
 	// Kata chart version is one knob: e2e, minikube-test, and the
 	// README quickstart must not drift apart (3.24 vs 3.27 shipped
 	// different helm --set shapes and different default config paths).
