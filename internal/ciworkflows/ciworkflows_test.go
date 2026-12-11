@@ -182,7 +182,6 @@ func TestToolVersionPinsAgree(t *testing.T) {
 		}
 		// The exact-'X.Y.Z' go-version form check lives in
 		// TestSetupGoUsesPinnedVersion, which owns `pin`.
-
 	}
 }
 
