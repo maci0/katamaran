@@ -122,6 +122,30 @@ const MaxDowntimeMS = 60000
 // time.ParseDuration — by another.
 const MaxCNIConvergenceDelay = 600 * time.Second
 
+// MigrationDurationBucket labels a completed migration duration for the
+// Prometheus histogram both the controller and the dashboard publish.
+// One implementation keeps the two binaries' bucket labels from
+// drifting apart: a rung changed in one place only would split the
+// same migration into different series per binary. A negative duration
+// (clock step) clamps to the first bucket.
+func MigrationDurationBucket(d time.Duration) string {
+	if d < 0 {
+		d = 0
+	}
+	switch {
+	case d < 30*time.Second:
+		return "lt_30s"
+	case d < 2*time.Minute:
+		return "lt_2m"
+	case d < 10*time.Minute:
+		return "lt_10m"
+	case d < 30*time.Minute:
+		return "lt_30m"
+	default:
+		return "gte_30m"
+	}
+}
+
 // CmdlineHostDir is the hostPath mount the source job uses to capture
 // /proc/<qemu>/cmdline before emitting it to its pod log as a
 // KATAMARAN_CMDLINE_B64 marker. The dest binary materializes fetched

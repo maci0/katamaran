@@ -225,23 +225,7 @@ func recordMigrationDuration(d time.Duration) {
 }
 
 func migrationDurationBucket(d time.Duration) string {
-	// Negative (clock step) clamps to the first bucket, matching
-	// recordMigrationOutcome's clamp and the dashboard's bucket.
-	if d < 0 {
-		d = 0
-	}
-	switch {
-	case d < 30*time.Second:
-		return "lt_30s"
-	case d < 2*time.Minute:
-		return "lt_2m"
-	case d < 10*time.Minute:
-		return "lt_10m"
-	case d < 30*time.Minute:
-		return "lt_30m"
-	default:
-		return "gte_30m"
-	}
+	return migcontract.MigrationDurationBucket(d)
 }
 
 // MigrationGVR is the GroupVersionResource the controller reconciles.

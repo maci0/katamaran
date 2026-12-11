@@ -836,8 +836,12 @@ func pidAlive(pid int) bool {
 	// the state is the first field after the last ')': R/S/D/T/t/Z/X/x.
 	s := string(data)
 	i := strings.LastIndexByte(s, ')')
+	// A stat with no parseable state (truncated read, format change)
+	// must not read as alive: watchExit polls this in an unbounded
+	// loop, so an alive verdict here would pin Wait forever. The
+	// process is gone for our purposes when we cannot prove it runs.
 	if i < 0 || i+2 >= len(s) {
-		return true
+		return false
 	}
 	switch s[i+2] {
 	case 'Z', 'X', 'x':

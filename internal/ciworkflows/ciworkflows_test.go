@@ -591,13 +591,11 @@ func TestFuzzLongRunsOnSchedule(t *testing.T) {
 	if declared == 0 {
 		t.Error("Makefile: no fuzz-long targets wired")
 	}
-	if declared != 33 {
-		t.Errorf("Makefile: want 33 fuzz-long targets, got %d", declared)
-	}
 	names := fuzzTargetNames(t)
-	// The count is derived, not hard-coded: two fuzz targets were added
-	// without bumping a literal 29, leaving this gate red at HEAD. The
-	// walk-vs-wired comparison below is the real pin.
+	// The count is derived, not hard-coded: a literal here has drifted
+	// twice (29, then 31) while targets were added, leaving this gate
+	// red at HEAD each time. The walk-vs-wired comparison below is the
+	// real pin.
 	if declared != len(names) {
 		t.Errorf("Makefile: %d fuzz-long targets wired but %d Fuzz entry points in tree", declared, len(names))
 	}

@@ -4,6 +4,7 @@ import (
 	"net/netip"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestIPFamily(t *testing.T) {
@@ -150,5 +151,30 @@ func TestValidateDriveIDs(t *testing.T) {
 				t.Fatalf("ValidateDriveIDs(%v) = %q, want %q", tt.ids, err, tt.wantErr)
 			}
 		})
+	}
+}
+
+// TestMigrationDurationBucket pins the shared histogram rungs both the
+// controller and dashboard publish, including the negative clamp.
+func TestMigrationDurationBucket(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		d    time.Duration
+		want string
+	}{
+		{0, "lt_30s"},
+		{29*time.Second + 999*time.Millisecond, "lt_30s"},
+		{30 * time.Second, "lt_2m"},
+		{119 * time.Second, "lt_2m"},
+		{2 * time.Minute, "lt_10m"},
+		{9*time.Minute + 59*time.Second, "lt_10m"},
+		{10 * time.Minute, "lt_30m"},
+		{29*time.Minute + 59*time.Second, "lt_30m"},
+		{30 * time.Minute, "gte_30m"},
+		{-time.Minute, "lt_30s"},
+	} {
+		if got := MigrationDurationBucket(tc.d); got != tc.want {
+			t.Errorf("MigrationDurationBucket(%s) = %q, want %q", tc.d, got, tc.want)
+		}
 	}
 }

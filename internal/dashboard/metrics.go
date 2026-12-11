@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/maci0/katamaran/internal/buildinfo"
+	"github.com/maci0/katamaran/internal/migcontract"
 )
 
 // Metric names are declared once and used both to register the expvar and
@@ -169,24 +170,7 @@ func recordMigrationDuration(duration time.Duration, outcome string) {
 }
 
 func migrationDurationBucket(d time.Duration) string {
-	// Negative (clock step) clamps to the first bucket, matching
-	// recordMigrationDuration's clamp and the controller's bucket:
-	// one negative-input contract in both binaries.
-	if d < 0 {
-		d = 0
-	}
-	switch {
-	case d < 30*time.Second:
-		return "lt_30s"
-	case d < 2*time.Minute:
-		return "lt_2m"
-	case d < 10*time.Minute:
-		return "lt_10m"
-	case d < 30*time.Minute:
-		return "lt_30m"
-	default:
-		return "gte_30m"
-	}
+	return migcontract.MigrationDurationBucket(d)
 }
 
 func serveDashboardMetrics(w http.ResponseWriter, r *http.Request) {

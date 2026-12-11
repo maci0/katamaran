@@ -67,7 +67,7 @@ func TestMigrationElapsedStamps_ScriptedClockReplayIdentical(t *testing.T) {
 }
 
 // TestMeasureRTTSettleBound_UsesMigrationClock pins the RTT settle
-// seam: settleDeadline and the abandon check read migrationNow, not
+// seam: the settle budget reads migrationNow (Sub-based elapsed), not
 // time.Now, so the bound arithmetic is script-driven. A frozen clock
 // keeps every derived deadline at base+bound; the real ICMP socket
 // still governs the read itself. Both replays must agree.
