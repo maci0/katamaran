@@ -1988,6 +1988,21 @@ func TestCreateAdoptionPod_PreservesWorkloadLabels(t *testing.T) {
 			if reason := r.ShouldDenyPodCreate(&pod); reason != "" {
 				t.Errorf("adoption pod denied: %s", reason)
 			}
+			// pause ships no USER; the adoption pod must carry the
+			// non-root floor so kubelet cannot run it as root.
+			if pod.Spec.SecurityContext == nil || pod.Spec.SecurityContext.RunAsNonRoot == nil || !*pod.Spec.SecurityContext.RunAsNonRoot || pod.Spec.SecurityContext.SeccompProfile == nil || pod.Spec.SecurityContext.SeccompProfile.Type != corev1.SeccompProfileTypeRuntimeDefault {
+				t.Errorf("adoption pod securityContext not hardened: %+v", pod.Spec.SecurityContext)
+			}
+			if len(pod.Spec.Containers) != 1 {
+				t.Fatalf("adoption pod containers = %d, want 1", len(pod.Spec.Containers))
+			}
+			c := pod.Spec.Containers[0]
+			if len(c.Resources.Requests) == 0 || len(c.Resources.Limits) == 0 {
+				t.Errorf("adoption pod container resources not set: %+v", c.Resources)
+			}
+			if c.SecurityContext == nil || c.SecurityContext.AllowPrivilegeEscalation == nil || *c.SecurityContext.AllowPrivilegeEscalation || c.SecurityContext.Capabilities == nil || len(c.SecurityContext.Capabilities.Drop) != 1 || c.SecurityContext.Capabilities.Drop[0] != "ALL" {
+				t.Errorf("adoption pod container securityContext not hardened: %+v", c.SecurityContext)
+			}
 		})
 	}
 }

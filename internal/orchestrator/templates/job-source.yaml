@@ -46,6 +46,11 @@ spec:
       hostNetwork: true
       hostPID: true
       restartPolicy: Never
+      # Pod-level seccomp floor for any future non-privileged container;
+      # the privileged containers below ignore it by design.
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       # The migration binary handles SIGTERM (signal.NotifyContext in
       # cmd/katamaran/main.go) and tears down its QMP connection before
       # exiting. The 30s default is too tight for that teardown on a loaded

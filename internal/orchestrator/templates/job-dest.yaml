@@ -44,6 +44,11 @@ spec:
       hostNetwork: true
       hostPID: true
       restartPolicy: Never
+      # Pod-level seccomp floor for any future non-privileged container;
+      # the privileged containers below ignore it by design.
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       # Matches job-source.yaml: the dest binary holds the incoming QEMU
       # (or waits for it) and needs the same SIGTERM teardown budget before
       # kubelet escalates to SIGKILL.

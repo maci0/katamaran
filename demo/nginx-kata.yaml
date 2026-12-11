@@ -11,6 +11,10 @@ metadata:
   name: nginx-kata
   labels:
     app: nginx
+    app.kubernetes.io/name: nginx
+    app.kubernetes.io/component: web
+    app.kubernetes.io/part-of: katamaran-demo
+    app.kubernetes.io/managed-by: kubectl
 spec:
   runtimeClassName: kata-qemu
   nodeName: katamaran-demo
@@ -50,7 +54,8 @@ spec:
     # so it needs CAP_NET_BIND_SERVICE plus the setuid/setgid pair. Every
     # other default capability is unused and gets dropped. The filesystem
     # stays writable because nginx writes its pid, temp bodies, and cache
-    # under /var/cache/nginx.
+    # under /var/cache/nginx. runAsNonRoot deliberately unset: the
+    # master binds :80 as root and drops privileges for workers.
     securityContext:
       allowPrivilegeEscalation: false
       capabilities:
@@ -63,6 +68,12 @@ apiVersion: v1
 kind: Service
 metadata:
   name: nginx-service
+  labels:
+    app: nginx
+    app.kubernetes.io/name: nginx
+    app.kubernetes.io/component: web
+    app.kubernetes.io/part-of: katamaran-demo
+    app.kubernetes.io/managed-by: kubectl
 spec:
   type: NodePort
   ports:

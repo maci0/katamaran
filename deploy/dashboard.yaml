@@ -109,7 +109,10 @@ spec:
         app.kubernetes.io/managed-by: kubectl
     spec:
       serviceAccountName: katamaran-dashboard
-      terminationGracePeriodSeconds: 40
+      # Must cover preStop (5s) + the server's 30s graceful shutdown
+      # (internal/dashboard shutdownTimeout) with headroom, or kubelet
+      # SIGKILLs mid-drain and in-flight requests drop.
+      terminationGracePeriodSeconds: 45
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000

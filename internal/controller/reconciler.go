@@ -1399,10 +1399,39 @@ func (r *Reconciler) createAdoptionPod(ctx context.Context, req orchestrator.Req
 				// config/crd/runtimeclass-adopted.yaml on the cluster.
 				"runtimeClassName": "katamaran-adopted",
 				"nodeName":         destNode,
+				// pause ships no USER, so without this floor kubelet runs
+				// it as root. Values mirror scripts/manifests/pod-*.yaml.
+				// The real workload is the adopted VM; pause only holds
+				// the sandbox, so the requests stay QoS floor only.
+				"securityContext": map[string]any{
+					"runAsNonRoot": true,
+					"runAsUser":    int64(65534),
+					"runAsGroup":   int64(65534),
+					"seccompProfile": map[string]any{
+						"type": "RuntimeDefault",
+					},
+				},
 				"containers": []any{
 					map[string]any{
 						"name":  "vm",
 						"image": "registry.k8s.io/pause:3.9",
+						"resources": map[string]any{
+							"requests": map[string]any{"cpu": "1m", "memory": "4Mi"},
+							"limits":   map[string]any{"cpu": "10m", "memory": "16Mi"},
+						},
+						"securityContext": map[string]any{
+							"allowPrivilegeEscalation": false,
+							"readOnlyRootFilesystem":   true,
+							"runAsNonRoot":             true,
+							"runAsUser":                int64(65534),
+							"runAsGroup":               int64(65534),
+							"capabilities": map[string]any{
+								"drop": []any{"ALL"},
+							},
+							"seccompProfile": map[string]any{
+								"type": "RuntimeDefault",
+							},
+						},
 					},
 				},
 			},

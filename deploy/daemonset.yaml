@@ -29,6 +29,13 @@ spec:
       nodeSelector:
         katacontainers.io/kata-runtime: "true"
       hostPID: true
+      # Pod-level seccomp floor; the privileged node-setup init container
+      # is the only container without its own profile (privileged
+      # containers ignore seccomp), and pod-level covers any future
+      # container that forgets one.
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       initContainers:
       - name: node-setup
         image: localhost/katamaran:dev
@@ -187,6 +194,16 @@ spec:
             else
               echo "containerd config.toml not found; skipping runtime handler registration"
             fi
+
+            # --- 6. Factory socket dir ownership ---
+            # The factory container runs as uid 1000 (see its
+            # securityContext below) and binds
+            # /var/run/katamaran/factory.sock under this hostPath.
+            # kubelet creates the directory root-owned, so hand it to
+            # the factory uid here; this privileged init container is
+            # the only place that can.
+            mkdir -p /host/var/run/katamaran
+            chown 1000:1000 /host/var/run/katamaran
         volumeMounts:
         - name: host-root
           mountPath: /host
@@ -231,6 +248,14 @@ spec:
           periodSeconds: 30
           timeoutSeconds: 3
           failureThreshold: 3
+        # Readiness mirrors liveness: the pod counts ready only while
+        # the keepalive shell is alive holding the host binaries.
+        readinessProbe:
+          exec:
+            command: ["/bin/sh", "-c", "kill -0 1"]
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 3
         volumeMounts:
         - name: host-root
           mountPath: /host-bin
@@ -240,6 +265,14 @@ spec:
         imagePullPolicy: IfNotPresent
         securityContext:
           allowPrivilegeEscalation: false
+          # The node-agent image ships no USER (root by design, see
+          # Dockerfile), but the factory only needs uid 1000: it binds
+          # /var/run/katamaran (factory-sock hostPath) and reads
+          # /run/vc read-only. Pinning the uid here keeps the gRPC
+          # server off root without touching the shared image.
+          runAsNonRoot: true
+          runAsUser: 1000
+          runAsGroup: 1000
           capabilities:
             drop: ["ALL"]
           readOnlyRootFilesystem: true

@@ -11,6 +11,15 @@ changes or Removed; a patch release (`0.x.y`) carries fixes only. The release
 workflow refuses to publish a tag that has no section below.
 
 ## [Unreleased]
+
+- Container-native hardening: adoption pods (pause ships no USER) now carry a
+  non-root securityContext and resource requests/limits; the DaemonSet factory
+  runs as uid 1000 (node-setup chowns the socket dir), the keepalive gained a
+  readiness probe, the test NFS server gained TCP probes, and the dashboard's
+  termination grace covers preStop plus its 30s shutdown. `internal/manifests`
+  pins the floor (probes, resources, seccomp, allowPrivilegeEscalation,
+  privileged allowlist) for every manifest in the tree.
+
 ### Fixed
 
 - Require Go 1.26.12, build release images with Go 1.27.5, and update `golang.org/x/net` to v0.64.0 for security fixes.

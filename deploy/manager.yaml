@@ -136,6 +136,10 @@ spec:
         app.kubernetes.io/managed-by: kubectl
     spec:
       serviceAccountName: katamaran-mgr
+      # Must cover preStop (5s) + the debug/webhook servers' 15s
+      # graceful shutdown (httpShutdownTimeout in cmd/katamaran-mgr)
+      # + leader-lease release, with headroom, or kubelet SIGKILLs
+      # mid-drain and admission requests drop.
       terminationGracePeriodSeconds: 40
       securityContext:
         runAsNonRoot: true

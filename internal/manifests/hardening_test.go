@@ -1,0 +1,162 @@
+package manifests
+
+import (
+	"fmt"
+	"path/filepath"
+	"testing"
+
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+)
+
+// privilegedContainers are the node-control containers that must stay
+// privileged: the migration Jobs and the DaemonSet node-setup init
+// container. Everywhere else a privileged container is a finding. They
+// are keyed by manifest file so a new privileged container cannot hide
+// behind an unrelated name in another file.
+var privilegedContainers = map[string]map[string]bool{
+	"internal/orchestrator/templates/job-source.yaml": {"load-modules": true, "katamaran": true},
+	"internal/orchestrator/templates/job-dest.yaml":   {"load-modules": true, "katamaran": true},
+	"deploy/daemonset.yaml":                           {"node-setup": true},
+	"scripts/manifests/nfs-server.yaml":               {"nfs-server": true},
+}
+
+// runAsRootContainers are non-privileged containers that must start as
+// root by design: the demo nginx master binds :80 (see
+// demo/nginx-kata.yaml) and the DaemonSet keepalive removes root-owned
+// host binaries on teardown. Setting runAsNonRoot on either breaks the
+// workload; the entry documents the deliberate choice.
+var runAsRootContainers = map[string]map[string]bool{
+	"demo/nginx-kata.yaml":  {"nginx": true},
+	"deploy/daemonset.yaml": {"keepalive": true},
+}
+
+// TestWorkloadsDeclareHardening pins the container-native floor: every
+// container in the tree has resource requests and limits, an
+// allowPrivilegeEscalation=false securityContext, and a seccomp profile
+// (pod- or container-level). Privileged containers are allowlisted above;
+// the node-agent image (deploy/daemonset.yaml keepalive/factory, root by
+// design) opts out of runAsNonRoot. A workload that lacks the floor
+// schedules as zero-resource and runs with default privileges.
+func TestWorkloadsDeclareHardening(t *testing.T) {
+	checked := 0
+	for _, path := range manifestFiles(t) {
+		rel, _ := filepath.Rel(repoRoot(t), path)
+		for _, obj := range decodeAll(t, path) {
+			var podSpec map[string]any
+			var lists []string
+			switch obj.GetKind() {
+			case "Pod":
+				spec, _, _ := unstructured.NestedMap(obj.Object, "spec")
+				podSpec = spec
+				lists = []string{"containers", "initContainers"}
+			case "Deployment", "DaemonSet", "StatefulSet", "Job":
+				spec, _, _ := unstructured.NestedMap(obj.Object, "spec", "template", "spec")
+				podSpec = spec
+				lists = []string{"containers", "initContainers"}
+			default:
+				continue
+			}
+			if podSpec == nil {
+				continue
+			}
+			podSC, _, _ := unstructured.NestedMap(podSpec, "securityContext")
+			for _, listName := range lists {
+				raw, _, _ := unstructured.NestedSlice(podSpec, listName)
+				for i, item := range raw {
+					c, ok := item.(map[string]any)
+					if !ok {
+						continue
+					}
+					checked++
+					name, _ := c["name"].(string)
+					where := fmt.Sprintf("%s: %s %s %s[%d] (%s)", rel, obj.GetKind(), obj.GetName(), listName, i, name)
+					privileged := privilegedContainers[rel][name]
+					csc, _, _ := unstructured.NestedMap(c, "securityContext")
+					if csc == nil {
+						csc = map[string]any{}
+					}
+					if v, _ := csc["privileged"].(bool); v && !privileged {
+						t.Errorf("%s: container is privileged without an allowlist entry", where)
+					}
+					// The node-agent image runs as root by design (see
+					// Dockerfile "No USER:" rationale). Its keepalive and
+					// factory containers are the only non-allowlisted
+					// root containers in the tree.
+					nodeAgentRoot := rel == "deploy/daemonset.yaml" && name == "factory"
+					if !privileged && !nodeAgentRoot && !runAsRootContainers[rel][name] {
+						if v, ok := csc["runAsNonRoot"].(bool); !ok || !v {
+							if pv, ok := podSC["runAsNonRoot"].(bool); !ok || !pv {
+								t.Errorf("%s: runAsNonRoot not true at pod or container level", where)
+							}
+						}
+					}
+					if v, ok := csc["allowPrivilegeEscalation"].(bool); !privileged && (!ok || v) {
+						t.Errorf("%s: allowPrivilegeEscalation not false", where)
+					}
+					if _, ok := csc["seccompProfile"]; !ok {
+						if _, ok := podSC["seccompProfile"]; !ok {
+							t.Errorf("%s: no seccompProfile at pod or container level", where)
+						}
+					}
+					res, _, _ := unstructured.NestedMap(c, "resources")
+					for _, part := range []string{"requests", "limits"} {
+						m, _, _ := unstructured.NestedMap(res, part)
+						if len(m) == 0 {
+							t.Errorf("%s: resources.%s absent", where, part)
+						}
+					}
+				}
+			}
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no containers checked; the hardening check passed vacuously")
+	}
+}
+
+// TestLongRunningWorkloadsDeclareProbes pins the probe floor for every
+// long-running workload: each container carries a liveness and a
+// readiness probe, or a startup probe when it has no HTTP surface (the
+// factory's unix-socket containers). One-shot Jobs are exempt: they are
+// not restarted, so a liveness probe only adds noise.
+func TestLongRunningWorkloadsDeclareProbes(t *testing.T) {
+	checked := 0
+	for _, path := range manifestFiles(t) {
+		rel, _ := filepath.Rel(repoRoot(t), path)
+		for _, obj := range decodeAll(t, path) {
+			switch obj.GetKind() {
+			case "Deployment", "DaemonSet", "Pod":
+			default:
+				continue
+			}
+			var podSpec map[string]any
+			if obj.GetKind() == "Pod" {
+				podSpec, _, _ = unstructured.NestedMap(obj.Object, "spec")
+			} else {
+				podSpec, _, _ = unstructured.NestedMap(obj.Object, "spec", "template", "spec")
+			}
+			if podSpec == nil {
+				continue
+			}
+			raw, _, _ := unstructured.NestedSlice(podSpec, "containers")
+			for i, item := range raw {
+				c, ok := item.(map[string]any)
+				if !ok {
+					continue
+				}
+				checked++
+				name, _ := c["name"].(string)
+				where := fmt.Sprintf("%s: %s %s containers[%d] (%s)", rel, obj.GetKind(), obj.GetName(), i, name)
+				_, hasLive := c["livenessProbe"]
+				_, hasReady := c["readinessProbe"]
+				_, hasStartup := c["startupProbe"]
+				if !hasLive || (!hasReady && !hasStartup) {
+					t.Errorf("%s: long-running container lacks liveness+readiness (or startup) probe", where)
+				}
+			}
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no long-running containers checked; the probe check passed vacuously")
+	}
+}
