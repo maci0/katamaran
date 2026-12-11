@@ -876,6 +876,10 @@
     // tool exists for. Sub-minute values keep one decimal; from a minute up
     // the remainder is whole seconds.
     function humanDuration(ms) {
+        // Negative/non-finite durations (clock step, malformed history
+        // entry) would render "-2m -1s": JS % keeps the dividend's sign,
+        // so % 60 of a negative is negative. Clamp to zero.
+        if (!Number.isFinite(ms) || ms < 0) ms = 0;
         if (ms < 1000) return ms + 'ms';
         if (ms < 60000) return (ms / 1000).toFixed(1) + 's';
         var totalSeconds = Math.round(ms / 1000);
@@ -1038,6 +1042,10 @@
             }
             if (data.migrating) {
                 var elapsed = data.migration_elapsed_seconds || 0;
+                // Clamp before splitting: a negative elapsed (clock step)
+                // floors to -2m and % 60 keeps its sign, rendering "-2m -1s".
+                if (!Number.isFinite(elapsed) || elapsed < 0) elapsed = 0;
+                elapsed = Math.floor(elapsed);
                 var mins = Math.floor(elapsed / 60);
                 var secs = elapsed % 60;
                 var timeStr = mins > 0 ? mins + 'm ' + secs + 's' : secs + 's';
@@ -1181,7 +1189,11 @@
                 ensureChart();
                 chartEmpty.style.display = latencyChart ? 'none' : '';
                 var pings = pingSamples;
-                var latencies = pings.filter(function(p) { return !p.error; }).map(function(p) { return p.latency; });
+                // Keep only finite, non-negative samples: a NaN/Infinity or
+                // negative latency (stale or malformed /api/status payload)
+                // would poison avg/max ("NaN ms") and the chart axis. Such
+                // samples are still counted in pings.length / errors below.
+                var latencies = pings.filter(function(p) { return !p.error && Number.isFinite(p.latency) && p.latency >= 0; }).map(function(p) { return p.latency; });
                 var errors = pings.filter(function(p) { return p.error; }).length;
 
                 document.getElementById('stat-sent').textContent = pings.length;

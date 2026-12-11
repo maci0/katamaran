@@ -31,6 +31,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"math"
 	"runtime/debug"
 	"sync"
 	"time"
@@ -159,6 +160,10 @@ func MigrationProgressSnapshot() map[string]MigrationProgressEntry {
 // duration sum/buckets and the per-outcome counter. outcome is
 // "success" or "error" only.
 func recordMigrationOutcome(d time.Duration, outcome string) {
+	// Negative d (clock step) must not subtract from the monotonic ms sum.
+	if d < 0 {
+		d = 0
+	}
 	mDurationMS.Add(d.Milliseconds())
 	mDurationBuckets.Add(migrationDurationBucket(d), 1)
 	mResultsByOutcome.Add(outcome, 1)
@@ -1298,6 +1303,13 @@ func nestedSpecInt(obj map[string]any, field string) (int, error) {
 	v, _, err := unstructured.NestedInt64(obj, "spec", field)
 	if err != nil {
 		return 0, err
+	}
+	// int is 32-bit on 386/arm. int(v) would silently wrap a value past
+	// MaxInt32 (e.g. downtimeMS=4294967297 -> 1ms) instead of failing like
+	// the wrong-typed case above. Reject out-of-int-range values on every
+	// platform so the failure mode does not depend on GOARCH.
+	if v > int64(math.MaxInt) || v < int64(math.MinInt) {
+		return 0, fmt.Errorf("spec.%s: value %d out of range for int", field, v)
 	}
 	return int(v), nil
 }

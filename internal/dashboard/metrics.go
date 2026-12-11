@@ -120,7 +120,14 @@ func wholeSeconds(d time.Duration) int64 {
 	if d <= 0 {
 		return 0
 	}
-	return int64((d + time.Second/2) / time.Second)
+	// Split before adding the half-second rounding term: d+time.Second/2
+	// wraps negative for d within 500ms of MaxInt64, yielding a negative
+	// "uptime" instead of the saturated maximum.
+	secs := int64(d / time.Second)
+	if d%time.Second >= time.Second/2 {
+		secs++
+	}
+	return secs
 }
 
 // bucketBoundLabel renders a bucket boundary as the Prometheus label
@@ -129,13 +136,24 @@ func bucketBoundLabel(d time.Duration) string {
 	if d%time.Second == 0 {
 		return strconv.FormatInt(int64(d/time.Second), 10) + "s"
 	}
-	return strconv.FormatInt(d.Milliseconds(), 10) + "ms"
+	if d%time.Millisecond == 0 {
+		return strconv.FormatInt(d.Milliseconds(), 10) + "ms"
+	}
+	// Sub-millisecond boundaries: Milliseconds() truncates (500us -> "0ms"),
+	// so a bucket bound below 1ms would be labelled identically to 0.
+	return strconv.FormatInt(int64(d), 10) + "ns"
 }
 
 // recordMigrationDuration records the wall-clock duration of a completed
 // migration into the duration counter and histogram-style buckets, and
 // increments the per-outcome result counter ("success" or "error").
 func recordMigrationDuration(duration time.Duration, outcome string) {
+	// A negative duration (clock step between stamps) must not subtract
+	// from the persisted ms total: expvar sums are monotonic counters, so
+	// Add(-5) permanently understates every later average derived from it.
+	if duration < 0 {
+		duration = 0
+	}
 	dashboardMigrationDurationMSTotal.Add(duration.Milliseconds())
 	dashboardMigrationDurationMSBuckets.Add(migrationDurationBucket(duration), 1)
 	if outcome != "" {

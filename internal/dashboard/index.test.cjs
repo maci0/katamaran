@@ -203,7 +203,11 @@ test('history durations keep hours, minutes and seconds readable', () => {
         [3599000, '59m 59s'],
         [3600000, '1h 0m 0s'],
         [14400000, '4h 0m 0s'],
-        [5445000, '1h 30m 45s']
+        [5445000, '1h 30m 45s'],
+        [-61000, '0ms'],
+        [-1, '0ms'],
+        [Number.NaN, '0ms'],
+        [Number.POSITIVE_INFINITY, '0ms']
     ]) {
         assert.equal(context.humanDuration(ms), want, `humanDuration(${ms})`);
     }

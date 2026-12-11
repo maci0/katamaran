@@ -687,7 +687,19 @@ func (a *App) setMigrationResult(result, errMsg string) {
 	// to wall-clock arithmetic, so an NTP step or manual change mid-migration
 	// would record a negative or inflated DurationMS in the history.
 	completedAt := a.clockOrReal()
-	durationMS := completedAt.Sub(a.migrationStart).Milliseconds()
+	// A zero migrationStart (no migration claimed the slot, as in the
+	// status-history tests) would otherwise record DurationMS as the
+	// ~9223372036854ms since year 1 and StartedAt as year 1. Clamp both to
+	// the completion instant so the entry reports a zero-length interval
+	// instead of a fabricated multi-millennium migration. A negative
+	// interval (clock step) likewise clamps to 0.
+	var durationMS int64
+	startedAt := a.migrationStart
+	if startedAt.IsZero() || startedAt.After(completedAt) {
+		startedAt = completedAt
+	} else {
+		durationMS = completedAt.Sub(startedAt).Milliseconds()
+	}
 	entry := MigrationHistoryEntry{
 		MigrationID: a.migrationID,
 		Result:      result,
@@ -696,7 +708,7 @@ func (a *App) setMigrationResult(result, errMsg string) {
 		// disagree with DurationMS by up to a second, so a consumer
 		// recomputing elapsed time from the two stamps gets a different
 		// answer than the API reports.
-		StartedAt:   a.migrationStart.UTC().Format(time.RFC3339Nano),
+		StartedAt:   startedAt.UTC().Format(time.RFC3339Nano),
 		CompletedAt: completedAt.UTC().Format(time.RFC3339Nano),
 		DurationMS:  durationMS,
 	}

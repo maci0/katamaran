@@ -91,6 +91,10 @@ func TestWholeSeconds(t *testing.T) {
 		{500 * time.Millisecond, 1},
 		{1900 * time.Millisecond, 2},
 		{90*time.Minute + 400*time.Millisecond, 5400},
+		// Within 500ms of MaxInt64 the old (d + 500ms) rounding term wrapped
+		// negative and reported a negative uptime.
+		{time.Duration(math.MaxInt64), int64(math.MaxInt64)/int64(time.Second) + 1},
+		{time.Duration(math.MaxInt64) - time.Millisecond, int64(math.MaxInt64)/int64(time.Second) + 1},
 	}
 	for _, tt := range tests {
 		if got := wholeSeconds(tt.d); got != tt.want {
