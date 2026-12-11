@@ -5,6 +5,11 @@ metadata:
   namespace: default
   labels:
     app: ping-target
+    app.kubernetes.io/name: kata-src
+    app.kubernetes.io/version: v0.9.0
+    app.kubernetes.io/component: pause
+    app.kubernetes.io/part-of: katamaran-e2e
+    app.kubernetes.io/managed-by: kubectl
 spec:
   runtimeClassName: kata-qemu
   nodeSelector:
