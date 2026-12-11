@@ -22,6 +22,7 @@ import (
 
 	"github.com/maci0/katamaran/internal/factory/cachepb"
 	"github.com/maci0/katamaran/internal/migrationmeta"
+	"golang.org/x/text/unicode/norm"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
@@ -284,11 +285,19 @@ func (s *Server) RetractVM(byID, byPath string) []string {
 	if byID == "" && byPath == "" {
 		return nil
 	}
+	// Path identity is NFC, mirroring watcher.metaSeenKey: an entry
+	// offered from the NFD spelling of a sandbox dir must retract when
+	// the same dir is republished/removed under its NFC twin (and vice
+	// versa), or the stale offer stays adoptable ahead of its
+	// replacement. The stored sourcePath stays verbatim for the
+	// filesystem; only the comparison normalizes. ASCII paths are
+	// already NFC, so the common case is unchanged.
+	nfcPath := norm.NFC.String(byPath)
 	s.mu.Lock()
 	var dropped []string
 	keep := s.queue[:0]
 	for _, q := range s.queue {
-		match := (byPath != "" && q.sourcePath == byPath && (byID == "" || q.state.ID == byID)) ||
+		match := (byPath != "" && norm.NFC.String(q.sourcePath) == nfcPath && (byID == "" || q.state.ID == byID)) ||
 			(byPath == "" && byID != "" && q.state.ID == byID)
 		if match {
 			dropped = append(dropped, q.state.ID)

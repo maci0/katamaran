@@ -1365,15 +1365,19 @@ func specToRequest(obj map[string]any, crNamespace string) (orchestrator.Request
 	if srcNS == "" || srcName == "" {
 		return req, fmt.Errorf("spec.sourcePod.{namespace,name} are required")
 	}
-	if srcNS != crNamespace {
+	// Namespace pin compares under NFC, mirroring parsePodRef: the
+	// apiserver registers object keys NFC, so an NFD spelling of the
+	// CR's own namespace denotes the same namespace and must not be
+	// rejected as foreign (or stored verbatim to miss the later Get).
+	if norm.NFC.String(srcNS) != norm.NFC.String(crNamespace) {
 		return req, fmt.Errorf("spec.sourcePod.namespace %q must match the Migration's own namespace %q", srcNS, crNamespace)
 	}
-	req.SourcePod = &orchestrator.PodRef{Namespace: srcNS, Name: srcName}
+	req.SourcePod = &orchestrator.PodRef{Namespace: norm.NFC.String(srcNS), Name: norm.NFC.String(srcName)}
 
 	if dstNS, found, err := unstructured.NestedString(obj, "spec", "destPod", "namespace"); err != nil {
 		return req, fmt.Errorf("spec.destPod.namespace: %w", err)
 	} else if found && dstNS != "" {
-		if dstNS != crNamespace {
+		if norm.NFC.String(dstNS) != norm.NFC.String(crNamespace) {
 			return req, fmt.Errorf("spec.destPod.namespace %q must match the Migration's own namespace %q", dstNS, crNamespace)
 		}
 		dstName, _, err := unstructured.NestedString(obj, "spec", "destPod", "name")
@@ -1383,7 +1387,7 @@ func specToRequest(obj map[string]any, crNamespace string) (orchestrator.Request
 		if dstName == "" {
 			return req, fmt.Errorf("spec.destPod.name is required when spec.destPod.namespace is set")
 		}
-		req.DestPod = &orchestrator.PodRef{Namespace: dstNS, Name: dstName}
+		req.DestPod = &orchestrator.PodRef{Namespace: norm.NFC.String(dstNS), Name: norm.NFC.String(dstName)}
 	} else if v, found2, _ := unstructured.NestedString(obj, "spec", "destPod", "name"); found2 && v != "" {
 		return req, fmt.Errorf("spec.destPod.namespace is required when spec.destPod.name is set")
 	}
@@ -1630,10 +1634,10 @@ func (r *Reconciler) patchStatusUpdate(ctx context.Context, key types.Namespaced
 		status["migrationID"] = string(u.ID)
 	}
 	if u.Message != "" {
-		status["message"] = u.Message
+		status["message"] = sanitizeStatusText(u.Message)
 	}
 	if errStr != "" {
-		status["error"] = errStr
+		status["error"] = sanitizeStatusText(errStr)
 	}
 	if u.RAMTransferred > 0 || u.RAMTotal > 0 {
 		status["ramTransferred"] = u.RAMTransferred
