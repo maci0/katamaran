@@ -49,6 +49,12 @@ readonly GO_CMD
 
 PASS=0
 FAIL=0
+# Skipped checks print in the summary, never silent: a check that did not
+# run must say so or a green smoke run certifies work nobody did. Today
+# every branch fails loud instead of skipping, so this prints 0; a future
+# conditional check must increment it (and print a SKIP line with its
+# reason) rather than letting a missing prerequisite pass invisibly.
+SKIP=0
 TEST_DIR="$(mktemp -d "${TMPDIR:-/tmp}/katamaran-smoke.XXXXXX")"
 readonly TEST_DIR
 trap 'rm -rf "${TEST_DIR}"' EXIT
@@ -522,7 +528,7 @@ done
 
 # --- Summary ---
 echo ""
-echo "=== Results: ${PASS} passed, ${FAIL} failed ==="
+echo "=== Results: ${PASS} passed, ${FAIL} failed, ${SKIP} skipped ==="
 
 if [[ ${FAIL} -gt 0 ]]; then
     exit 1

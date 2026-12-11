@@ -6,6 +6,15 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+  # fuzz-long (29 targets x 30s) finds parser fault classes the per-push
+  # seed corpus cannot reach by mutation. It ran only when someone remembered
+  # to type `make fuzz-long` locally, so a fuzz-only regression could sit
+  # green per-push for months. Run it nightly on main instead; per-push jobs
+  # keep the seed corpus only. Daily is enough: the corpus grows one saved
+  # crasher at a time, and a daily run bounds the time a new crasher goes
+  # unreported at 24h instead of never.
+  schedule:
+    - cron: "23 4 * * *"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -182,6 +191,29 @@ jobs:
       - name: Smoke tests
         run: make smoke
 
+  # Nightly mutation fuzzing (see the schedule trigger above). Gated to the
+  # scheduled event only: on push/PR this job would add ~15 min of serial
+  # fuzz wall time to the critical chain for a fault class the seeds already
+  # cover per-push. `make -j4 fuzz-long` runs four targets at a time, so the
+  # 29 x 30s budget finishes in ~4 min wall instead of ~15. A failure here
+  # saves the crasher to testdata/fuzz/ in the job workspace; the run log
+  # names the target and the saved input path, and the daily failure is the
+  # notification (GitHub emails the workflow owner on scheduled failures).
+  fuzz-long:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Fuzz (30s per target, 4 in parallel)
+        run: make -j4 fuzz-long
+
   docker:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -236,6 +268,12 @@ jobs:
             SOURCE_DATE_EPOCH=${{ env.SOURCE_DATE_EPOCH }}
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+      # The native single-arch build below reuses the multi-arch build's
+      # cache (same scope), so it is a cache-hit load, not a second compile:
+      # the multi-arch build cannot `load:` (multi-platform images cannot be
+      # loaded into the docker daemon), and the smoke test needs a loadable
+      # native image. Keep cache-from on this step or the smoke build
+      # recompiles everything the step above just built.
       - name: Build native image for smoke test
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:

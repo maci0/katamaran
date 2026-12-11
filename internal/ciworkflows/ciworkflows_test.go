@@ -436,4 +436,83 @@ func TestAnalyzerPostureIsBlocking(t *testing.T) {
 	if !strings.Contains(smoke, "vet -composites.whitelist=false") {
 		t.Errorf("scripts/test.sh: smoke vet must mirror Makefile -composites.whitelist=false")
 	}
+	// A skipped smoke check must appear in the summary count, or a green
+	// run certifies work that never ran.
+	if !strings.Contains(smoke, "${SKIP} skipped") {
+		t.Errorf("scripts/test.sh: summary must print the skipped-check count")
+	}
+}
+
+// fuzzTargetNames walks the tree for Fuzz entry points.
+func fuzzTargetNames(t *testing.T) []string {
+	t.Helper()
+	root := repoRoot(t)
+	var names []string
+	fuzzRe := regexp.MustCompile(`(?m)^func (Fuzz\w+)\(f \*testing\.F\)`)
+	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			switch d.Name() {
+			case ".git", "assets", "vendor", "bin":
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for _, m := range fuzzRe.FindAllSubmatch(raw, -1) {
+			names = append(names, string(m[1]))
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk fuzz targets: %v", err)
+	}
+	return names
+}
+
+// TestFuzzLongRunsOnSchedule pins the nightly fuzz-long job.
+func TestFuzzLongRunsOnSchedule(t *testing.T) {
+	ci := readRepoFile(t, ".github/workflows/ci.yml")
+	if !strings.Contains(ci, "schedule:") || !strings.Contains(ci, "cron:") {
+		t.Errorf("ci.yml: fuzz-long must run on a schedule")
+	}
+	job := jobBlocks(ci)["fuzz-long"]
+	if job == "" {
+		t.Fatal("ci.yml: no fuzz-long job")
+	}
+	if !strings.Contains(job, "github.event_name == 'schedule'") {
+		t.Errorf("ci.yml fuzz-long job: must be schedule-gated")
+	}
+	if !strings.Contains(job, "make -j4 fuzz-long") {
+		t.Errorf("ci.yml fuzz-long job: must run make -j4 fuzz-long")
+	}
+	docker := jobBlocks(ci)["docker"]
+	if idx := strings.Index(docker, "needs:"); idx >= 0 && strings.Contains(docker[idx:], "fuzz-long") {
+		t.Errorf("ci.yml docker job: fuzz-long must not be in needs")
+	}
+	makefile := readRepoFile(t, "Makefile")
+	if !strings.Contains(makefile, "fuzz-long: $(FUZZ_LONG_TARGETS)") {
+		t.Errorf("Makefile: fuzz-long must depend on FUZZ_LONG_TARGETS")
+	}
+	declared := strings.Count(makefile, "-fuzztime=30s")
+	if declared != 29 {
+		t.Errorf("Makefile: want 29 fuzz-long targets, got %d", declared)
+	}
+	names := fuzzTargetNames(t)
+	for _, name := range names {
+		if !strings.Contains(makefile, "-fuzz="+name+" -fuzztime=30s") {
+			t.Errorf("Makefile fuzz-long: missing -fuzz=%s", name)
+		}
+	}
+	if len(names) != declared {
+		t.Errorf("Makefile fuzz-long: %d Fuzz entry points but %d targets wired", len(names), declared)
+	}
 }

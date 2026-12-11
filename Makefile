@@ -159,9 +159,18 @@ check-yamllint:
 		printf 'yamllint version mismatch: PATH has %s, the gate requires 1.38.0 (pinned in CI):\n' "$$actual" >&2; \
 		printf '  pipx install yamllint==1.38.0   # or: pip install --user yamllint==1.38.0\n' >&2; exit 1; fi
 
+# Print each step's elapsed seconds so a slow gate step is visible in the
+# log instead of inferred from job totals. Timing only: steps still run in
+# the same order and the first failure still stops the gate (set -e). The
+# loop also serializes steps under `make -j check`: smoke builds and moves
+# bin/katamaran while `all` writes bin/, so overlapping steps race there.
 check:
 	go mod verify
-	$(MAKE) vet test smoke fuzz lint-shell lint-js lint-yaml all
+	@set -e; for step in vet test smoke fuzz lint-shell lint-js lint-yaml all; do \
+		start=$$(date +%s); \
+		$(MAKE) $$step; \
+		printf 'check: %s took %ss\n' "$$step" "$$(( $$(date +%s) - start ))" >&2; \
+	done
 
 # Preflight for a fresh clone: report EVERY missing or mismatched pinned
 # tool at once, instead of make check failing on one tool deep into the
@@ -282,38 +291,92 @@ smoke:
 fuzz:
 	go test ./... -run "^Fuzz" -count=1
 
-# Run actual fuzzing for 30s per target
-fuzz-long:
+# Run actual fuzzing for 30s per target. Each target is its own
+# prerequisite so `make -j4 fuzz-long` runs four targets at a time instead
+# of 29 serial 30s runs (~15 min wall). Targets write only their own
+# testdata/fuzz/<name>/ corpus on a crasher, so parallel targets never
+# share an output path. Serial `make fuzz-long` still runs every target
+# exactly once; -j only overlaps them.
+FUZZ_LONG_TARGETS := fuzz-qmp-ResponseUnmarshal fuzz-qmp-ClientProtocol \
+	fuzz-qmp-BlockJobInfoUnmarshal fuzz-qmp-MigrateInfoUnmarshal \
+	fuzz-qmp-ErrorFormat fuzz-qmp-ArgsSerialization \
+	fuzz-migration-FormatQEMUHost fuzz-migration-ParseCmdlineBytes \
+	fuzz-migration-FindSrcSandboxDir fuzz-migration-ParsePodRef \
+	fuzz-migration-TransformCmdline fuzz-migration-EmitVMConfigFrom \
+	fuzz-migration-RecordSandboxMatches fuzz-migration-ScanPodLogMarkers \
+	fuzz-hotplug-HasBlockdev fuzz-factory-WatcherScanMeta \
+	fuzz-orchestrator-ValidateSafeArgValue fuzz-orchestrator-ParseProgressFields \
+	fuzz-orchestrator-ParseInt64 fuzz-orchestrator-PhaseFromMarker \
+	fuzz-controller-SpecToRequest fuzz-dashboard-SplitTarget \
+	fuzz-dashboard-ValidTargetPort fuzz-dashboard-ValidFormValue \
+	fuzz-dashboard-HandleMigrate fuzz-dashboard-HandleStatus \
+	fuzz-sandboxpersist-FindSandboxPersist fuzz-orchestratorcmd-ReadRequest \
+	fuzz-mgr-HandleAdmit fuzz-shim-ValidAdoptedSandboxID \
+	fuzz-shim-DecodeAdoptedSandboxID
+
+fuzz-long: $(FUZZ_LONG_TARGETS)
+
+fuzz-qmp-ResponseUnmarshal:
 	go test ./internal/qmp/ -fuzz=FuzzResponseUnmarshal -fuzztime=30s
+fuzz-qmp-ClientProtocol:
 	go test ./internal/qmp/ -fuzz=FuzzClientProtocol -fuzztime=30s
+fuzz-qmp-BlockJobInfoUnmarshal:
 	go test ./internal/qmp/ -fuzz=FuzzBlockJobInfoUnmarshal -fuzztime=30s
+fuzz-qmp-MigrateInfoUnmarshal:
 	go test ./internal/qmp/ -fuzz=FuzzMigrateInfoUnmarshal -fuzztime=30s
+fuzz-qmp-ErrorFormat:
 	go test ./internal/qmp/ -fuzz=FuzzErrorFormat -fuzztime=30s
+fuzz-qmp-ArgsSerialization:
 	go test ./internal/qmp/ -fuzz=FuzzArgsSerialization -fuzztime=30s
+fuzz-migration-FormatQEMUHost:
 	go test ./internal/migration/ -fuzz=FuzzFormatQEMUHost -fuzztime=30s
+fuzz-migration-ParseCmdlineBytes:
 	go test ./internal/migration/ -fuzz=FuzzParseCmdlineBytes -fuzztime=30s
+fuzz-migration-FindSrcSandboxDir:
 	go test ./internal/migration/ -fuzz=FuzzFindSrcSandboxDir -fuzztime=30s
+fuzz-migration-ParsePodRef:
 	go test ./internal/migration/ -fuzz=FuzzParsePodRef -fuzztime=30s
+fuzz-migration-TransformCmdline:
 	go test ./internal/migration/ -fuzz=FuzzTransformCmdline -fuzztime=30s
+fuzz-migration-EmitVMConfigFrom:
 	go test ./internal/migration/ -fuzz=FuzzEmitVMConfigFrom -fuzztime=30s
+fuzz-migration-RecordSandboxMatches:
 	go test ./internal/migration/ -fuzz=FuzzRecordSandboxMatches -fuzztime=30s
+fuzz-migration-ScanPodLogMarkers:
 	go test ./internal/migration/ -fuzz=FuzzScanPodLogMarkers -fuzztime=30s
+fuzz-hotplug-HasBlockdev:
 	go test ./internal/hotplug/ -fuzz=FuzzHasBlockdev -fuzztime=30s
+fuzz-factory-WatcherScanMeta:
 	go test ./internal/factory/ -fuzz=FuzzWatcherScanMeta -fuzztime=30s
+fuzz-orchestrator-ValidateSafeArgValue:
 	go test ./internal/orchestrator/ -fuzz=FuzzValidateSafeArgValue -fuzztime=30s
+fuzz-orchestrator-ParseProgressFields:
 	go test ./internal/orchestrator/ -fuzz=FuzzParseProgressFields -fuzztime=30s
+fuzz-orchestrator-ParseInt64:
 	go test ./internal/orchestrator/ -fuzz=FuzzParseInt64 -fuzztime=30s
+fuzz-orchestrator-PhaseFromMarker:
 	go test ./internal/orchestrator/ -fuzz=FuzzPhaseFromMarker -fuzztime=30s
+fuzz-controller-SpecToRequest:
 	go test ./internal/controller/ -fuzz=FuzzSpecToRequest -fuzztime=30s
+fuzz-dashboard-SplitTarget:
 	go test ./internal/dashboard/ -fuzz=FuzzSplitTarget -fuzztime=30s
+fuzz-dashboard-ValidTargetPort:
 	go test ./internal/dashboard/ -fuzz=FuzzValidTargetPort -fuzztime=30s
+fuzz-dashboard-ValidFormValue:
 	go test ./internal/dashboard/ -fuzz=FuzzValidFormValue -fuzztime=30s
+fuzz-dashboard-HandleMigrate:
 	go test ./internal/dashboard/ -fuzz=FuzzHandleMigrate -fuzztime=30s
+fuzz-dashboard-HandleStatus:
 	go test ./internal/dashboard/ -fuzz=FuzzHandleStatus -fuzztime=30s
+fuzz-sandboxpersist-FindSandboxPersist:
 	go test ./internal/sandboxpersist/ -fuzz=FuzzFindSandboxPersist -fuzztime=30s
+fuzz-orchestratorcmd-ReadRequest:
 	go test ./cmd/katamaran-orchestrator/ -fuzz=FuzzReadRequest -fuzztime=30s
+fuzz-mgr-HandleAdmit:
 	go test ./internal/mgr/ -fuzz=FuzzHandleAdmit -fuzztime=30s
+fuzz-shim-ValidAdoptedSandboxID:
 	go test ./cmd/containerd-shim-katamaran-adopted-v2/ -fuzz=FuzzValidAdoptedSandboxID -fuzztime=30s
+fuzz-shim-DecodeAdoptedSandboxID:
 	go test ./cmd/containerd-shim-katamaran-adopted-v2/ -fuzz=FuzzDecodeAdoptedSandboxID -fuzztime=30s
 
 CE ?= $(shell command -v podman 2>/dev/null || echo docker)
