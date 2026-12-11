@@ -153,6 +153,10 @@ fuzz-long:
 	go test ./internal/migration/ -fuzz=FuzzFindSrcSandboxDir -fuzztime=30s
 	go test ./internal/migration/ -fuzz=FuzzParsePodRef -fuzztime=30s
 	go test ./internal/orchestrator/ -fuzz=FuzzValidateSafeArgValue -fuzztime=30s
+	go test ./internal/orchestrator/ -fuzz=FuzzParseProgressFields -fuzztime=30s
+	go test ./internal/orchestrator/ -fuzz=FuzzParseInt64 -fuzztime=30s
+	go test ./internal/orchestrator/ -fuzz=FuzzPhaseFromMarker -fuzztime=30s
+	go test ./internal/controller/ -fuzz=FuzzSpecToRequest -fuzztime=30s
 	go test ./internal/dashboard/ -fuzz=FuzzSplitTarget -fuzztime=30s
 	go test ./internal/dashboard/ -fuzz=FuzzValidTargetPort -fuzztime=30s
 	go test ./internal/dashboard/ -fuzz=FuzzValidFormValue -fuzztime=30s
