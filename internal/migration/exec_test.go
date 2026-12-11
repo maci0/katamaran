@@ -2,8 +2,10 @@ package migration
 
 import (
 	"context"
+	"fmt"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -133,5 +135,34 @@ func TestRunCmdInNetns_WithNetns(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "nsenter") {
 		t.Fatalf("expected nsenter-related error, got: %v", err)
+	}
+}
+
+// TestCappedCommandOutputConcurrentStdoutStderr pins the os/exec contract
+// runCmd relies on: Stdout and Stderr pointing at one writer means two
+// copying goroutines call Write concurrently. Without serialisation the
+// strings.Builder appends race and the truncated flag is torn, corrupting
+// the captured output (and tripping -race).
+func TestCappedCommandOutputConcurrentStdoutStderr(t *testing.T) {
+	t.Parallel()
+	var out cappedCommandOutput
+	const writers = 4
+	const perLoop = 100
+	var wg sync.WaitGroup
+	for w := range writers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range perLoop {
+				_, _ = out.Write([]byte(fmt.Sprintf("w%d-%d\n", w, i)))
+			}
+		}()
+	}
+	wg.Wait()
+	got := out.String()
+	for w := range writers {
+		if want := fmt.Sprintf("w%d-0\n", w); !strings.Contains(got, want) {
+			t.Fatalf("output missing %q (concurrent Write corrupted buffer): %q", want, got[:200])
+		}
 	}
 }

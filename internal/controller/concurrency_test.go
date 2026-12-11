@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/maci0/katamaran/internal/orchestrator"
+
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -200,4 +202,53 @@ func TestShouldDenyPodCreateConcurrent(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+// TestUpdateProgressMetricsConcurrentSameID hammers the load-modify-store
+// in updateProgressMetrics from many goroutines on one ID. Without the
+// serialising mutex two writers can interleave Load/Store and the second
+// Store resurrects a stale entry, clobbering the first writer's non-zero
+// fields so the high-water values are lost (sync.Map only makes each
+// Load/Store individually safe, not the RMW).
+func TestUpdateProgressMetricsConcurrentSameID(t *testing.T) {
+	const id = "id-progress-concurrent"
+	t.Cleanup(func() { migrationProgress.Delete(id) })
+
+	const writers = 8
+	const perLoop = 200
+	var wg sync.WaitGroup
+	for w := range writers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range perLoop {
+				updateProgressMetrics(orchestrator.StatusUpdate{
+					ID: id, Phase: orchestrator.PhaseTransferring,
+					RAMTransferred: int64(i + 1), RAMTotal: int64(w + 1),
+					DowntimeMS: int64(i + 1), RTTMS: int64(w + 1),
+				})
+			}
+		}()
+	}
+	for range 2 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range perLoop {
+				_ = MigrationProgressSnapshot()
+			}
+		}()
+	}
+	wg.Wait()
+
+	e, ok := MigrationProgressSnapshot()[id]
+	if !ok {
+		t.Fatalf("snapshot missing entry for %q", id)
+	}
+	if e.RAMTransferred == 0 || e.RAMTotal == 0 || e.DowntimeMS == 0 || e.RTTMS == 0 {
+		t.Fatalf("entry = %+v, want every field set by some writer (torn write lost a field)", e)
+	}
+	if e.Phase != "transferring" {
+		t.Fatalf("phase = %q, want transferring", e.Phase)
+	}
 }

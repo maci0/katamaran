@@ -76,6 +76,18 @@ var (
 // this map via MigrationProgressSnapshot and emits labeled gauges.
 var migrationProgress sync.Map // map[string]MigrationProgressEntry
 
+// migrationProgressMu serialises updateProgressMetrics' load-modify-store
+// sequence. sync.Map makes each Load/Store individually safe, but the RMW
+// as a whole is not: two dispatch/recover goroutines for the same ID could
+// interleave Load/Store and let the second Store resurrect a stale entry,
+// clobbering the first update's non-zero fields (high-water semantics).
+// Which interleavings can pair two writers on one ID? Two CRs bound to the
+// same orchestrator ID via joinInFlight, or a metrics scrape racing a
+// dispatch goroutine still draining a shared updates channel. The lock is
+// held only for the map RMW (no I/O, no callbacks), so it cannot invert
+// Reconciler.mu (never taken here) or block the /metrics Range for long.
+var migrationProgressMu sync.Mutex
+
 // MigrationProgressEntry holds per-migration metrics for Prometheus export.
 type MigrationProgressEntry struct {
 	Phase             string
@@ -91,6 +103,8 @@ func updateProgressMetrics(u orchestrator.StatusUpdate) {
 	if id == "" {
 		return
 	}
+	migrationProgressMu.Lock()
+	defer migrationProgressMu.Unlock()
 	var e MigrationProgressEntry
 	if v, ok := migrationProgress.Load(id); ok {
 		e = v.(MigrationProgressEntry)

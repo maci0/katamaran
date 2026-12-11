@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os/exec"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 )
@@ -14,11 +15,19 @@ import (
 const maxCommandOutputBytes = 64 * 1024
 
 type cappedCommandOutput struct {
+	// os/exec may call Write concurrently when Stdout and Stderr point at
+	// the same writer (runCmd does exactly that): each stream gets its own
+	// copying goroutine in os/exec. strings.Builder is not safe for
+	// concurrent use and Write/String must be serialised or the interleaved
+	// appends corrupt the buffer and race the truncated flag.
+	mu        sync.Mutex
 	b         strings.Builder
 	truncated bool
 }
 
 func (o *cappedCommandOutput) Write(p []byte) (int, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
 	if remaining := maxCommandOutputBytes - o.b.Len(); remaining > 0 {
 		if len(p) > remaining {
 			_, _ = o.b.Write(p[:remaining])
@@ -33,6 +42,8 @@ func (o *cappedCommandOutput) Write(p []byte) (int, error) {
 }
 
 func (o *cappedCommandOutput) String() string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
 	// Command output is arbitrary bytes, not necessarily UTF-8. Trim the
 	// partial rune at the byte cap first (sanitizing first would turn it
 	// into a spurious U+FFFD), then replace any remaining invalid bytes
