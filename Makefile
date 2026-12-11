@@ -42,8 +42,15 @@ export GOARCH ?= $(shell go env GOARCH)
 # No --dirty: the version stamp must not change when a tracked file is
 # edited between two builds of the same commit, or the same source
 # produces different binaries. -buildvcs=false already keeps VCS state
-# out; --dirty would reintroduce it through ldflags.
-VERSION ?= $(shell git describe --tags --always 2>/dev/null || echo dev)
+# out; --dirty would reintroduce it through ldflags. --exact-match keeps
+# the stamp a pure function of the commit: only a tag pointing exactly
+# at HEAD stamps the binary (the release case, matching release.yml's
+# VERSION=$(github.ref_name)); every other commit stamps the in-tree
+# buildinfo.Version default, so `git describe --tags --always` cannot
+# mint a different binary when a later tag is fetched between builds of
+# the same commit (describe distance to v0.9.0 changes, exact-match
+# does not). VERSION remains overridable (`make build-x VERSION=v1`).
+VERSION ?= $(shell git describe --tags --exact-match 2>/dev/null || grep '^var Version =' internal/buildinfo/buildinfo.go | cut -d'"' -f2)
 LDFLAGS := -X github.com/maci0/katamaran/internal/buildinfo.Version=$(VERSION)
 
 # Every binary is the main package of cmd/<name>/ and lands in bin/<name>, so
@@ -206,7 +213,11 @@ check: check-go
 # changes no machine state. Reuses the per-tool check-* targets' rules by
 # calling them and collecting exit codes; the version strings printed by
 # those targets are the actionable fix hints. A failure here means the
-# matching lint/test target will fail the same way.
+# matching lint/test target will fail the same way. check-go is in the
+# loop so doctor enforces the exact GO_PIN check-go requires, not just
+# go.mod's floor: check-go owns the go presence + version message, so
+# the old inline `go version` probe (which printed `ok` for any compiler
+# satisfying the floor, e.g. go1.26.12 on a go1.27.5-pinned tree) is gone.
 doctor:
 	@status=0; \
 	for t in check-go check-node check-race check-shellcheck check-yamllint check-biome; do \
@@ -218,11 +229,6 @@ doctor:
 			status=1; \
 		fi; \
 	done; \
-	if command -v go >/dev/null 2>&1; then \
-		printf 'ok      go %s (go.mod requires %s; GOTOOLCHAIN=local pins builds to it)\n' "$$(go version | sed 's/.*go//;s/ .*//')" "$$(sed -n 's/^go //p' go.mod)"; \
-	else \
-		printf 'MISSING go (not on PATH); install the pinned version (see check-go above)\n'; status=1; \
-	fi; \
 	if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then \
 		printf 'ok      git work tree (vet/lint targets list files via git ls-files)\n'; \
 	else \
