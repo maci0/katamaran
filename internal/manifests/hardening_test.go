@@ -49,13 +49,33 @@ var runAsRootContainers = map[string]map[string]bool{
 	"deploy/daemonset.yaml": {"keepalive": true},
 }
 
+// writableRootFSContainers are non-privileged containers that must keep a
+// writable root filesystem by design: the demo/minikube-test nginx writes
+// its pid and temp bodies under /var/cache/nginx. Every other
+// non-privileged container must declare readOnlyRootFilesystem: true;
+// writable paths they need go through volumes (the factory socket dir and
+// the pause holders' mounts), not the container layer.
+var writableRootFSContainers = map[string]map[string]bool{
+	"demo/nginx-kata.yaml": {"nginx": true},
+}
+
+// capabilitiesAddAllowlist names the capabilities a non-privileged
+// container may add, keyed by file+name like privilegedContainers: each
+// entry documents why the default set is insufficient (nginx master binds
+// :80 and drops privileges for workers). A new `add` anywhere else fails
+// here instead of silently widening a container's capability set.
+var capabilitiesAddAllowlist = map[string]map[string][]string{
+	"demo/nginx-kata.yaml": {"nginx": {"CHOWN", "NET_BIND_SERVICE", "SETGID", "SETUID"}},
+}
+
 // TestWorkloadsDeclareHardening pins the container-native floor: every
 // container in the tree has resource requests and limits, an
-// allowPrivilegeEscalation=false securityContext, and a seccomp profile
-// (pod- or container-level). Privileged containers are allowlisted above;
-// the node-agent image (deploy/daemonset.yaml keepalive/factory, root by
-// design) opts out of runAsNonRoot. A workload that lacks the floor
-// schedules as zero-resource and runs with default privileges.
+// allowPrivilegeEscalation=false securityContext, a seccomp profile
+// (pod- or container-level), capabilities.drop: ["ALL"], and
+// readOnlyRootFilesystem: true. Privileged containers are allowlisted
+// above; the node-agent image (deploy/daemonset.yaml keepalive/factory,
+// root by design) opts out of runAsNonRoot. A workload that lacks the
+// floor schedules as zero-resource and runs with default privileges.
 func TestWorkloadsDeclareHardening(t *testing.T) {
 	checked := 0
 	for _, path := range manifestFiles(t) {
@@ -124,6 +144,43 @@ func TestWorkloadsDeclareHardening(t *testing.T) {
 								t.Errorf("%s: no seccompProfile at pod or container level", where)
 							}
 						}
+						dropsALL := false
+						if drops, found, _ := unstructured.NestedSlice(csc, "capabilities", "drop"); found {
+							for _, d := range drops {
+								if ds, _ := d.(string); ds == "ALL" {
+									dropsALL = true
+								}
+							}
+						}
+						if !dropsALL {
+							t.Errorf("%s: capabilities.drop does not include ALL; default capabilities widen the attack surface", where)
+						}
+						if adds, found, _ := unstructured.NestedSlice(csc, "capabilities", "add"); found && len(adds) > 0 {
+							allowed := capabilitiesAddAllowlist[rel][name]
+							got := make([]string, 0, len(adds))
+							for _, a := range adds {
+								if s, _ := a.(string); s != "" {
+									got = append(got, s)
+								}
+							}
+							mismatch := len(got) != len(allowed)
+							if !mismatch {
+								for i, s := range got {
+									if s != allowed[i] {
+										mismatch = true
+										break
+									}
+								}
+							}
+							if mismatch {
+								t.Errorf("%s: capabilities.add %v not in the documented allowlist %v; add an entry with a reason or drop the capability", where, got, allowed)
+							}
+						}
+						if !writableRootFSContainers[rel][name] {
+							if v, ok := csc["readOnlyRootFilesystem"].(bool); !ok || !v {
+								t.Errorf("%s: readOnlyRootFilesystem not true; writable paths belong on volumes", where)
+							}
+						}
 					}
 					res, _, _ := unstructured.NestedMap(c, "resources")
 					for _, part := range []string{"requests", "limits"} {
@@ -150,6 +207,7 @@ func TestWorkloadsDeclareHardening(t *testing.T) {
 // manifest file so a new token-free pod cannot hide behind a name.
 func TestPodsWithoutAPIServerMountNoToken(t *testing.T) {
 	tokenFreePods := map[string]map[string]bool{
+		"deploy/daemonset.yaml":             {"katamaran-deploy": true},
 		"scripts/manifests/pod-src.yaml":    {"kata-src": true},
 		"scripts/manifests/pod-dest.yaml":   {"mig-helper": true},
 		"scripts/manifests/nfs-server.yaml": {"nfs-server": true},
@@ -162,13 +220,25 @@ func TestPodsWithoutAPIServerMountNoToken(t *testing.T) {
 			continue
 		}
 		for _, obj := range decodeAll(t, path) {
-			if obj.GetKind() != "Pod" || !tokenFreePods[rel][obj.GetName()] {
+			var podSpec map[string]any
+			switch obj.GetKind() {
+			case "Pod":
+				if !tokenFreePods[rel][obj.GetName()] {
+					continue
+				}
+				podSpec, _, _ = unstructured.NestedMap(obj.Object, "spec")
+			case "DaemonSet":
+				if !tokenFreePods[rel][obj.GetName()] {
+					continue
+				}
+				podSpec, _, _ = unstructured.NestedMap(obj.Object, "spec", "template", "spec")
+			default:
 				continue
 			}
 			checked++
-			if v, found, _ := unstructured.NestedBool(obj.Object, "spec", "automountServiceAccountToken"); !found || v {
-				t.Errorf("%s: Pod %s does not set automountServiceAccountToken: false; it mounts the default SA token it never uses",
-					rel, obj.GetName())
+			if v, found, _ := unstructured.NestedBool(podSpec, "automountServiceAccountToken"); !found || v {
+				t.Errorf("%s: %s %s does not set automountServiceAccountToken: false; it mounts the default SA token it never uses",
+					rel, obj.GetKind(), obj.GetName())
 			}
 		}
 	}

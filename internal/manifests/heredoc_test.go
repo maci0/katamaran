@@ -149,10 +149,22 @@ func splitYAMLDocs(t *testing.T, text string) []*unstructured.Unstructured {
 
 func checkHeredocPod(t *testing.T, rel, name string, obj *unstructured.Unstructured) {
 	t.Helper()
+	// Same recommended-label floor as file manifests
+	// (TestWorkloadsDeclareRecommendedLabels): an inline pod a selector
+	// targets by these keys must not drop them silently.
+	for _, key := range []string{"app.kubernetes.io/name", "app.kubernetes.io/version", "app.kubernetes.io/component", "app.kubernetes.io/part-of", "app.kubernetes.io/managed-by"} {
+		if obj.GetLabels()[key] == "" {
+			t.Errorf("%s heredoc Pod %s metadata.labels lacks %s", rel, name, key)
+		}
+	}
 	spec, _, _ := unstructured.NestedMap(obj.Object, "spec")
 	podSCPresent := false
 	if _, found, _ := unstructured.NestedMap(spec, "securityContext", "seccompProfile"); found {
 		podSCPresent = true
+	}
+	podNonRoot := false
+	if v, found, _ := unstructured.NestedBool(spec, "securityContext", "runAsNonRoot"); found && v {
+		podNonRoot = true
 	}
 	if v, found, _ := unstructured.NestedBool(spec, "automountServiceAccountToken"); !found || v {
 		t.Errorf("%s heredoc Pod %s: automountServiceAccountToken is not false; these one-shot pods never call the apiserver as themselves", rel, name)
@@ -174,6 +186,17 @@ func checkHeredocPod(t *testing.T, rel, name string, obj *unstructured.Unstructu
 			sc, _, _ := unstructured.NestedMap(c, "securityContext")
 			priv, _, _ := unstructured.NestedBool(sc, "privileged")
 			if !priv {
+				// kata-test's nginx master binds :80 as root (mirrors
+				// demo/nginx-kata.yaml, runAsRootContainers): runAsNonRoot
+				// deliberately unset there, exempt here by pod name.
+				if v, found, _ := unstructured.NestedBool(sc, "runAsNonRoot"); name != "kata-test" && (!found || !v) && !podNonRoot {
+					t.Errorf("%s heredoc Pod %s container %q: runAsNonRoot not true at pod or container level", rel, name, cname)
+				}
+				// kata-test mirrors demo/nginx-kata.yaml: nginx writes its pid
+				// and temp bodies under /var/cache/nginx, so root stays writable.
+				if v, found, _ := unstructured.NestedBool(sc, "readOnlyRootFilesystem"); name != "kata-test" && (!found || !v) {
+					t.Errorf("%s heredoc Pod %s container %q: readOnlyRootFilesystem not true; writable paths belong on volumes", rel, name, cname)
+				}
 				if v, found, _ := unstructured.NestedBool(sc, "allowPrivilegeEscalation"); !found {
 					t.Errorf("%s heredoc Pod %s container %q: no allowPrivilegeEscalation; every other pod in the tree pins it", rel, name, cname)
 				} else if v {
@@ -189,6 +212,22 @@ func checkHeredocPod(t *testing.T, rel, name string, obj *unstructured.Unstructu
 				}
 				if !dropsAll {
 					t.Errorf("%s heredoc Pod %s container %q: capabilities.drop does not include ALL", rel, name, cname)
+				}
+				// capabilities.add needs a documented reason, same floor as
+				// file manifests: kata-test's nginx caps mirror
+				// demo/nginx-kata.yaml (bind :80, drop to worker uid).
+				if adds, found, _ := unstructured.NestedSlice(sc, "capabilities", "add"); found && len(adds) > 0 {
+					allowed := map[string]bool{}
+					if name == "kata-test" && cname == "nginx" {
+						for _, a := range []string{"CHOWN", "NET_BIND_SERVICE", "SETGID", "SETUID"} {
+							allowed[a] = true
+						}
+					}
+					for _, a := range adds {
+						if s, _ := a.(string); !allowed[s] {
+							t.Errorf("%s heredoc Pod %s container %q: capabilities.add %q has no documented allowlist entry", rel, name, cname, s)
+						}
+					}
 				}
 			}
 			_, ctrSeccomp := sc["seccompProfile"]

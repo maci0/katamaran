@@ -307,6 +307,13 @@ kind: Pod
 metadata:
   name: kata-test
   namespace: default
+  labels:
+    app: nginx
+    app.kubernetes.io/name: nginx
+    app.kubernetes.io/version: v0.9.0
+    app.kubernetes.io/component: web
+    app.kubernetes.io/part-of: katamaran-demo
+    app.kubernetes.io/managed-by: kubectl
 spec:
   runtimeClassName: kata-qemu
   terminationGracePeriodSeconds: 30

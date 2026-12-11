@@ -611,6 +611,13 @@ kind: Pod
 metadata:
   name: ${STAGER_POD}
   namespace: kube-system
+  labels:
+    app: katamaran-cmdline-stager
+    app.kubernetes.io/name: katamaran
+    app.kubernetes.io/version: v0.9.0
+    app.kubernetes.io/component: cmdline-stager
+    app.kubernetes.io/part-of: katamaran
+    app.kubernetes.io/managed-by: kubectl
 spec:
   nodeName: ${DEST_NODE}
   restartPolicy: Never
