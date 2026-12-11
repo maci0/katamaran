@@ -5,7 +5,7 @@ prerequisites (Go 1.27.5 from `GO_PIN` in the Makefile, Node from `.node-version
 Biome from `biome.json`, yamllint 1.38.0), then:
 
 ```bash
-go mod download  # once per clone: builds are GOPROXY=off and never fetch
+GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=https://proxy.golang.org,direct GOSUMDB=sum.golang.org GOPRIVATE=off GOTOOLCHAIN=local go mod download  # once per clone: builds are GOPROXY=off and never fetch (bare form can edit go.mod/go.sum; see docs/TESTING.md)
 make doctor      # optional: every missing/mismatched pinned tool at once
 make check       # module verify, vet, race tests, smoke, fuzz seeds, shell/JS/YAML lint, builds
 make help        # every target

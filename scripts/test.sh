@@ -49,6 +49,25 @@ else
 fi
 readonly GO_CMD
 
+# Mirror `make check-go`: the gate pins one exact compiler (GO_PIN in the
+# Makefile, also the Dockerfile golang: tags) because go.mod's `go` is only
+# a floor and two hosts satisfying it produce different binaries. Smoke
+# runs the same vet/build as `make check`, so it must fail loud on a
+# version mismatch too instead of passing on a compiler `make check`
+# rejects -- that divergence is exactly how a contributor ends up with a
+# green smoke run and a red gate.
+GO_PIN="$(sed -n 's/^GO_PIN[[:space:]]*[:?]*=[[:space:]]*//p' "${PROJECT_ROOT}/Makefile" | head -n 1)"
+GO_VERSION="$("${GO_CMD}" env GOVERSION 2>/dev/null | sed 's/^go//')"
+if [[ -z "${GO_PIN}" ]]; then
+    echo "Error: could not read GO_PIN from ${PROJECT_ROOT}/Makefile." >&2
+    exit 1
+fi
+if [[ "${GO_VERSION}" != "${GO_PIN}" ]]; then
+    echo "Error: go version mismatch: PATH has go${GO_VERSION:-unknown}, the build pins go${GO_PIN} (GO_PIN in the Makefile; golang:${GO_PIN} in the Dockerfiles)." >&2
+    echo "  install go${GO_PIN} exactly, or run \`make doctor\` for every pinned tool at once (see docs/TESTING.md)." >&2
+    exit 1
+fi
+
 PASS=0
 FAIL=0
 # Skipped checks print in the summary, never silent: a check that did not
