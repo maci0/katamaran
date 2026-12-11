@@ -97,6 +97,12 @@ type nativeRun struct {
 	dispOnce   sync.Once
 	dispDone   bool
 
+	// srcPodName caches the source pod resolved by tailProgress /
+	// stageThenStartDest (guarded by resultMu) so succeededUpdate's
+	// final scrape fetches its log directly instead of re-running the
+	// pod-resolution wait inside its 5s budget.
+	srcPodName string
+
 	// resultMu guards the fields below. tailProgress writes them when it
 	// scrapes a KATAMARAN_RESULT marker; poll reads them when emitting
 	// PhaseSucceeded so the final StatusUpdate carries actual downtime
@@ -450,6 +456,9 @@ func (n *native) stageThenStartDest(ctx context.Context, id MigrationID, run *na
 		fail(fmt.Errorf("locate source pod: %w", err))
 		return
 	}
+	run.resultMu.Lock()
+	run.srcPodName = srcPod
+	run.resultMu.Unlock()
 	patched, err := injectReplayFromPod(destJob, PodRef{Namespace: n.namespace, Name: srcPod})
 	if err != nil {
 		slog.Error("Cmdline replay failed: patching dest job command", "migration_id", id, "dest_job", destJob.Name, "error", err)
