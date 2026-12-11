@@ -3,6 +3,7 @@ package signalctx
 import (
 	"os"
 	"os/signal"
+	"runtime"
 	"syscall"
 	"testing"
 	"time"
@@ -13,6 +14,15 @@ import (
 // releases the signal so a later one is delivered to whoever asks for it
 // instead of being swallowed by the handler Notify installed.
 func TestNotify(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		// os.Process.Signal only supports Kill on Windows (exec_windows.go
+		// returns Errno(EWINDOWS) for every other signal), so a
+		// self-sent SIGTERM can never cancel ctx: the failure would be
+		// a 5s timeout, not the contract violation this test pins.
+		// signal.NotifyContext itself compiles and vets for Windows
+		// (the dev-host cross-build CI checks); only delivery is absent.
+		t.Skip("SIGTERM delivery via Process.Signal is not implemented on Windows")
+	}
 	released := make(chan struct{})
 	ctx, stop := notify(func() { close(released) })
 	defer stop()
