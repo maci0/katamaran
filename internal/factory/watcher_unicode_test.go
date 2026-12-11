@@ -12,7 +12,7 @@ import (
 // identical bytes must not be offered again (the seen-set is keyed on
 // the NFC-normalized path, so the hash fast-path hits).
 func TestWatcherScanNFDThenNFCOffersOnce(t *testing.T) {
-	t.Parallel()
+	// Not parallel: fOffered is package-global and other parallel tests offer too.
 	dir := t.TempDir()
 	srv := NewServer()
 	watcher := NewWatcher(dir, srv)
