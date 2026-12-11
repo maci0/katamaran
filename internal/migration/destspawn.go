@@ -1145,7 +1145,11 @@ func readCmdlineFile(path string) ([]string, error) {
 // parseCmdlineBytes accepts either NUL-delimited (`/proc/<pid>/cmdline` raw)
 // or newline-delimited (post-`tr '\0' '\n'`) cmdline data. NUL takes
 // precedence: if the buffer contains any NUL byte it is split on NUL, else
-// on newline.
+// on newline. The NUL form is verbatim (kernel argv may legally contain a
+// trailing CR in a value). The newline form strips one trailing CR per
+// field: that form travels through text copies (kubectl cp, a Windows
+// checkout of the captured file) that translate LF to CRLF, and a CR
+// suffix would corrupt every token (binary name, flags, paths) on replay.
 func parseCmdlineBytes(data []byte) []string {
 	if bytes.IndexByte(data, 0) >= 0 {
 		return strings.Split(strings.TrimSuffix(string(data), "\x00"), "\x00")
@@ -1153,6 +1157,7 @@ func parseCmdlineBytes(data []byte) []string {
 	parts := strings.Split(string(data), "\n")
 	out := make([]string, 0, len(parts))
 	for _, p := range parts {
+		p = strings.TrimSuffix(p, "\r")
 		if p == "" {
 			continue
 		}
@@ -1230,7 +1235,28 @@ func captureSourceCmdline(qemuPID int, outPath string) error {
 	if err := os.Rename(tmpPath, outPath); err != nil {
 		return fmt.Errorf("publish %s: %w", outPath, err)
 	}
+	// Flush the directory entry so the rename survives a node crash, the
+	// same durability contract migrationmeta.WriteMigrationMetaFile gives
+	// its publish. Without it a crash can lose the rename while the file
+	// contents stay synced.
+	if err := syncDir(dir); err != nil {
+		return fmt.Errorf("sync directory %s after publishing %s: %w", dir, outPath, err)
+	}
 	return nil
+}
+
+// syncDir flushes a directory entry so a completed rename survives a crash.
+func syncDir(dir string) error {
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	syncErr := d.Sync()
+	closeErr := d.Close()
+	if syncErr != nil {
+		return syncErr
+	}
+	return closeErr
 }
 
 // findSrcSandboxDir scans the captured cmdline for the source's

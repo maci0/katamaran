@@ -7,9 +7,10 @@ import (
 
 // FuzzParseCmdlineBytes hammers the raw-byte cmdline splitter, which consumes
 // untrusted /proc/<pid>/cmdline content and captured cmdline files. The
-// delimiter rule (NUL
-// wins over newline) is asserted so a regression that picks the wrong
-// separator is caught instead of silently mangling argv.
+// delimiter rule (NUL wins over newline) is asserted so a regression that
+// picks the wrong separator is caught instead of silently mangling argv.
+// The newline form additionally strips one trailing CR per field (a text
+// copy that translated LF to CRLF must not corrupt every token).
 func FuzzParseCmdlineBytes(f *testing.F) {
 	seeds := [][]byte{
 		nil,
@@ -37,6 +38,9 @@ func FuzzParseCmdlineBytes(f *testing.F) {
 			for _, a := range args {
 				if a == "" {
 					t.Fatalf("parseCmdlineBytes emitted an empty newline field for %q", data)
+				}
+				if strings.HasSuffix(a, "\r") {
+					t.Fatalf("parseCmdlineBytes left a CR suffix on newline field %q for %q", a, data)
 				}
 			}
 		}

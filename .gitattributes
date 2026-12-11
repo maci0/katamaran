@@ -31,6 +31,23 @@ Makefile       text eol=lf
 Dockerfile     text eol=lf
 Dockerfile.*   text eol=lf
 
-# Binary artifacts: never normalize.
+# Binary artifacts: never normalize. A binary that only gets
+# `* text=auto` is still a CRLF-corruption risk on a Windows checkout
+# with core.autocrlf=true: git's text=auto heuristic sniffs the first
+# buffer for NULs, so binaries without early NULs can be rewritten.
+# These extensions are produced or consumed by the build (ISO/module
+# builds, test disk images) and must round-trip byte-identically.
 *.png  binary
 *.tar  binary
+*.tgz  binary
+*.gz   binary
+*.xz   binary
+*.zst  binary
+*.zip  binary
+*.iso  binary
+*.qcow2 binary
+*.img  binary
+*.ko   binary
+*.so   binary
+*.o    binary
+*.a    binary

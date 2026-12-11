@@ -578,8 +578,10 @@ if [[ "${STORAGE}" == "nfs" ]]; then
         node_exec "${node}" "${SUDO} mkdir -p ${NFS_MNT}"
         # Rerun-safe: an e2e retry after a partial run finds the mountpoint
         # already mounted, where a bare mount fails with "already mounted"
-        # (and the vers=4 fallback then fails too). mountpoint -q converges.
-        if node_exec "${node}" "${SUDO} mountpoint -q ${NFS_MNT}"; then
+        # (and the vers=4 fallback then fails too). Converges by probing
+        # /proc/mounts in POSIX sh (busybox has no `mountpoint` and no
+        # standalone test; `[ - ]` against the mounts table is portable).
+        if node_exec "${node}" "grep -qs ' ${NFS_MNT} ' /proc/mounts"; then
             success "NFS already mounted on ${node}, skipping mount"
             continue
         fi
@@ -595,7 +597,7 @@ if [[ "${STORAGE}" == "nfs" ]]; then
 
     # Create the shared data disk on NFS (visible from both nodes).
     NFS_DISK_IMG="${NFS_MNT}/shared-disk.img"
-    node_exec "${NODE1}" "${SUDO} truncate -s 64M ${NFS_DISK_IMG}"
+    make_sparse_file "${NODE1}" "${NFS_DISK_IMG}"
     success "Shared disk image created on NFS: ${NFS_DISK_IMG}"
 fi
 
@@ -609,7 +611,13 @@ if [[ "${TCG}" == "true" ]]; then SRC_POD_TIMEOUT=600s; fi
 if ! kubectl --context "${CTX}" wait --for=condition=Ready pod/kata-src --timeout="${SRC_POD_TIMEOUT}"; then
     error "Source pod failed to become Ready. Collecting diagnostics..."
     kubectl --context "${CTX}" --request-timeout=20s describe pod kata-src 2>&1 | tail -30
-    node_exec "${NODE1}" "${SUDO} journalctl --no-pager -u containerd --since '5 minutes ago' 2>&1 | grep -iE 'kata|qemu|kvm|error|fail' | tail -20" || true
+    # journalctl exists only on systemd hosts (minikube); kind nodes are
+    # Alpine/busybox with no journal. Probe first so the kind path does
+    # not print a spurious "not found" (the || true already swallowed it,
+    # but the probe keeps the output honest).
+    if node_exec "${NODE1}" "command -v journalctl >/dev/null 2>&1"; then
+        node_exec "${NODE1}" "${SUDO} journalctl --no-pager -u containerd --since '5 minutes ago' 2>&1 | grep -iE 'kata|qemu|kvm|error|fail' | tail -n 20" || true
+    fi
     exit 1
 fi
 SRC_POD_IP=$(kubectl --context "${CTX}" get pod kata-src -o jsonpath='{.status.podIP}')
@@ -636,7 +644,7 @@ SRC_SANDBOX_ID=$(basename "${SRC_SANDBOX_DIR}")
 if [[ "${STORAGE}" == "local" ]]; then
     log "Creating local data disk for source QEMU..."
     SRC_DISK_IMG="/tmp/kata-src-data-$$.img"
-    node_exec "${NODE1}" "${SUDO} truncate -s 64M ${SRC_DISK_IMG}"
+    make_sparse_file "${NODE1}" "${SRC_DISK_IMG}"
     qmp_hotplug_disk "${NODE1}" "${SRC_SOCK}" "${SRC_DISK_IMG}"
     success "Source data disk hotplugged: ${SRC_DISK_IMG}"
 elif [[ "${STORAGE}" == "nfs" ]]; then
@@ -674,10 +682,18 @@ fi
 DST_POD_IP=$(kubectl --context "${CTX}" get pod mig-helper -o jsonpath='{.status.podIP}')
 success "Helper pod IP: ${DST_POD_IP}"
 
-# Get the helper container's PID for nsenter.
+# Get the helper container's PID for nsenter. Two node_exec calls and no
+# xargs: kind nodes are Alpine/busybox, and `xargs -I{}` is a GNU
+# replace-string extension busybox does not implement the same way, so
+# the pid lookup failed there even though it worked on minikube hosts.
 MIG_HELPER_PID=""
 for ((i = 0; i < 15; i++)); do
-    MIG_HELPER_PID=$(node_exec "${NODE2}" "${SUDO} crictl ps -q --label io.kubernetes.pod.name=mig-helper 2>/dev/null | head -1 | xargs -I{} ${SUDO} crictl inspect -o go-template --template '{{.info.pid}}' {} 2>/dev/null" 2>/dev/null || true)
+    HELPER_ID=$(node_exec "${NODE2}" "${SUDO} crictl ps -q --label io.kubernetes.pod.name=mig-helper 2>/dev/null | head -n 1" 2>/dev/null || true)
+    if [[ -n "${HELPER_ID}" ]]; then
+        MIG_HELPER_PID=$(node_exec "${NODE2}" "${SUDO} crictl inspect -o go-template --template '{{.info.pid}}' ${HELPER_ID} 2>/dev/null" 2>/dev/null || true)
+    else
+        MIG_HELPER_PID=""
+    fi
     if [[ -n "${MIG_HELPER_PID}" && "${MIG_HELPER_PID}" =~ ^[0-9]+$ ]]; then break; fi
     sleep 1
 done
@@ -823,7 +839,7 @@ success "Destination QEMU started. QMP: ${DST_SOCK}"
 if [[ "${STORAGE}" == "local" ]]; then
     log "Creating local data disk for destination QEMU..."
     DST_DISK_IMG="/tmp/kata-dst-data-$$.img"
-    node_exec "${NODE2}" "${SUDO} truncate -s 64M ${DST_DISK_IMG}"
+    make_sparse_file "${NODE2}" "${DST_DISK_IMG}"
     qmp_hotplug_disk "${NODE2}" "${DST_SOCK}" "${DST_DISK_IMG}"
     success "Destination data disk hotplugged: ${DST_DISK_IMG}"
 elif [[ "${STORAGE}" == "nfs" ]]; then

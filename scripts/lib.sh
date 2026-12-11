@@ -92,6 +92,24 @@ is_amd64() {
     [[ "$1" == "x86_64" || "$1" == "amd64" ]]
 }
 
+# make_sparse_file <node> <path> creates/truncates <path> to 64MiB on
+# <node> via node_exec, sizing it sparsely. `truncate` is
+# util-linux/coreutils and absent from busybox (kind nodes are
+# Alpine/busybox), so fall back to POSIX `dd`: seek to the last byte
+# and write one byte (seek=67108863, bs=1, count=1 yields a 64MiB
+# sparse file with one byte of zeros at the end). Prefers truncate
+# when present so minikube hosts keep their current behavior. The
+# sudo prefix is ${SUDO} in scope at the call site; pass it through
+# node_exec's command string like every other call.
+make_sparse_file() {
+    local node="$1" path="$2"
+    if node_exec "${node}" "command -v truncate >/dev/null 2>&1"; then
+        node_exec "${node}" "${SUDO} truncate -s 64M ${path}"
+    else
+        node_exec "${node}" "${SUDO} dd if=/dev/zero of=${path} bs=1 count=1 seek=67108863 2>/dev/null"
+    fi
+}
+
 # node_nohup_bg starts a background daemon on a node detached from the
 # exec/ssh session, via the node's POSIX sh. Callers must not use
 # `bash -c` here: kindest/node is Alpine (busybox sh, no bash unless

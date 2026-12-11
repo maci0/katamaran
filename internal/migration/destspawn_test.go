@@ -71,6 +71,25 @@ func TestParseCmdlineBytes_NewlineDelimited(t *testing.T) {
 	}
 }
 
+func TestParseCmdlineBytes_StripsCRLF(t *testing.T) {
+	t.Parallel()
+	// A newline-delimited capture that passed a CRLF text copy (kubectl cp
+	// on Windows, a checkout with core.autocrlf) must replay cleanly: no
+	// token may keep its CR suffix.
+	raw := []byte("/opt/kata/bin/qemu-system-x86_64\r\n-drive\r\nfile=/opt/disk.img\r\n-name\r\nguest\r\n")
+	got := parseCmdlineBytes(raw)
+	want := []string{"/opt/kata/bin/qemu-system-x86_64", "-drive", "file=/opt/disk.img", "-name", "guest"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("parseCmdlineBytes CRLF got %q, want %q", got, want)
+	}
+	// The NUL form is verbatim kernel argv: a trailing CR is data there.
+	got = parseCmdlineBytes([]byte("qemu\x00-drive\r\x00"))
+	want = []string{"qemu", "-drive\r"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("parseCmdlineBytes NUL verbatim got %q, want %q", got, want)
+	}
+}
+
 func TestParseCmdlineBytes_DropsEmptyFields(t *testing.T) {
 	t.Parallel()
 	raw := []byte("\n/bin/true\n\n--flag\n\n")
