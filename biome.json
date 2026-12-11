@@ -22,12 +22,15 @@
         "noUselessCatch": "error",
         "noUselessConstructor": "error",
         "noUselessEmptyExport": "error",
+        "noUselessFragments": "error",
         "noUselessLabel": "error",
         "noUselessRename": "error",
         "noUselessSwitchCase": "error",
         "noUselessThisAlias": "error",
         "noUselessUndefinedInitialization": "error",
+        "noVoid": "error",
         "useArrowFunction": "error",
+        "useLiteralKeys": "error",
         "useOptionalChain": "error",
         "useRegexLiterals": "error"
       },
@@ -37,6 +40,7 @@
         "noGlobalObjectCalls": "error",
         "noInvalidConstructorSuper": "error",
         "noInvalidUseBeforeDeclaration": "error",
+        "noUndeclaredVariables": "error",
         "noUnusedFunctionParameters": "error",
         "noUnusedImports": "error",
         "noUnusedVariables": "error"
@@ -57,12 +61,20 @@
         "noUnusedTemplateLiteral": "error",
         "useBlockStatements": "error",
         "useConst": "error",
+        "useExponentiationOperator": "error",
+        "useNumberNamespace": "error",
+        "useSelfClosingElements": "error",
         "useTemplate": "error"
       },
       "suspicious": {
         "noAssignInExpressions": "error",
+        "noConsole": {
+          "level": "error",
+          "options": { "allow": ["warn", "error"] }
+        },
         "noDoubleEquals": "error",
         "noExplicitAny": "error",
+        "noFallthroughSwitchClause": "error",
         "noGlobalIsNan": "error"
       }
     }
@@ -74,6 +86,7 @@
     "lineWidth": 110
   },
   "javascript": {
+    "globals": ["tailwind", "Chart"],
     "formatter": {
       "quoteStyle": "single",
       "semicolons": "always",
@@ -103,12 +116,15 @@
             "noUselessCatch": "error",
             "noUselessConstructor": "error",
             "noUselessEmptyExport": "error",
+            "noUselessFragments": "error",
             "noUselessLabel": "error",
             "noUselessRename": "error",
             "noUselessSwitchCase": "error",
             "noUselessThisAlias": "error",
             "noUselessUndefinedInitialization": "error",
+            "noVoid": "error",
             "useArrowFunction": "error",
+            "useLiteralKeys": "error",
             "useOptionalChain": "error",
             "useRegexLiterals": "error"
           },
@@ -119,6 +135,7 @@
             "noInnerDeclarations": "off",
             "noInvalidConstructorSuper": "error",
             "noInvalidUseBeforeDeclaration": "error",
+            "noUndeclaredVariables": "error",
             "noUnusedFunctionParameters": "error",
             "noUnusedImports": "error",
             "noUnusedVariables": "error"
@@ -139,12 +156,20 @@
             "noUnusedTemplateLiteral": "error",
             "useBlockStatements": "error",
             "useConst": "error",
+            "useExponentiationOperator": "error",
+            "useNumberNamespace": "error",
+            "useSelfClosingElements": "error",
             "useTemplate": "error"
           },
           "suspicious": {
             "noAssignInExpressions": "error",
+            "noConsole": {
+              "level": "error",
+              "options": { "allow": ["warn", "error"] }
+            },
             "noDoubleEquals": "error",
             "noExplicitAny": "error",
+            "noFallthroughSwitchClause": "error",
             "noGlobalIsNan": "error"
           }
         }

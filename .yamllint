@@ -40,8 +40,12 @@ rules:
     indent-sequences: whatever
 
   # Manifests carry long embedded scripts, cert bundles and annotation
-  # values. There is no line length the tree already respects.
-  line-length: disable
+  # values (the longest today is a 339-char PrometheusRule description in
+  # deploy/monitoring.yaml). Cap new lines at 360 so a longer one is a
+  # deliberate, reviewed bump of this number, not silent drift; the tree
+  # already passes it with no reformat.
+  line-length:
+    max: 360
 
   # `on:` is the Actions key, not a YAML 1.1 boolean.
   truthy:
