@@ -72,6 +72,16 @@ func validateTunnelAddrs(dest, vm netip.Addr) error {
 	if !vm.IsValid() {
 		return fmt.Errorf("invalid VM address: %s", vm)
 	}
+	// A zone names a host-local interface on this machine; the remote
+	// endpoint and the QEMU tcp:/nbd: URIs cannot honor it, and
+	// Addr.String() would embed "%eth0" into tunnel/route commands and
+	// URIs that then fail deep in the Job. Reject at startup instead.
+	if dest.Zone() != "" {
+		return fmt.Errorf("destination address must not carry a zone: %s", dest)
+	}
+	if vm.Zone() != "" {
+		return fmt.Errorf("VM address must not carry a zone: %s", vm)
+	}
 	if dest.Is4() != vm.Is4() {
 		return fmt.Errorf("destination (%s) and VM (%s) address families must match", dest, vm)
 	}

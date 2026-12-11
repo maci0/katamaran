@@ -66,7 +66,9 @@ func TestRecoverUnaryInterceptor_PanicBecomesInternal(t *testing.T) {
 // recovered handler panic advances panics_total and the alerted
 // factory_errors_total aggregate, or it pages nobody.
 func TestRecoverUnaryInterceptor_PanicCounted(t *testing.T) {
-	t.Parallel()
+	// Not parallel: asserts on process-global panic counter deltas, and
+	// TestRecoverUnaryInterceptor_PanicBecomesInternal (parallel) also
+	// records a panic — running concurrently would double the delta.
 	_, _, _, _, _, _, _, panicsBefore, aggBefore := factory.CountersSnapshot()
 	info := &grpc.UnaryServerInfo{FullMethod: "/cachepb.CacheService/GetBaseVM"}
 	_, _ = recoverUnaryInterceptor(context.Background(), &emptypb.Empty{}, info,

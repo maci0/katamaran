@@ -141,7 +141,10 @@ func (c *Client) readLine() ([]byte, error) {
 				return nil, fmt.Errorf("QMP line exceeds %d bytes, discarding: %w", maxLineSize, ErrDesynced)
 			}
 			if len(c.buf) == 0 && err == nil {
-				return frag, nil
+				// ReadSlice's slice aliases the bufio buffer and the
+				// next read overwrites it; copy so the returned line
+				// stays valid for callers holding it across reads.
+				return append([]byte(nil), frag...), nil
 			}
 			c.buf = append(c.buf, frag...)
 		}
