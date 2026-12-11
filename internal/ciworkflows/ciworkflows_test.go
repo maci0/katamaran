@@ -362,6 +362,20 @@ func TestShellcheckIsPinned(t *testing.T) {
 	}
 }
 
+// TestNoPathFromEnvContext rejects a PATH built from ${{ env.* }}: the
+// env context holds only workflow-defined variables, so `${{ env.HOME }}`
+// and `${{ env.PATH }}` expand empty and the step loses /usr/bin (the
+// shellcheck job's `make lint-shell` failed with "make: command not found").
+// Composites add directories through GITHUB_PATH instead.
+func TestNoPathFromEnvContext(t *testing.T) {
+	bad := regexp.MustCompile(`(?m)^\s*PATH:.*\$\{\{\s*env\.`)
+	for _, rel := range append(append([]string{}, workflowFiles...), compositeActionFiles...) {
+		if loc := bad.FindStringIndex(readRepoFile(t, rel)); loc != nil {
+			t.Errorf("%s: PATH set from the env context, which expands empty; append to GITHUB_PATH instead", rel)
+		}
+	}
+}
+
 // TestSetupNodeHasSinglePin requires exactly one actions/setup-node
 // reference across .github, in the setup-node composite: a second pin
 // (a direct step in a workflow or in another composite) can drift from
