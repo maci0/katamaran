@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/maci0/katamaran/internal/migration"
+	"github.com/maci0/katamaran/internal/migrationmeta"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
@@ -47,7 +47,7 @@ func FuzzWatcherScanMeta(f *testing.F) {
 		if err := os.MkdirAll(sandboxDir, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		metaPath := filepath.Join(sandboxDir, migration.MigrationMetaFile)
+		metaPath := filepath.Join(sandboxDir, migrationmeta.MigrationMetaFile)
 		if err := os.WriteFile(metaPath, data, 0o600); err != nil {
 			t.Fatal(err)
 		}

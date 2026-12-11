@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -471,6 +472,40 @@ type inClusterAPIClient struct {
 	token string
 }
 
+// sharedInClusterAPIClient memoizes the in-cluster client per (tokenPath,
+// caPath) pair. LookupPodIP and the pod-log fetches run per migration (and
+// pod-log fetch retries for minutes); rebuilding re-reads the SA token/CA
+// files, re-parses the CA pool, and discards the Transport idle connections
+// so every attempt pays a fresh TLS handshake. The SA mount is static for a
+// pod life, so caching is safe; tests that repoint the paths key off the
+// pair and get a fresh client.
+var (
+	cachedInClusterMu     sync.Mutex
+	cachedInClusterClient *inClusterAPIClient
+	cachedInClusterToken  string
+	cachedInClusterCA     string
+)
+
+// sharedInClusterAPIClient returns the memoized client for the current
+// tokenPath/caPath, building it on first use. Callers must not close idle
+// connections on the shared client.
+func sharedInClusterAPIClient() (*inClusterAPIClient, error) {
+	cachedInClusterMu.Lock()
+	defer cachedInClusterMu.Unlock()
+	if cachedInClusterClient != nil && cachedInClusterToken == tokenPath && cachedInClusterCA == caPath {
+		return cachedInClusterClient, nil
+	}
+	client, err := newInClusterAPIClient()
+	if err != nil {
+		cachedInClusterClient = nil
+		return nil, err
+	}
+	cachedInClusterClient = client
+	cachedInClusterToken = tokenPath
+	cachedInClusterCA = caPath
+	return client, nil
+}
+
 // newInClusterAPIClient builds the shared apiserver HTTP client: SA token +
 // CA bundle from the service-account mount, TLS 1.2 minimum, and redirects
 // refused so a crafted redirect can never divert the bearer token off-cluster.
@@ -521,11 +556,10 @@ func LookupPodIP(ctx context.Context, ns, name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	api, err := newInClusterAPIClient()
+	api, err := sharedInClusterAPIClient()
 	if err != nil {
 		return "", err
 	}
-	defer api.http.CloseIdleConnections()
 
 	// Escape ns/name as single path segments: callers may pass values with
 	// '/' (the orchestrator validation allowlist permits it for legitimate

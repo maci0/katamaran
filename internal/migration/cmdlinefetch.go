@@ -69,15 +69,31 @@ func ValidateDNSLabel(s string) bool {
 	// spelling instead of being two distinct identities. DNS-1123 names
 	// are ASCII, so this only matters to reject non-ASCII homoglyphs /
 	// combining marks that would otherwise slip past a byte check on a
-	// filesystem that folds them.
-	s = norm.NFC.String(s)
+	// filesystem that folds them. Pure-ASCII input is already NFC, so
+	// skip the normalizer's per-call scan/allocation on the common path.
+	if !isASCII(s) {
+		s = norm.NFC.String(s)
+	}
 	return len(s) > 0 && len(s) <= maxDNS1123Len && dns1123LabelRe.MatchString(s)
+}
+
+// isASCII reports whether s contains only ASCII bytes. ASCII is a subset
+// of NFC-stable text, so normalizers can skip it without changing output.
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
 }
 
 // ValidateDNSSubdomain reports whether s is a valid DNS-1123 subdomain
 // (dot-separated labels): the format of Kubernetes pod names.
 func ValidateDNSSubdomain(s string) bool {
-	s = norm.NFC.String(s)
+	if !isASCII(s) {
+		s = norm.NFC.String(s)
+	}
 	return len(s) > 0 && len(s) <= maxDNS1123Len && dns1123SubdomainRe.MatchString(s)
 }
 
@@ -145,7 +161,7 @@ func newPodLogClient(ref string) (*podLogClient, error) {
 	if err != nil {
 		return nil, err
 	}
-	api, err := newInClusterAPIClient()
+	api, err := sharedInClusterAPIClient()
 	if err != nil {
 		return nil, err
 	}
@@ -206,7 +222,6 @@ func fetchCmdlineFromPodLog(ctx context.Context, ref string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer pc.client.CloseIdleConnections()
 
 	deadline, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
@@ -300,7 +315,6 @@ func fetchVMConfigFromPodLog(ctx context.Context, ref string) (vmConfig, agentCo
 		slog.Warn("Cannot build pod-log client for VMConfig fetch", "ref", ref, "error", err)
 		return nil, nil
 	}
-	defer pc.client.CloseIdleConnections()
 
 	// A fetch error does not discard markers the scan did recover; decode()
 	// below turns each absent or malformed marker into a nil slice.
