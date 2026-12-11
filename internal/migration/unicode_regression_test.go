@@ -3,6 +3,7 @@ package migration
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"strings"
 	"testing"
@@ -50,8 +51,15 @@ func TestLogWriterLongLineWithEarlyInvalidByte(t *testing.T) {
 func TestValidateDestConfigRejectsBadSandboxID(t *testing.T) {
 	t.Parallel()
 	for _, id := range []string{"../evil", "a/b", "a\\b", "..", "caf\xc3\xa9", "a..b", "bad\x00id", "x\xe2\x80\x8d"} {
-		if err := ValidateDestConfig(DestConfig{DriveIDs: []string{"drive-virtio-disk0"}, SandboxID: id}); err == nil {
+		err := ValidateDestConfig(DestConfig{DriveIDs: []string{"drive-virtio-disk0"}, SandboxID: id})
+		if err == nil {
 			t.Errorf("SandboxID %q accepted, want rejection", id)
+			continue
+		}
+		// The CLI maps ErrInvalidConfig to exit 2 vs 1; a rejection
+		// that loses the sentinel silently changes the exit code.
+		if !errors.Is(err, ErrInvalidConfig) || !strings.Contains(err.Error(), "--sandbox-id") {
+			t.Errorf("SandboxID %q error = %v, want ErrInvalidConfig naming --sandbox-id", id, err)
 		}
 	}
 	if err := ValidateDestConfig(DestConfig{DriveIDs: []string{"drive-virtio-disk0"}, SandboxID: "katamaran-dest"}); err != nil {
