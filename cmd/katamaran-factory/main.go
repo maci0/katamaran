@@ -137,6 +137,7 @@ func specDoc() clispec.Doc {
 		Cardinality: "single",
 		OutputKind:  "opaque",
 		MediaType:   "text/plain",
+		UsageText:   probeUsageText,
 	}}, clispec.Errors())
 }
 
@@ -166,8 +167,10 @@ func exitCLI(code int) {
 	os.Exit(code)
 }
 
+const probeUsageText = "usage: katamaran-factory probe [--listen PATH]\n\nDial the factory Unix socket and call Status; exit 0 only on a reply, 1 otherwise.\n\nFlags:\n  --listen string   Unix socket path for the gRPC server (default \"/var/run/katamaran/factory.sock\")\n"
+
 func printProbeUsage(w io.Writer) {
-	fmt.Fprint(w, "usage: katamaran-factory probe [--listen PATH]\n\nDial the factory Unix socket and call Status; exit 0 only on a reply, 1 otherwise.\n\nFlags:\n  --listen string   Unix socket path for the gRPC server (default \"/var/run/katamaran/factory.sock\")\n")
+	fmt.Fprint(w, probeUsageText)
 }
 
 // runProbeCLI parses `probe [--listen PATH]`; exit 0 healthy, 1 unhealthy,

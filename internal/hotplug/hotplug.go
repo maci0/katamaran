@@ -39,7 +39,9 @@ const (
 )
 
 func printUsage(w io.Writer) {
-	fmt.Fprint(w, `Usage: qmp-hotplug-disk <qmp-socket> <disk-image>
+	fmt.Fprint(w, `qmp-hotplug-disk: Attach a virtio-blk data disk to a running QEMU over QMP
+
+Usage: qmp-hotplug-disk <qmp-socket> <disk-image>
        qmp-hotplug-disk schema [command]
        qmp-hotplug-disk version
 

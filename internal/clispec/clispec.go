@@ -23,7 +23,13 @@ type Command struct {
 	// word, so Gate accepts its schema word as a no-op prefix
 	// ("<bin> serve --help"). Real subcommands (probe, schema, version)
 	// are never Bare. Not serialized: the schema document is unchanged.
-	Bare         bool    `json:"-"`
+	Bare bool `json:"-"`
+	// UsageText is the subcommand's own help (for example factory
+	// probe's --help output). When set, Gate prints it for
+	// "help <cmd>" so the help word matches "<cmd> --help" instead of
+	// falling back to the binary's full usage. "<cmd> --help" itself
+	// reaches the caller's own parser. Not serialized.
+	UsageText    string  `json:"-"`
 	Cardinality  string  `json:"cardinality,omitempty"`
 	OutputKind   string  `json:"output_kind,omitempty"`
 	MediaType    string  `json:"media_type,omitempty"`
@@ -328,6 +334,17 @@ func Gate(args []string, stdout, stderr io.Writer, name, version string, doc Doc
 		case len(rest) == 2 && isCommand(doc, rest[1]):
 			// The main command has no subcommand word (serve/migrate/run/
 			// attach are invoked bare), so its help is the full usage.
+			// A real subcommand with its own usage (factory probe) gets
+			// that usage instead: `help probe` must match `probe --help`,
+			// not print the daemon's full help.
+			if cmd, ok := namedCommand(doc, rest[1]); ok && !cmd.Bare && !isSchemaOrVersion(cmd.Name) {
+				if cmd.UsageText != "" {
+					fmt.Fprint(stdout, cmd.UsageText)
+				} else {
+					fmt.Fprintf(stdout, "usage: %s %s\n", name, cmd.Name)
+				}
+				return mode, nil, 0, true
+			}
 			usageFn(stdout)
 			return mode, nil, 0, true
 		case len(rest) > 2 && isCommand(doc, rest[1]):
@@ -380,12 +397,21 @@ func isBareCommand(doc Doc, name string) bool {
 }
 
 func isCommand(doc Doc, name string) bool {
+	_, ok := namedCommand(doc, name)
+	return ok
+}
+
+func namedCommand(doc Doc, name string) (Command, bool) {
 	for _, cmd := range doc.Commands {
 		if cmd.Name == name {
-			return true
+			return cmd, true
 		}
 	}
-	return false
+	return Command{}, false
+}
+
+func isSchemaOrVersion(name string) bool {
+	return name == "schema" || name == "version"
 }
 
 // Emit writes the spec, or a usage line for schema --help.
