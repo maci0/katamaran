@@ -21,6 +21,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 MINIKUBE_DIR="${PROJECT_ROOT}/.minikube-build"
 MINIKUBE_BRANCH="v1.38.1"
+# Peeled commit for v1.38.1^{} (tag object 72fe4e95...): a moved tag must
+# fail here rather than build a different ISO. Bump with MINIKUBE_BRANCH.
+MINIKUBE_COMMIT="c93a4cb9311efc66b90d33ea03f75f2c4120e9b0"
 ISO_OUTPUT="${PROJECT_ROOT}/out/minikube-amd64.iso"
 
 CE="${CE:-$(command -v podman 2>/dev/null || command -v docker)}"
@@ -43,6 +46,12 @@ else
     git clone --depth=1 --branch="${MINIKUBE_BRANCH}" \
         https://github.com/kubernetes/minikube.git "${MINIKUBE_DIR}"
     cd "${MINIKUBE_DIR}"
+fi
+# Fail loud if upstream moved the tag: HEAD must be the pinned commit.
+minikube_head=$(git -C "${MINIKUBE_DIR}" rev-parse HEAD)
+if [[ "${minikube_head}" != "${MINIKUBE_COMMIT}" ]]; then
+    echo "ERROR: minikube ${MINIKUBE_BRANCH} resolved to ${minikube_head}, expected ${MINIKUBE_COMMIT}; update MINIKUBE_COMMIT after review." >&2
+    exit 1
 fi
 
 DEFCONFIG="deploy/iso/minikube-iso/board/minikube/x86_64/linux_x86_64_defconfig"

@@ -87,7 +87,7 @@ check-biome:
 		printf 'could not read the pinned biome version from biome.json\n' >&2; exit 1; fi; \
 	command -v biome >/dev/null 2>&1 || { \
 		printf 'biome not found on PATH; the dashboard lint requires %s:\n' "$$version" >&2; \
-		printf '  npx --yes "@biomejs/biome@%s" lint\n' "$$version" >&2; \
+		printf '  install @biomejs/biome@%s exactly (CI verifies its tarball hash in .github/actions/lint-js)\n' "$$version" >&2; \
 		exit 1; }
 
 # Lint every tracked YAML file: the Kubernetes manifests under deploy/ and
@@ -103,7 +103,10 @@ lint-yaml: check-yamllint
 check-yamllint:
 	@command -v yamllint >/dev/null 2>&1 || { \
 		printf 'yamllint not found on PATH; the YAML lint requires 1.38.0 (pinned in CI):\n' >&2; \
-		printf '  pipx install yamllint==1.38.0   # or: pip install --user yamllint==1.38.0\n' >&2; \
+		printf '  pipx install --require-hashes \n' >&2; \
+		printf '    yamllint==1.38.0 --hash=sha256:fc394a5b3be980a4062607b8fdddc0843f4fa394152b6da21722f5d59013c220 \n' >&2; \
+		printf '    pyyaml==6.0.1 --hash=sha256:bfdf460b1736c775f2ba9f6a92bca30bc2095067b8a9d77876d1fad6cc3b4a43 \n' >&2; \
+		printf '    pathspec==1.1.1 --hash=sha256:a00ce642f577bf7f473932318056212bc4f8bfdf53128c78bbd5af0b9b20b189\n' >&2; \
 		exit 1; }
 
 check:
@@ -165,7 +168,7 @@ GOVULNCHECK_VERSION ?= v1.7.0
 vuln:
 	@command -v govulncheck >/dev/null 2>&1 || test -x "$$HOME/go/bin/govulncheck" || { \
 		printf 'govulncheck not found; CI pins %s:\n' "$(GOVULNCHECK_VERSION)" >&2; \
-		printf '  go install golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)\n' >&2; \
+		printf '  go install golang.org/x/vuln/cmd/govulncheck@617f44b718537dccdea1915395650e0529e3b72e  # %s\n' "$(GOVULNCHECK_VERSION)" >&2; \
 		exit 1; }
 	@if command -v govulncheck >/dev/null 2>&1; then govulncheck ./...; else "$$HOME/go/bin/govulncheck" ./...; fi
 

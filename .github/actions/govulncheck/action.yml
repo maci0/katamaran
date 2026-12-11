@@ -16,9 +16,21 @@ runs:
   steps:
     - name: Install govulncheck if the cached binary is missing
       shell: bash
+      # Pin the exact commit the GOVULNCHECK_VERSION tag peeled to, and
+      # require checksum-database verification (GOPROXY/sum.golang.org
+      # defaults): a moved tag installs nothing here. Bump both together.
       run: |
+        GOVULNCHECK_COMMIT="617f44b718537dccdea1915395650e0529e3b72e"
         if [ ! -x "$HOME/go/bin/govulncheck" ]; then
-          go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}"
+          GOPROXY="${GOPROXY:-https://proxy.golang.org,direct}" \
+          GOSUMDB="${GOSUMDB:-sum.golang.org}" \
+            go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_COMMIT}"
+          # Confirm the installed binary came from the pinned version.
+          installed="$("$HOME/go/bin/govulncheck" --version 2>&1)"
+          case "$installed" in
+            *"govulncheck@${GOVULNCHECK_VERSION}"*) ;;
+            *) echo "govulncheck version mismatch: $installed (want govulncheck@${GOVULNCHECK_VERSION})" >&2; exit 1 ;;
+          esac
         fi
     - name: Scan
       shell: bash

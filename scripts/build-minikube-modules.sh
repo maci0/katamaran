@@ -193,8 +193,13 @@ RUN apt-get update && \\
 
 # Build Buildroot 2025.02 cross-compiler (matches minikube's toolchain exactly).
 ARG BR_VERSION=2025.02
-RUN git clone --depth=1 --branch=\${BR_VERSION} \\
-        https://git.buildroot.org/buildroot /buildroot
+# Peeled commit for v2025.02^{} (tag object af45ad22...): clone the commit
+# and fail if HEAD moved, so a retagged upstream tag cannot silently change
+# the cross-compiler. Bump version and commit together.
+ARG BR_COMMIT=aa2d7ca53f704af901f6c33c13e4bb1591886700
+RUN git clone --depth=1 --branch=\${BR_VERSION} \
+        https://gitlab.com/buildroot.org/buildroot.git /buildroot && \
+    git -C /buildroot rev-parse HEAD | grep -qx \${BR_COMMIT}
 
 WORKDIR /buildroot
 

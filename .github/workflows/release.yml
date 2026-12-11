@@ -34,6 +34,11 @@ jobs:
     env:
       GOVULNCHECK_VERSION: v1.7.0
       YAMLLINT_VERSION: 1.38.0
+      YAMLLINT_SHA256: fc394a5b3be980a4062607b8fdddc0843f4fa394152b6da21722f5d59013c220
+      YAMLLINT_PYYAML_VERSION: 6.0.1
+      YAMLLINT_PYYAML_SHA256: bfdf460b1736c775f2ba9f6a92bca30bc2095067b8a9d77876d1fad6cc3b4a43
+      YAMLLINT_PATHSPEC_VERSION: 1.1.1
+      YAMLLINT_PATHSPEC_SHA256: a00ce642f577bf7f473932318056212bc4f8bfdf53128c78bbd5af0b9b20b189
       SHELLCHECK_VERSION: 0.9.0
       SHELLCHECK_SHA256: 700324c6dd0ebea0117591c6cc9d7350d9c7c5c287acbad7630fa17b1d4d9e2f
     permissions:
@@ -121,7 +126,12 @@ jobs:
         # would otherwise publish images built from a tree whose
         # manifests never met the linter CI enforces.
         run: |
-          pipx install "yamllint==${YAMLLINT_VERSION}"
+          printf '%s\n' \
+            "yamllint==${YAMLLINT_VERSION} --hash=sha256:${YAMLLINT_SHA256}" \
+            "pyyaml==${YAMLLINT_PYYAML_VERSION} --hash=sha256:${YAMLLINT_PYYAML_SHA256}" \
+            "pathspec==${YAMLLINT_PATHSPEC_VERSION} --hash=sha256:${YAMLLINT_PATHSPEC_SHA256}" \
+            > /tmp/yamllint-requirements.txt
+          pipx install --require-hashes -r /tmp/yamllint-requirements.txt
           make lint-yaml
       - name: Build all binaries
         run: make -j4 all

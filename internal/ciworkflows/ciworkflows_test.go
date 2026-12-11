@@ -284,3 +284,60 @@ func TestReleaseTagMatchesVersionAndChangelog(t *testing.T) {
 		t.Error("release.yml: version/changelog sync check must run in verify job (before images)")
 	}
 }
+
+// TestToolFetchesArePinned requires every non-Go-module tool fetch in CI
+// to pin exact versions with integrity checks, so a new transitive release
+// (pyyaml/pathspec under yamllint, the biome cli tarball, a moved
+// govulncheck tag) cannot change the gate without a commit.
+func TestToolFetchesArePinned(t *testing.T) {
+	ci := readRepoFile(t, ".github/workflows/ci.yml")
+	for _, want := range []string{
+		"YAMLLINT_VERSION: 1.38.0",
+		"YAMLLINT_PYYAML_VERSION: 6.0.1",
+		"YAMLLINT_PATHSPEC_VERSION: 1.1.1",
+		"pipx install --require-hashes",
+	} {
+		if !strings.Contains(ci, want) {
+			t.Errorf("ci.yml yamllint install must pin %q (--require-hashes + exact transitive versions)", want)
+		}
+	}
+	rel := readRepoFile(t, ".github/workflows/release.yml")
+	if !strings.Contains(rel, "pipx install --require-hashes") {
+		t.Errorf("release.yml yamllint install must use --require-hashes with exact transitive pins")
+	}
+	lintJS := readRepoFile(t, ".github/actions/lint-js/action.yml")
+	for _, want := range []string{"sha512-0FabLIjd4M", "cli-linux-x64", "cli-linux-arm64", "--ignore-scripts"} {
+		if !strings.Contains(lintJS, want) {
+			t.Errorf("lint-js action must verify biome tarballs and use --ignore-scripts (missing %q)", want)
+		}
+	}
+	govuln := readRepoFile(t, ".github/actions/govulncheck/action.yml")
+	if !strings.Contains(govuln, "617f44b718537dccdea1915395650e0529e3b72e") {
+		t.Errorf("govulncheck action must install the pinned commit for v1.7.0, not the movable tag")
+	}
+}
+
+// TestE2EFetchesArePinned requires the e2e/minikube harnesses to pin
+// third-party fetches to commits or vendored bytes, so a moved upstream
+// tag cannot change what the test cluster runs without a commit.
+func TestE2EFetchesArePinned(t *testing.T) {
+	e2e := readRepoFile(t, "scripts/e2e.sh")
+	for _, want := range []string{
+		"251895cd534fcdc797a9fdbb7f289a95b63ea4af",
+		"d078019743c5e0194ce965125fc80ef00af0c1661ec9e12396311f1cfec860a2",
+		"FLANNEL_MANIFEST_SHA256",
+		"ovn_head",
+	} {
+		if !strings.Contains(e2e, want) {
+			t.Errorf("scripts/e2e.sh must pin/hash third-party CNI fetches (missing %q)", want)
+		}
+	}
+	iso := readRepoFile(t, "scripts/build-minikube-iso.sh")
+	if !strings.Contains(iso, "c93a4cb9311efc66b90d33ea03f75f2c4120e9b0") {
+		t.Errorf("scripts/build-minikube-iso.sh must verify the minikube tag resolves to the pinned commit")
+	}
+	mods := readRepoFile(t, "scripts/build-minikube-modules.sh")
+	if !strings.Contains(mods, "aa2d7ca53f704af901f6c33c13e4bb1591886700") {
+		t.Errorf("scripts/build-minikube-modules.sh must verify the buildroot tag resolves to the pinned commit")
+	}
+}

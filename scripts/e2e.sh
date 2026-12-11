@@ -37,10 +37,20 @@ readonly KATA_CHART="oci://ghcr.io/kata-containers/kata-deploy-charts/kata-deplo
 PROVIDER="minikube"
 KATA_VERSION="3.24.0"
 FLANNEL_VERSION="${FLANNEL_VERSION:-v0.28.4}"
+# sha256 of the upstream kube-flannel.yml release asset for
+# FLANNEL_VERSION (v0.28.4 asset, 4476 bytes). Verified after download
+# below so a republished asset cannot change what the test cluster runs.
+# Bump with FLANNEL_VERSION. (Not vendored under scripts/manifests: that
+# tree is held to first-party hardening/probe/image-pin floors the
+# upstream asset does not meet.)
+FLANNEL_MANIFEST_SHA256="d078019743c5e0194ce965125fc80ef00af0c1661ec9e12396311f1cfec860a2"
 # Pin third-party CNI sources so test runs are reproducible and never pick up
 # upstream changes without review. Override via env when a newer pin is vetted.
 CILIUM_CHART_VERSION="${CILIUM_CHART_VERSION:-1.20.1}"
 OVN_KUBERNETES_VERSION="${OVN_KUBERNETES_VERSION:-v1.3.0}"
+# Peeled commit for ovn-kubernetes v1.3.0: a moved tag must fail the clone
+# check below rather than deploy different CNI code. Bump with the version.
+OVN_KUBERNETES_COMMIT="${OVN_KUBERNETES_COMMIT:-251895cd534fcdc797a9fdbb7f289a95b63ea4af}"
 CNI="auto"
 STORAGE="none"
 METHOD="job"
@@ -276,6 +286,12 @@ if [[ "${CNI}" == "ovn" ]]; then
     OVN_K_DIR="/tmp/ovn-kubernetes-${PROFILE}"
     rm -rf "${OVN_K_DIR}"
     git clone --depth 1 --branch "${OVN_KUBERNETES_VERSION}" "https://github.com/ovn-org/ovn-kubernetes.git" "${OVN_K_DIR}"
+    # Fail loud if upstream moved the tag: HEAD must be the pinned commit.
+    ovn_head=$(git -C "${OVN_K_DIR}" rev-parse HEAD)
+    if [[ "${ovn_head}" != "${OVN_KUBERNETES_COMMIT}" ]]; then
+        error "ovn-kubernetes ${OVN_KUBERNETES_VERSION} resolved to ${ovn_head}, expected ${OVN_KUBERNETES_COMMIT}; update OVN_KUBERNETES_COMMIT after review."
+        exit 1
+    fi
     # Pre-create namespace to avoid conflict with chart-managed Namespace resource.
     kubectl --context "${CTX}" create namespace ovn-kubernetes 2>/dev/null || true
     helm upgrade --install ovn-kubernetes "${OVN_K_DIR}/helm/ovn-kubernetes" \
@@ -297,7 +313,19 @@ elif [[ "${CNI}" == "cilium" ]]; then
         --set operator.replicas=1 --wait
 elif [[ "${CNI}" == "flannel" ]]; then
     log "Deploying Flannel..."
-    kubectl --context "${CTX}" apply -f "https://github.com/flannel-io/flannel/releases/download/${FLANNEL_VERSION}/kube-flannel.yml"
+    # Download the pinned release asset and verify its sha256 before
+    # applying: a republished asset with different bytes fails here
+    # instead of deploying different CNI code.
+    flannel_tmp=$(mktemp)
+    curl -fsSL -o "${flannel_tmp}" "https://github.com/flannel-io/flannel/releases/download/${FLANNEL_VERSION}/kube-flannel.yml"
+    flannel_hash=$(sha256sum "${flannel_tmp}" | cut -d' ' -f1)
+    if [[ "${flannel_hash}" != "${FLANNEL_MANIFEST_SHA256}" ]]; then
+        error "flannel manifest hash mismatch: got ${flannel_hash}, expected ${FLANNEL_MANIFEST_SHA256}; update FLANNEL_MANIFEST_SHA256 after review."
+        rm -f "${flannel_tmp}"
+        exit 1
+    fi
+    kubectl --context "${CTX}" apply -f "${flannel_tmp}"
+    rm -f "${flannel_tmp}"
     kubectl --context "${CTX}" -n kube-flannel rollout status daemonset/kube-flannel-ds --timeout=300s
 fi
 

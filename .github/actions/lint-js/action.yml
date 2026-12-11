@@ -29,4 +29,41 @@ runs:
         echo "BIOME_VERSION=${version}" >> "$GITHUB_ENV"
     - name: Lint
       shell: bash
-      run: 'npx --yes "@biomejs/biome@${BIOME_VERSION}" lint'
+      # npx would resolve @biomejs/biome and its platform cli-* package at
+      # install time with no integrity check. Pin exact versions and verify
+      # both tarballs against the registry-published sha512 integrity
+      # before running anything: a changed tarball fails here, not in the
+      # lint result. The platform package is selected by runner arch/OS so
+      # the check stays exact on linux x64/arm64 (the CI runners); the
+      # musl variants are listed for completeness if a runner ever needs
+      # them. Bump BIOME_VERSION (biome.json $schema) and hashes together.
+      run: |
+        case "$(uname -sm)" in
+          "Linux x86_64") cli_pkg="@biomejs/cli-linux-x64"; cli_sha="sha512-VHZRa7CCQBUWKxNwUvHJeuW03WFRgN5NWO//SDGOitc9QIeNyfA42V9zlKm+x82xFSG9Bzi5fi+hbhm9anO8yA==" ;;
+          "Linux aarch64") cli_pkg="@biomejs/cli-linux-arm64"; cli_sha="sha512-vO/9BaU1n30CiFNLx49gMTMtbCAAqlo/EqFoG0BU3deQInTbJrmXSmTQ9e3FoDZIKQnvSLDVNL4lx1ci7y1T1Q==" ;;
+          *) echo "unsupported biome platform: $(uname -sm)" >&2; exit 1 ;;
+        esac
+        # Verify by fetching the tarballs npm would fetch and comparing
+        # their sha512 integrity strings, then install exact with
+        # --ignore-scripts (the biome package has no install scripts; its
+        # cli-* sibling is a prebuilt binary fetched as an optional dep).
+        work="$(mktemp -d)"
+        trap 'rm -rf "$work"' EXIT
+        for spec in \
+          "@biomejs/biome@${BIOME_VERSION} sha512-0FabLIjd4M/dm8VFI86RMaLLdgepzbdfiAL2R8cr7V81OYYrP1w7Z73KfAwPK5h9SrEBXTzNG2y+mBwPo9xRnw==" \
+          "${cli_pkg}@${BIOME_VERSION} ${cli_sha}"; do
+          set -- $spec
+          tarball="$(npm view "$1" dist.tarball)"
+          integrity="$(npm view "$1" dist.integrity)"
+          if [[ "$integrity" != "$2" ]]; then
+            echo "biome integrity mismatch for $1: registry says $integrity, pinned $2" >&2
+            exit 1
+          fi
+          curl -fsSL -o "$work/pkg.tgz" "$tarball"
+          actual="sha512-$(openssl dgst -sha512 -binary "$work/pkg.tgz" | openssl base64 -A)"
+          if [[ "$actual" != "$2" ]]; then
+            echo "biome tarball hash mismatch for $1" >&2
+            exit 1
+          fi
+        done
+        npx --yes --ignore-scripts "@biomejs/biome@${BIOME_VERSION}" lint

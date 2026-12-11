@@ -122,12 +122,30 @@ jobs:
     timeout-minutes: 5
     env:
       YAMLLINT_VERSION: 1.38.0
+      # Exact transitive pins for the yamllint install below. pipx/pip resolve
+      # pyyaml and pathspec at install time; without these pins (and
+      # --require-hashes) a new pyyaml/pathspec release changes the linter
+      # with no commit saying so. Hashes are the PyPI-published sha256:
+      # yamllint/pathspec are py3-none-any wheels; PyYAML is pinned by its
+      # sdist hash, which pip accepts for a source build when no wheel for
+      # the runner interpreter matches. Bump all together.
+      YAMLLINT_SHA256: fc394a5b3be980a4062607b8fdddc0843f4fa394152b6da21722f5d59013c220
+      YAMLLINT_PYYAML_VERSION: 6.0.1
+      YAMLLINT_PYYAML_SHA256: bfdf460b1736c775f2ba9f6a92bca30bc2095067b8a9d77876d1fad6cc3b4a43
+      YAMLLINT_PATHSPEC_VERSION: 1.1.1
+      YAMLLINT_PATHSPEC_SHA256: a00ce642f577bf7f473932318056212bc4f8bfdf53128c78bbd5af0b9b20b189
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install yamllint
-        run: pipx install "yamllint==${YAMLLINT_VERSION}"
+        run: |
+          printf '%s\n' \
+            "yamllint==${YAMLLINT_VERSION} --hash=sha256:${YAMLLINT_SHA256}" \
+            "pyyaml==${YAMLLINT_PYYAML_VERSION} --hash=sha256:${YAMLLINT_PYYAML_SHA256}" \
+            "pathspec==${YAMLLINT_PATHSPEC_VERSION} --hash=sha256:${YAMLLINT_PATHSPEC_SHA256}" \
+            > /tmp/yamllint-requirements.txt
+          pipx install --require-hashes -r /tmp/yamllint-requirements.txt
       - name: Lint YAML files
         run: make lint-yaml
 
