@@ -18,6 +18,7 @@ out/
 # they land in the build context and bust cache on every COPY . . step.
 .repro-a/
 .repro-b/
+.repro-tree-b/
 *.qcow2
 *.img
 *.iso

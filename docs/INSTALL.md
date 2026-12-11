@@ -13,7 +13,8 @@ This guide covers three install paths:
   adoption path re-parents the migrated QEMU through
   `/sys/fs/cgroup/katamaran-adopted`; a cgroup v1 host cannot hold the
   process outside the Job's cgroup)
-- Go 1.26+
+- Go 1.27.5 (the `GO_PIN` in the Makefile / `golang:1.27.5` builder
+  tag; `make check-go` fails loud on any other compiler)
 - Node (see `.node-version`), only for `make test`; the dashboard unit
   tests use the built-in Node test runner
 - Root privileges on nodes where migration runs (`sudo`)

@@ -36,9 +36,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Pinned to the Makefile GO_PIN / Docker builder tag, not go.mod's
+      # floor: gate and images must run the identical compiler.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: go.mod
+          go-version: '1.27.5'
           cache: true
       # The setup-node composite reads .node-version (the version AGENTS.md
       # pins for local runs); without it the gate runs on whatever Node the
@@ -73,9 +75,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Pinned to the Makefile GO_PIN / Docker builder tag, not go.mod's
+      # floor: gate and images must run the identical compiler.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: go.mod
+          go-version: '1.27.5'
           cache: true
       - uses: ./.github/actions/setup-node
       - name: Lint
@@ -182,9 +186,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Pinned to the Makefile GO_PIN / Docker builder tag, not go.mod's
+      # floor: gate and images must run the identical compiler.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: go.mod
+          go-version: '1.27.5'
           cache: true
       - name: Build binaries
         run: make -j4 all
@@ -209,7 +215,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: go.mod
+          go-version: '1.27.5'
           cache: true
       - name: Fuzz (30s per target, 4 in parallel)
         run: make -j4 fuzz-long

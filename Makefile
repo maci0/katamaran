@@ -1,4 +1,4 @@
-.PHONY: all build $(BUILD_TARGETS) check check-node check-race doctor test test-pkg smoke fuzz fuzz-long repro-check image dashboard mgr factory clean vet vuln lint-shell lint-js lint-yaml check-shellcheck check-yamllint check-biome help
+.PHONY: all build $(BUILD_TARGETS) check check-node check-race check-go doctor test test-pkg smoke fuzz fuzz-long repro-check image dashboard mgr factory clean vet vuln lint-shell lint-js lint-yaml check-shellcheck check-yamllint check-biome help
 
 # GOTOOLCHAIN=local pins local builds to the installed compiler (go.mod's
 # `go` directive fails loud below the required version), matching the
@@ -6,6 +6,23 @@
 # download a newer toolchain over the network, so what ships would depend
 # on the network and the day rather than on the checkout.
 export GOTOOLCHAIN := local
+
+# go.mod's `go` directive is a floor, not the toolchain: two hosts both
+# satisfying it (1.26.12 vs the Dockerfiles' 1.27.5) produce different
+# binaries from the same source, so pin the exact compiler too — GO_PIN
+# must match the golang:X.Y.Z tag in every Dockerfile (toolchain_test.go
+# enforces not-older; check-go enforces exact). CI's setup-go reads
+# go.mod's floor, so CI builds run the floor compiler while images run
+# GO_PIN: repro-check only proves same-host determinism, and the version
+# skew is deliberate (floor guards the documented minimum, GO_PIN the
+# reproducible build). GOTOOLCHAIN=local above makes check-go fail loud
+# rather than download the pinned toolchain instead.
+GO_PIN ?= 1.27.5
+check-go:
+	@actual=$$(go env GOVERSION | sed 's/^go//'); \
+	if [ "$$actual" != "$(GO_PIN)" ]; then \
+		printf 'go version mismatch: PATH has go%s, the build pins go%s (golang:%s in the Dockerfiles; go.mod requires only %s):\n' "$$actual" "$(GO_PIN)" "$(GO_PIN)" "$$(sed -n 's/^go //p' go.mod)" >&2; \
+		printf '  install go%s exactly, or bump GO_PIN in the Makefile and every Dockerfile together\n' "$(GO_PIN)" >&2; exit 1; fi
 # GOENV=off: an empty GOFLAGS= in the build-% recipe does not stop the go
 # command from reading $GOENV (the per-user `go env -w` file), so a host
 # GOFLAGS=-tags=... there would still alter the shipped binary. Off makes
@@ -65,7 +82,7 @@ build: build-katamaran
 # ambient experiment, GOENV=off ignores the host's `go env -w` file, and
 # GOPROXY=off/GOSUMDB=off fail loud instead of fetching a module the
 # readonly build should never need (cache hits stay offline).
-build-%:
+build-%: check-go
 	@LC_ALL=C TZ=UTC GOFLAGS= GOTOOLCHAIN=local GOENV=off GOPROXY=off GOSUMDB=off GOEXPERIMENT= GOOS= GOARCH=$(GOARCH) GOAMD64=v1 CGO_ENABLED=0 go build -trimpath -buildvcs=false -mod=readonly -ldflags "$(LDFLAGS) -B none -buildid=" -o "bin/$*" "./cmd/$*/" || { \
 		printf 'build failed; on a fresh clone the module cache may be empty (GOPROXY=off above never fetches):\n' >&2; \
 		printf '  go mod download   # populate the cache, then re-run make\n' >&2; \
@@ -170,7 +187,7 @@ check-yamllint:
 # the same order and the first failure still stops the gate (set -e). The
 # loop also serializes steps under `make -j check`: smoke builds and moves
 # bin/katamaran while `all` writes bin/, so overlapping steps race there.
-check:
+check: check-go
 	go mod verify
 	@set -e; for step in vet test smoke fuzz lint-shell lint-js lint-yaml all; do \
 		start=$$(date +%s); \
@@ -221,16 +238,23 @@ doctor:
 # build-% pins GOOS= and GOAMD64=v1, so the hostile second pass must
 # still produce the identical bytes. It also runs with a hostile GOENV
 # file (GOFLAGS=-tags=) the build must ignore via GOENV=off. Run this
-# from a differently named
 # checkout as well to cover the build-path case that -trimpath handles.
+# The second pass therefore runs from a copy of the tree at a different
+# path (.repro-tree-b): building it in place would leave -trimpath's
+# path stripping unverified, since both passes share the module path.
+# The copy excludes VCS metadata and prior build output; -buildvcs=false
+# means neither pass reads the other input. GOFLAGS=-tags= in the hostile
+# GOENV file must likewise not reach the second pass.
 repro-check:
 	@set -eu; \
-	rm -rf bin .repro-a .repro-b .repro-goenv; \
+	rm -rf bin .repro-a .repro-b .repro-tree-b .repro-goenv .repro-tree.tar; \
 	$(MAKE) -s all; cp -R bin .repro-a; rm -rf bin; \
 	printf 'GOFLAGS=-tags=reproprobe\n' > .repro-goenv; \
-	LC_ALL=C TZ=UTC GOOS=darwin GOAMD64=v3 GOENV=$(CURDIR)/.repro-goenv $(MAKE) -s all; cp -R bin .repro-b; rm -rf bin; \
+	mkdir .repro-tree-b; \
+	tar --exclude=.git --exclude=bin --exclude=.repro-a --exclude=.repro-b --exclude=.repro-tree-b --exclude=.repro-goenv --exclude='*.tar' --exclude=.repro-tree.tar -cf .repro-tree.tar . && tar -xf .repro-tree.tar -C .repro-tree-b && rm -f .repro-tree.tar; \
+	LC_ALL=C TZ=UTC GOOS=darwin GOAMD64=v3 GOENV=$(CURDIR)/.repro-goenv $(MAKE) -s -C .repro-tree-b all; cp -R .repro-tree-b/bin .repro-b; rm -rf bin .repro-tree-b; \
 	if diff -r .repro-a .repro-b; then \
-		echo "reproducible: $(words $(BINARIES)) binaries byte-identical across two builds"; \
+		echo "reproducible: $(words $(BINARIES)) binaries byte-identical across two builds (second from a different path)"; \
 	else \
 		echo "NOT reproducible: see the diff above" >&2; exit 1; \
 	fi; \
@@ -418,8 +442,8 @@ factory:
 
 # Remove build artifacts
 clean:
-	rm -rf bin/ .repro-a .repro-b .repro-goenv
-	rm -f katamaran.tar dashboard.tar mgr.tar factory.tar *.tar.tmp coverage.out *_cover.out
+	rm -rf bin/ .repro-a .repro-b .repro-tree-b .repro-goenv
+	rm -f katamaran.tar dashboard.tar mgr.tar factory.tar *.tar.tmp coverage.out *_cover.out .repro-tree.tar
 
 # Show available targets
 help:

@@ -22,7 +22,10 @@ func atoiOr0(s string) int {
 // the Docker builder (GOTOOLCHAIN=local) must be at least go.mod's go
 // directive, or go build refuses the module. The builder may run ahead
 // (patched stdlib ahead of the directive is the documented release
-// pattern, see CHANGELOG), but never behind.
+// pattern, see CHANGELOG), but never behind. The exact-compiler pin
+// (Makefile GO_PIN / check-go) is pinned to the builder tags by
+// TestGoPinMatchesDockerBuilderTags below; the go.mod floor stays
+// lower by design.
 func TestBuilderGoNotOlderThanGoMod(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "go.mod"))
 	if err != nil {
@@ -44,6 +47,35 @@ func TestBuilderGoNotOlderThanGoMod(t *testing.T) {
 			t.Errorf("%s: builder go %d.%d.%d is older than go.mod go %d.%d.%d; "+
 				"GOTOOLCHAIN=local image build would refuse the module",
 				name, bMaj, bMin, bPatch, gMaj, gMin, gPatch)
+		}
+	}
+}
+
+var goPinRe = regexp.MustCompile(`(?m)^GO_PIN \?= (\d+)\.(\d+)\.(\d+)`)
+
+// TestGoPinMatchesDockerBuilderTags pins the Makefile exact-compiler check
+// (check-go) to the Docker builders: GO_PIN is what make check and build-%
+// require on PATH, so a builder bump leaving GO_PIN behind would gate local
+// builds on a compiler no image ships. Bump both together; the go.mod floor
+// stays lower by design.
+func TestGoPinMatchesDockerBuilderTags(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "Makefile"))
+	if err != nil {
+		t.Fatalf("read Makefile: %v", err)
+	}
+	m := goPinRe.FindStringSubmatch(string(raw))
+	if m == nil {
+		t.Fatal("Makefile has no GO_PIN pin")
+	}
+	pMaj, pMin, pPatch := atoiOr0(m[1]), atoiOr0(m[2]), atoiOr0(m[3])
+	for name := range dockerfiles {
+		bm := golangTagRe.FindStringSubmatch(readDockerfile(t, name))
+		if bm == nil {
+			t.Errorf("%s: no golang builder tag", name)
+			continue
+		}
+		if atoiOr0(bm[1]) != pMaj || atoiOr0(bm[2]) != pMin || atoiOr0(bm[3]) != pPatch {
+			t.Errorf("%s: builder go %s.%s.%s does not match Makefile GO_PIN %d.%d.%d; bump both together", name, bm[1], bm[2], bm[3], pMaj, pMin, pPatch)
 		}
 	}
 }

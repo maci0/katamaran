@@ -90,6 +90,29 @@ var compositeActionFiles = []string{
 // TestExternalActionsAreSHAPinned pins every non-local uses: reference
 // to a full 40-hex commit SHA, in workflows and in local composite
 // actions alike.
+// TestSetupGoUsesPinnedVersion pins CI's compiler to the exact version
+// the Makefile GO_PIN / Docker builders name: go-version-file reads
+// go.mod's floor (1.26.12), so CI would run a different compiler than
+// the images and than check-go requires, passing green on a toolchain
+// that ships nothing.
+func TestSetupGoUsesPinnedVersion(t *testing.T) {
+	makefile := readRepoFile(t, "Makefile")
+	m := regexp.MustCompile(`(?m)^GO_PIN \?= (.+)$`).FindStringSubmatch(makefile)
+	if m == nil {
+		t.Fatal("Makefile has no GO_PIN pin")
+	}
+	pin := "'" + m[1] + "'"
+	for _, rel := range workflowFiles {
+		body := readRepoFile(t, rel)
+		if strings.Contains(body, "go-version-file:") {
+			t.Errorf("%s: setup-go must pin go-version %s, not read go.mod floor", rel, pin)
+		}
+		if n := strings.Count(body, "go-version: "+pin); n == 0 {
+			t.Errorf("%s: setup-go must pin go-version %s (Makefile GO_PIN)", rel, pin)
+		}
+	}
+}
+
 func TestExternalActionsAreSHAPinned(t *testing.T) {
 	for _, rel := range append(append([]string{}, workflowFiles...), compositeActionFiles...) {
 		body := readRepoFile(t, rel)

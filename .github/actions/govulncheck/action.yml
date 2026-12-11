@@ -28,8 +28,9 @@ runs:
           GOSUMDB="${GOSUMDB:-sum.golang.org}" \
             go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_COMMIT}"
         fi
-        # Verify on every run, cached or freshly installed: a cache hit
-        # must not skip the pin check the download path performs.
+        # Verify cached govulncheck version on every run: a cache hit
+        # must not skip the pin check the download path performs, so a
+        # stale or poisoned cache entry fails loud.
         installed="$("$HOME/go/bin/govulncheck" --version 2>&1)"
         case "$installed" in
           *"govulncheck@${GOVULNCHECK_VERSION}"*) ;;

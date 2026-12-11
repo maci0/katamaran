@@ -56,7 +56,12 @@ E2E tests run on either minikube or Kind with KVM support. No manual QEMU VM pro
 
 Use Linux (amd64 or arm64, as tested in CI) with:
 
-- Go at least the version in `go.mod` (currently 1.26.12), including `gofmt`.
+- Go at the version pinned by `GO_PIN` in the Makefile (1.27.5, the
+  `golang:1.27.5` builder tag in every Dockerfile), including `gofmt`.
+  `go.mod`'s `go 1.26.12` directive is only a floor: `make check-go`
+  fails loud on any other compiler so local, CI, and image builds run
+  the identical toolchain, and `toolchain_test.go` pins GO_PIN to the
+  Dockerfile tags.
 - Git, GNU Make, Bash, and standard Unix utilities.
 - GCC or Clang and C development headers for `go test -race`; CGO must be enabled (`go env CGO_ENABLED` should print `1`).
 - ShellCheck 0.9.0 for `make lint-shell` (CI pins v0.9.0 via a checksum-verified tarball, not the runner's package). `make check-shellcheck` fails loud naming the version when it is missing.
