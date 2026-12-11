@@ -140,7 +140,7 @@ When `--auto-downtime` is set, the source binary measures network RTT to
 the destination node by sending three ICMP echo requests (the source
 pod runs privileged, so it can open a raw socket). The downtime limit
 programmed into QEMU is then `rtt × 2 + floor`, where the floor defaults
-to 25 ms so an idle kata-noble VM still converges. Override that floor with
+to 25 ms so an idle kata-qemu VM still converges. Override that floor with
 `--auto-downtime-floor-ms` when you need a larger minimum budget. The sum
 is capped at 60000 ms, the same ceiling `--downtime` enforces, so a slow
 link cannot program a pause longer than the fixed-downtime path allows.

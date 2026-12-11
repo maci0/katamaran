@@ -302,6 +302,7 @@ cmd/
     main_test.go                # Controller CLI helper tests
     webhook_test.go             # Admission webhook handler tests
   containerd-shim-katamaran-adopted-v2/
+    doc.go                      # Package doc (linux-only platform claim)
     main.go                     # Containerd v2 shim (ttrpc TaskService) that adopts a migrated QEMU (Approach E)
     main_test.go                # Shim sandbox-id validation tests
     concurrency_test.go         # Concurrent adoption race tests
@@ -322,6 +323,7 @@ internal/
   clispec/
     clispec.go                  # CLI Spec 0.3 document plus the shared -o/--output gate
     clispec_test.go             # Spec document and output-mode tests
+    unicode_test.go             # Non-ASCII output-fold rejection tests
   controller/
     reconciler.go               # Migration CRD reconcile loop and status patching
     reconciler_test.go          # Controller reconciliation tests
@@ -329,6 +331,7 @@ internal/
     admission_test.go           # Admission decision tests
     concurrency_test.go         # Concurrent reconcile race tests
     recover_timeout_test.go     # Recovery-path timeout tests
+    recover_fresh_test.go       # Stale-terminal recovery revalidation tests
     timeout_budget_test.go      # StatusTimeout vs Job deadline budget tests
     nilspec.go                  # Strips nil-valued top-level spec fields from a Migration object
     specwrongtype_test.go       # Wrong-typed spec fields fail dispatch instead of defaulting
@@ -366,12 +369,16 @@ internal/
     nodeconfig.go               # Node VMConfig loader (Kata sandbox persist.json polling)
     nodeconfig_test.go          # Node VMConfig loader unit tests
     concurrency_test.go         # Concurrent cache-server race tests
-    cachepb/                    # Generated CacheService protobuf bindings
+    meta_fuzz_test.go           # Fuzz tests for migration-meta watcher scan
+    offerdedup_test.go          # Offer replacement for same VM id tests
+    offer_dup_test.go           # Duplicate offer idempotence tests
+    cachepb/                    # Generated CacheService protobuf bindings (cache.proto; do not edit)
   hotplug/
     hotplug.go                  # QMP disk-attach logic behind cmd/qmp-hotplug-disk
     hotplug_test.go             # Disk-attach unit tests
   images/
     images_test.go              # Shipped-image invariants (pins, labels, USER, ENTRYPOINT)
+    packaging_test.go           # Healthcheck, numeric USER, apk pin, and license packaging tests
     toolchain_test.go           # Go version consistency across go.mod, CI, and Dockerfiles
   katamaran/
     cli.go                      # Primary source/destination CLI implementation
@@ -405,6 +412,10 @@ internal/
     logwriter_test.go           # Subprocess log writer line reassembly tests
     proccomm_test.go            # QEMU process comm name tests
     unicode_regression_test.go  # Log writer invalid-byte preservation tests
+    unicode_regression2_test.go # Captured cmdline non-ASCII key folding tests
+    cmdline_fuzz_test.go        # Fuzz tests for captured-QEMU-cmdline rewriting
+    nofollow_unix.go            # O_NOFOLLOW open helper (unix)
+    nofollow_other.go           # O_NOFOLLOW open helper (non-unix fallback)
     utf8sanitize.go             # Invalid UTF-8 sanitization shared by CLI output paths
     utf8sanitize_test.go        # UTF-8 sanitization tests
     vmconfigwrite_test.go       # VMConfig write failure handling tests
@@ -446,12 +457,15 @@ internal/
     inflight_deadline_test.go   # In-flight guard deadline tests
     job_deadline_test.go        # Job activeDeadlineSeconds budget tests
     replay_test.go              # Cmdline-replay orchestration tests
+    clock_test.go               # Injected-clock determinism tests
+    legacy_dedup_test.go        # Legacy duplicate submission join-in-flight tests
     templates/                  # Embedded source/destination Job manifests
       job-source.yaml           # Source Job template (also rendered by deploy/migrate.sh)
       job-dest.yaml             # Destination Job template
   qmp/
     client.go                   # QMP client (connect, execute, wait for events)
     client_test.go              # QMP client unit tests
+    client_concurrency_test.go  # Concurrent QMP client race tests
     fuzz_test.go                # Fuzz tests for QMP protocol parsing
     types.go                    # QMP protocol types and command argument structs
   qmptest/
@@ -515,7 +529,7 @@ scripts/                        # Test and operational scripts
 
 katamaran provides two modes (`source` and `dest`) to coordinate migration. 
 
-For full details on CLI flags, direct usage, shared storage mode, IPv6, Cloud VPC configuration, and Kubernetes Job-based orchestration, please see the **[Usage Guide](docs/USAGE.md)**.
+For CLI flags, direct usage, shared storage mode, IPv6, Cloud VPC configuration, and Kubernetes Job-based orchestration, see the **[Usage Guide](docs/USAGE.md)**.
 
 `katamaran schema` prints the CLI spec and loads no cluster. `-o json version` prints the version as JSON. `auto` stays text on a pipe.
 
@@ -537,19 +551,18 @@ The sequential approach (storage first, then RAM) minimizes total migration time
 
 ## Kubernetes Integration
 
-`katamaran` is designed as a low-level migration primitive. In a production Kubernetes cluster, it would be invoked by a higher-level controller (e.g., a CRD operator) that orchestrates the full lifecycle: selecting a target node, preparing the destination VM, invoking `katamaran` on both sides, and updating Kubernetes state afterward.
+`katamaran` is the low-level migration primitive. In a production Kubernetes cluster, the `katamaran-mgr` controller (or the dashboard, through the same Native orchestrator) orchestrates the full lifecycle: selecting the target node, preparing the destination VM, invoking `katamaran` on both sides, and updating Kubernetes state afterward.
 
-This section explores which storage and networking stacks are compatible, what the ideal setup looks like, and the open integration points.
+This section describes which storage and networking stacks are compatible, the recommended setup, and the open integration points.
 
 ### Current Deployment Flow
 
 Production paths run through the in-cluster **Native orchestrator**
 (client-go) embedded in either the dashboard or the `katamaran-mgr`
 controller. Both consume the same `orchestrator.Request` type and submit
-identical Job manifests, so behaviour is identical between the
-operator-driven (CRD) and human-driven (UI) entry points. The legacy
-`deploy/migrate.sh` shell harness is kept for ad-hoc CLI runs and CI
-smoke only.
+identical Job manifests, so behavior is identical between the
+operator-driven (CRD) and human-driven (UI) entry points. `deploy/migrate.sh`
+renders the same Job templates for ad-hoc CLI runs and CI smoke.
 
 ```mermaid
 flowchart LR
@@ -804,7 +817,7 @@ For manual override of any auto-derived value, expand the **Advanced (override a
 
 ## Migration CRD (Operator Path)
 
-For GitOps / Argo / declarative workflows that prefer `kubectl apply` over a UI, katamaran ships a `Migration` Custom Resource and a small in-cluster controller (`katamaran-mgr`) that reconciles it through the same Native orchestrator the dashboard uses. Behaviour is identical: the only difference is the entry point.
+For GitOps / Argo / declarative workflows that prefer `kubectl apply` over a UI, katamaran ships a `Migration` Custom Resource and a small in-cluster controller (`katamaran-mgr`) that reconciles it through the same Native orchestrator the dashboard uses. Behavior is identical: only the entry point differs.
 
 ```bash
 # Build + load the controller image
@@ -837,7 +850,7 @@ The CR's `.status` carries the same `migrationID`, `phase`, `startedAt`, `comple
 
 katamaran includes a test suite ranging from native Go fuzzing to multi-node live migration tests proving zero packet drops across various CNIs (OVN-Kubernetes, Cilium, Calico, Flannel) and storage backends.
 
-For instructions on running the test suite, verifying zero-drop behavior, and fuzzing the QMP protocol, please see the **[Testing Guide](docs/TESTING.md)**.
+For running the test suite, verifying zero-drop behavior, and fuzzing the QMP protocol, see the **[Testing Guide](docs/TESTING.md)**.
 
 ---
 

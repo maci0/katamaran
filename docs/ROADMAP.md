@@ -135,7 +135,7 @@ Full controller-managed migration requires three components working together:
 
    ~~*Approach B: upstream Kata patch*~~: Adding `CreateSandboxFromExisting(pid, qmpSocket, vsockCID)` to `virtcontainers` would work but requires Kata upstream buy-in. [Issue #1690](https://github.com/kata-containers/kata-containers/issues/1690) has been open since 2021 with no PRs or assignees. Kata's focus is on Confidential Containers and the Rust runtime rewrite: live migration is not on their active roadmap.
 
-   ~~*Approach C: standalone adoption shim*~~: Implements containerd ttrpc TaskService from scratch. Works but loses all Kata features (exec, logs, metrics, agent integration).
+   *Approach C: standalone adoption shim*: implements containerd ttrpc TaskService from scratch and loses all Kata features (exec, logs, metrics, agent integration). Superseded by Approach E below, which is this shim built on the surviving-QEMU cgroup.
 
    **Approach D: Kata VM Factory**. **Active development.** Kata has a built-in Factory interface (`virtcontainers.Factory`) with `GetVM(ctx, config) (*VM, error)` designed to provide pre-existing VMs to sandboxes. The factory is used for VM caching/templating but can be repurposed for migration adoption:
 
@@ -163,8 +163,8 @@ Full controller-managed migration requires three components working together:
    **What the adoption pod does today:** the controller creates `adopted-<id8>` with the source pod's labels + ownerReferences (Strategy A part 1) so the Deployment view stays consistent and the validating webhook (Strategy A part 2) blocks RS replacements. The pod itself goes through stock kata-shim and **cold-boots a fresh VM on the destination node**: the migrated QEMU process that the dest job left running is not inherited.
 
    **Paths forward**:
-   - **Approach C (standalone adoption shim):** implement containerd ttrpc TaskService directly, taking the migrated QEMU and exposing it as a containerd container. Loses Kata exec/logs/metrics integration but doesn't depend on Kata's factory feature working.
-   - **Approach D revival:** patch upstream kata-runtime to recognise an externally-bound factory socket (skip the `factory init` ownership check) and accept a per-sandbox `factory_endpoint` annotation. Requires Kata maintainer buy-in.
+   - **Approach C (standalone adoption shim):** superseded by Approach E below; kept here only as the fallback if cgroup re-parenting proves unreliable.
+   - **Approach D revival:** patch upstream kata-runtime to recognize an externally-bound factory socket (skip the `factory init` ownership check) and accept a per-sandbox `factory_endpoint` annotation. Requires Kata maintainer buy-in.
    - **Approach E (process re-parenting): in progress.** Step 1 (cgroup re-parent so the migrated QEMU survives the dest job's container exit) is **landed**: `internal/migration/dest.go::surviveContainerExit` writes the QEMU pid + its KVM helper kernel threads (`kvm-nx-lpage-recovery-<qemupid>`) into `/sys/fs/cgroup/katamaran-adopted/<sandbox-id>/cgroup.procs`. Live-verified end-to-end: 9m20s hang → 35s clean success. The QEMU now outlives the dest job container and is reachable on its QMP socket from any process on the dest node. Step 2 (custom containerd v2 shim that adopts the surviving QEMU into a new pod's lifecycle) is **implemented but not yet verified against a real migrated VM**: `cmd/containerd-shim-katamaran-adopted-v2/main.go` daemonizes on containerd's `start` command, serves both the v3 and v2 TTRPC TaskService APIs on the shim socket, resolves the sandbox id from the pod's `katamaran.io/adopted-sandbox-id` annotation, locates the QEMU pid in the surviving cgroup, and implements Create/Start/State/Wait/Kill/Delete/Connect/Pids. Exit detection polls `/proc/<pid>` instead of pidfd (no CGO / kernel-version requirement); Delete removes the surviving cgroup; exec/checkpoint are unsupported by design and Pause/Resume are no-ops (QMP stop/cont not wired). `config/crd/runtimeclass-adopted.yaml` provides the matching RuntimeClass. Remaining work: live end-to-end verification and QMP `cont` if the post-migrate VM is paused. Treat `runtimeClassName: katamaran-adopted` as experimental until then.
 
    **Prior art:** [Exotanium](https://katacontainers.io/blog/kata-containers-exotanium-case-study/) modified Kata into a distributed runtime with live migration (Xen-based, details undisclosed). No other public implementation exists.
@@ -194,13 +194,13 @@ When a Deployment-managed pod migrates, katamaran must decide how the adoption p
 - Webhook intercepts that DELETE: if the target carries `katamaran.io/adopted-vm: true`, deny: RS keeps trying, eventually picks the source pod instead, and that delete is allowed through.
 - After source delete, RS sees `current = 1`, settles. End state: identical to Strategy A from the cluster's view.
 
-**Why B is theoretically more "seamless":** removes the visible window where pod count goes from 1 → 0 → 1; the swap happens entirely within k8s's reconcile-then-prune loop instead of a controller-orchestrated delete-then-create. Some monitoring stacks tolerate this pattern better.
+**Why B avoids the visible gap:** it removes the visible window where pod count goes from 1 → 0 → 1; the swap happens entirely within k8s's reconcile-then-prune loop instead of a controller-orchestrated delete-then-create. Some monitoring stacks tolerate this pattern better.
 
 **Why B is deferred:**
 
 1. **More complex webhook.** A must deny *creates* during a known window. B must deny *deletes* and pick winners between two pods that look identical to the RS: race-handling logic is finicky and the webhook has to make a non-obvious "which pod has the migrated VM" judgement on every RS-driven delete.
 2. **RS pod-pick is non-deterministic.** Kubernetes' RS controller selects pods to delete using a heuristic (newest-first, then by pod status). The webhook has to enforce katamaran's preferred winner regardless of what the RS chose, which means more denied-then-retried API calls.
-3. **End state identical to A.** Pod name + UID still change (k8s pod names are immutable; can't truly transfer identity). The "seamlessness" is real but small: it only matters during the ~1s window between adoption-create and source-delete.
+3. **End state identical to A.** Pod name + UID still change (k8s pod names are immutable; can't truly transfer identity). The "gap-free" swap is real but small: it only matters during the ~1s window between adoption-create and source-delete.
 4. **k8s primitive constraints.** `pod.spec.nodeName` is immutable post-binding, and pod names are unique-per-namespace. There is no API path that would let the *same* Pod object survive migration; both strategies converge on memorial-pod semantics.
 
 **When to revisit B:**

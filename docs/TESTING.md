@@ -153,6 +153,8 @@ This validates:
 - `--shared-storage` flag combinations work correctly
 - Invalid IP addresses for `--dest-ip` and `--vm-ip` are rejected with specific error messages
 - Valid IP addresses pass validation (fail later at QMP connect, not at validation)
+- `qmp-hotplug-disk` help and argument-count behavior (stdout/stderr and exit codes)
+- `deploy/migrate.sh` argument validation, destination-job wait failure, and full `activeDeadlineSeconds` waits
 - Shell scripts have valid syntax
 - Required project files exist
 
@@ -711,11 +713,12 @@ node1$ ip tunnel show
 node1$ ip route show 10.244.1.5
 # (no route, tunnel was torn down)
 
-# Node 2: qdisc should be gone (removed when tap interface goes down,
-# or explicitly by katamaran if the tap stays up)
+# Node 2: qdisc may still be present in released (pass-through) state:
+# katamaran disarms its deferred qdisc removal once the flush succeeds,
+# so the qdisc is removed when the tap interface goes down, not by katamaran
 node2$ tc qdisc show dev tap0_kata
-qdisc pfifo_fast 0: root refcnt 2 bands 3 priomap ...
-# (back to default qdisc, no plug)
+qdisc plug 8001: root refcnt 2 limit 32768b
+# (still present, released pass-through; gone once the tap goes down)
 ```
 
 ### Why This Proves Zero Drops

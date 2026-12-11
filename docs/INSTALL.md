@@ -42,7 +42,7 @@ From repository root:
 make
 ```
 
-`make` builds every binary into `bin/`. For just the main one:
+`make` builds every binary into `bin/`. For the main binary only:
 
 ```bash
 make build
@@ -191,6 +191,14 @@ The controller exposes operational endpoints on port `8081`:
 | `/metrics`     | Prometheus text-format controller counters (`katamaran_migrations_*`) plus per-migration gauges for RAM, phase, downtime, applied downtime, and RTT |
 | `/debug/vars`  | Same controller counters via Go expvar JSON, plus runtime memstats. Not served unless the process was started with `--enable-debug` |
 
+`katamaran-mgr` also accepts `--pod-wait-timeout` (default 60s) and
+`KATAMARAN_POD_WAIT_TIMEOUT`, which set how long to wait for migration Job
+pods to appear; per-CR `spec.podWaitTimeoutSeconds` wins over both, and an
+invalid environment value is fatal at startup. It validates
+`--webhook-service` and `--webhook-namespace` at startup and exits on a
+malformed value; `--disable-webhook` skips the admission webhook
+(development only).
+
 Point a Prometheus scrape at the `katamaran-mgr` pod's `:8081/metrics`
 to ingest the migration counters. `deploy/metrics-services.yaml` publishes
 that endpoint (and the dashboard's) as a ClusterIP Service on any cluster;
@@ -207,11 +215,13 @@ If you plan to run migrations through Kubernetes Jobs, these assets are included
 - `internal/orchestrator/templates/job-dest.yaml` (canonical destination Job template, embedded into the binaries)
 - `internal/orchestrator/templates/job-source.yaml` (canonical source Job template, embedded into the binaries)
 - `deploy/job-rbac.yaml` (the `katamaran-source` ServiceAccount both templates pin; every Job producer needs it)
-- `deploy/migrate.sh` *(legacy shell harness that renders the templates above via `envsubst` and `kubectl apply`; kept for ad-hoc CLI runs and CI smoke; production paths use the in-cluster Native orchestrator)*
+- `deploy/migrate.sh` (renders the templates above via `envsubst` and `kubectl apply` for ad-hoc CLI runs and CI smoke; production paths use the in-cluster Native orchestrator)
 
-The dashboard (`deploy/dashboard.yaml`) runs migrations through the Native orchestrator (client-go), which embeds the same Job templates and submits them directly via the apiserver: no `envsubst`, no kubectl, no `migrate.sh` invocation. The standalone `katamaran-orchestrator` CLI uses the same client-go path for structured local or CI runs.
+The dashboard (`deploy/dashboard.yaml`) and `katamaran-mgr` (`deploy/manager.yaml`) run migrations through the Native orchestrator (client-go), which embeds the same Job templates and submits them directly via the apiserver: no `envsubst`, no kubectl, no `migrate.sh` invocation. The standalone `katamaran-orchestrator` CLI uses the same client-go path for structured local or CI runs.
 
-Show required flags for the legacy shell path:
+Both deployments require `KATAMARAN_MIGRATION_IMAGE` set to the trusted migration Job image (see the `env` value in `deploy/dashboard.yaml` and `deploy/manager.yaml`); the dashboard refuses to start without it, and migration requests naming any other image are rejected. Set `KATAMARAN_ALLOWED_NAMESPACES` on the dashboard to restrict which namespaces it may read pods from and migrate; leave it unset to allow every namespace.
+
+Show required flags for the `migrate.sh` path:
 
 ```bash
 deploy/migrate.sh --help

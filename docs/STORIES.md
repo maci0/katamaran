@@ -87,7 +87,7 @@ User stories for katamaran: zero-packet-drop live migration for Kata Containers.
 > **so that** migrations converge on both low-latency LANs and higher-latency inter-AZ links without manual tuning.
 
 **Acceptance criteria:**
-- [x] `--auto-downtime` measures RTT to the destination via ICMP echo (5s timeout per probe)
+- [x] `--auto-downtime` measures RTT to the destination via ICMP echo (5s timeout per probe); RTT is the lowest of three successful samples, and any failed sample falls back to `--downtime`
 - [x] The applied limit is 2× RTT plus a floor; the floor defaults to 25ms and is overridden by `--auto-downtime-floor-ms`
 - [x] On RTT measurement failure, the static `--downtime` value is used and the marker reports `auto=false`
 - [x] The applied limit surfaces in the `KATAMARAN_DOWNTIME_LIMIT applied_ms=… rtt_ms=… auto=…` marker so orchestrators can record it
@@ -127,7 +127,7 @@ User stories for katamaran: zero-packet-drop live migration for Kata Containers.
 
 **Acceptance criteria:**
 - [x] `setupTunnel` creates a tunnel with `mode ip6ip6` for IPv6 addresses
-- [x] Host route uses `ip -6 route replace <vmIP> dev <tunnel>`
+- [x] Host route uses `ip -6 route replace <vmIP> dev <tunnel>` (exact host route for the VM address)
 - [x] Mixed address families (IPv4 dest + IPv6 vm or vice versa) are rejected with a clear error
 - [x] IPv6 addresses are validated at the CLI level before migration begins
 - [x] `--tunnel-mode gre` creates an `ip6gre` tunnel instead
@@ -144,7 +144,7 @@ User stories for katamaran: zero-packet-drop live migration for Kata Containers.
 
 **Acceptance criteria:**
 - [x] Signal handler cancels the context, which propagates to all in-progress operations
-- [x] Deferred cleanup removes `tc sch_plug` qdisc, stops NBD server, cancels block jobs, and tears down IPIP tunnel
+- [x] Deferred cleanup removes the `tc sch_plug` qdisc on early return (on success the flushed qdisc is left for tap teardown), stops the NBD server, cancels block jobs, and tears down the IP tunnel
 - [x] Cleanup uses `context.WithoutCancel` with a 10s timeout so it runs even after main context cancellation while preserving parent values
 - [x] Exit code is 130 (standard SIGINT exit code)
 
