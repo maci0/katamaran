@@ -191,12 +191,17 @@ go test ./cmd/katamaran-mgr/ -fuzz=FuzzHandleAdmit -fuzztime=30s
 | `FuzzFindSrcSandboxDir` | `internal/migration` | Source sandbox directory discovery from arbitrary path inputs |
 | `FuzzParsePodRef` | `internal/migration` | `<namespace>/<name>` pod reference parsing |
 | `FuzzValidateSafeArgValue` | `internal/orchestrator` | Shell-safety gate for form values assembled into katamaran CLI args |
+| `FuzzParseProgressFields` | `internal/orchestrator` | KATAMARAN_* marker payload parser |
+| `FuzzParseInt64` | `internal/orchestrator` | Marker integer field decoder (no clamping) |
+| `FuzzPhaseFromMarker` | `internal/orchestrator` | Marker phase value validation |
 | `FuzzSplitTarget` | `internal/dashboard` | host:port target splitter used by ping/HTTP loadgen validation |
 | `FuzzValidTargetPort` | `internal/dashboard` | Port validator accepts only canonical decimal ports 1-65535 |
 | `FuzzValidFormValue` | `internal/dashboard` | Form value validation on arbitrary input |
 | `FuzzReadRequest` | `cmd/katamaran-orchestrator` | JSON request decoding + validation on stdin bytes |
 | `FuzzHandleAdmit` | `cmd/katamaran-mgr` | Admission webhook HTTP handler with arbitrary request bodies (must never panic or wedge pod creation) |
 | `FuzzValidAdoptedSandboxID` | `cmd/containerd-shim-katamaran-adopted-v2` | Sandbox-id validation cannot produce cgroup path escapes |
+| `FuzzDecodeAdoptedSandboxID` | `cmd/containerd-shim-katamaran-adopted-v2` | OCI bundle decoding for sandbox adoption receives arbitrary bytes without panicking |
+| `FuzzSpecToRequest` | `internal/controller` | Migration CR spec to orchestrator request conversion |
 
 ## 3. Minikube Smoke Test (Single-Node, Real QMP)
 

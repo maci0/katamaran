@@ -295,6 +295,7 @@ cmd/
     main.go                     # Containerd v2 shim (ttrpc TaskService) that adopts a migrated QEMU (Approach E)
     main_test.go                # Shim sandbox-id validation tests
     concurrency_test.go         # Concurrent adoption race tests
+    shimlog_utf8_test.go        # Shim log U+FFFD expansion and size-bound tests
   qmp-hotplug-disk/
     main.go                     # E2E helper: attach a data disk over QMP (not a shipped image)
   katamaran-factory/
@@ -305,7 +306,9 @@ internal/
     adopt.go                    # Sandbox-adoption contract constants (cgroup root, annotation, default id)
   buildinfo/
     buildinfo.go                # Build version variable (overridden via ldflags)
-    flags.go                    # Shared --version/-v/--help/-h flags every binary registers
+    flags.go                    # Shared --version/-v/--help/-h flags the CLI-contract binaries register
+    flags_test.go               # Shared flag handling tests
+    release_test.go             # Release workflow and changelog consistency tests
   clispec/
     clispec.go                  # CLI Spec 0.3 document plus the shared -o/--output gate
     clispec_test.go             # Spec document and output-mode tests
@@ -317,6 +320,10 @@ internal/
     concurrency_test.go         # Concurrent reconcile race tests
     recover_timeout_test.go     # Recovery-path timeout tests
     timeout_budget_test.go      # StatusTimeout vs Job deadline budget tests
+    nilspec.go                  # Strips nil-valued top-level spec fields from a Migration object
+    specwrongtype_test.go       # Wrong-typed spec fields fail dispatch instead of defaulting
+    spec_fuzz_test.go           # Fuzz tests for Migration CR spec conversion
+    workerbound_test.go         # Worker-slot concurrency bound tests
   dashboard/
     index.html                  # Embedded dashboard frontend (dark theme, Chart.js)
     index.test.cjs              # Frontend unit tests (Node's built-in test runner)
@@ -338,6 +345,8 @@ internal/
     concurrency_test.go         # Concurrent request race tests
     assets_test.go              # Vendored asset digest and route tests
     orch_fakes_test.go          # Shared orchestrator fakes for handler tests
+    api_consistency_test.go     # API handler status-code consistency tests
+    appendlog_utf8_test.go      # Append-log invalid UTF-8 sanitization tests
     assets/                     # Vendored third-party bundles (digest-pinned, same-origin)
   factory/
     server.go                   # Kata VM cache gRPC server implementation
@@ -353,13 +362,17 @@ internal/
     hotplug_test.go             # Disk-attach unit tests
   images/
     images_test.go              # Shipped-image invariants (pins, labels, USER, ENTRYPOINT)
+    toolchain_test.go           # Go version consistency across go.mod, CI, and Dockerfiles
   katamaran/
     cli.go                      # Primary source/destination CLI implementation
     cli_test.go                 # CLI validation and flag behavior tests
   logging/
     logging.go                  # Logging setup helpers (SetupLogger)
     logging_test.go             # Logging tests
+    ascii_lower_test.go         # ASCII-only level lowercasing tests
   manifests/
+    hardening_test.go           # Privileged-container allowlist keyed by manifest file
+    images_test.go              # Third-party image pinning and version floors
     manifests_test.go           # Decodes every first-party manifest into typed API objects and
                                 #   checks cross-file references (ServiceAccounts, roleRefs,
                                 #   ServiceMonitor selectors, pinned namespaces)
@@ -378,6 +391,13 @@ internal/
     podresolve.go               # Resolves pod IP / sandbox UUID / QEMU PID via apiserver + procfs
     podresolve_test.go          # Pod-resolver unit tests
     qmp_recording_test.go       # QMP command recording helpers for migration tests
+    destspawn_security_test.go  # Cmdline rewrite drops unsafe host paths
+    logwriter_test.go           # Subprocess log writer line reassembly tests
+    proccomm_test.go            # QEMU process comm name tests
+    unicode_regression_test.go  # Log writer invalid-byte preservation tests
+    utf8sanitize.go             # Invalid UTF-8 sanitization shared by CLI output paths
+    utf8sanitize_test.go        # UTF-8 sanitization tests
+    vmconfigwrite_test.go       # VMConfig write failure handling tests
     parsers_fuzz_test.go        # Fuzz tests for cmdline and pod-ref parsers
     markers.go                  # KATAMARAN_* stdout marker lines the orchestrator scrapes
     validation_test.go          # Tap-interface / netns / drive-id validator tests
@@ -407,6 +427,11 @@ internal/
     inflight.go                 # In-flight migration guard (one migration per pod)
     joberrors.go                # Job failure classification
     fuzz_test.go                # Fuzz tests for request-argument validation
+    progress_fuzz_test.go       # Fuzz tests for marker progress parsing
+    labelvalue_test.go          # Label value validation tests
+    multifd_default_test.go     # Multifd channel default tests
+    sourcejob_test.go           # Source Job creation tests
+    stopid_test.go              # Stop migration ID tests
     drain_test.go               # Status-stream drain tests
     inflight_deadline_test.go   # In-flight guard deadline tests
     job_deadline_test.go        # Job activeDeadlineSeconds budget tests
@@ -417,7 +442,7 @@ internal/
   qmp/
     client.go                   # QMP client (connect, execute, wait for events)
     client_test.go              # QMP client unit tests
-    fuzz_test.go                # Fuzz tests for QMP protocol parsing (6 targets)
+    fuzz_test.go                # Fuzz tests for QMP protocol parsing
     types.go                    # QMP protocol types and command argument structs
   qmptest/
     qmptest.go                  # Shared test helpers for faking a QMP server
@@ -425,6 +450,11 @@ internal/
   sandboxpersist/
     sandboxpersist.go           # Kata persist.json contract shared by migration and factory
     sandboxpersist_test.go      # persist.json scanner and VMConfig marshal tests
+  signalctx/
+    signalctx.go                # Interrupt context cancelled by the first SIGINT or SIGTERM
+    signalctx_test.go           # Signal context tests
+  ciworkflows/
+    ciworkflows_test.go         # CI workflow invariant tests
 deploy/
   dashboard.yaml                # Dashboard Kubernetes Deployment (defines no Service; see metrics-services.yaml warning)
   daemonset.yaml                # DaemonSet for node setup (binaries, kernel modules, QMP config when present)

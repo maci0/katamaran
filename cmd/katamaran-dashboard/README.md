@@ -42,9 +42,9 @@ A web UI for orchestrating katamaran live migrations, visualizing ping latency (
 | `/api/migrate/stop` | POST | Cancel running migration. Always `200 OK` with `{"message","stopped","migration_id"}`; `stopped` is false when nothing was running, so the call is safe to repeat. |
 | `/api/status` | GET | JSON status for the UI, including migration state, counters, `history`, `logs`, `logs_next`, `logs_reset`, `pings`, `pings_next`, and `pings_reset`. Accepts `logs_after` and `pings_after` cursors for incremental polling; a cursor that is not a non-negative integer, either cursor repeated, or any other query parameter answers `400` naming the field, so a client bug is visible instead of being answered with a silently stale view. `migration_progress` is `{phase, ram_transferred, ram_total, downtime_ms}` while a migration is running and after it completes (until the next run starts). |
 | `/api/history` | GET | Completed migrations, newest first |
-| `/api/ping` | POST | Start continuous ping (5/sec) to target. Accepts `target=<host-or-ip>` via form body or query string. |
+| `/api/ping` | POST | Start continuous ping (1/sec) to target. Accepts `target=<host-or-ip>` via form body or query string. |
 | `/api/ping/stop` | POST | Stop active ping/loadgen. Same handler and response as `/api/httpgen/stop`; either path stops whichever generator is running. Answers `200 OK` with `{"message","stopped","loadgen_type"}`; `stopped` is false when nothing was running, so the call is safe to repeat. |
-| `/api/httpgen` | POST | Start HTTP load generator (5 req/sec) to target. Accepts `target=<host-or-ip[:port]>` via form body or query string. |
+| `/api/httpgen` | POST | Start HTTP load generator (5 req/sec, one request every 200ms) to target. Accepts `target=<host-or-ip[:port]>` via form body or query string. |
 | `/api/httpgen/stop` | POST | Stop active ping/loadgen. Same handler and response as `/api/ping/stop`; either path stops whichever generator is running. |
 | `/metrics` | GET | Prometheus text-format operational metrics |
 | `/debug/pprof/` | GET | Runtime profiling (requires `--enable-debug`) |
@@ -58,7 +58,7 @@ explicit mode, which requires the source-side fields.
 
 | Field | Pod-picker mode | Legacy mode | Notes |
 |-------|-----------------|-------------|-------|
-| `image` | required | required | Must equal `KATAMARAN_MIGRATION_IMAGE`, else `400`. |
+| `image` | required | required | Must equal `KATAMARAN_MIGRATION_IMAGE`, else `403`. |
 | `dest_node` | required | required | Resolved to an internal IP via `/api/nodes` in pod-picker mode. |
 | `source_pod_namespace`, `source_pod_name` | required | ignored | Both required together; the pod is resolved to its node. |
 | `dest_pod_namespace`, `dest_pod_name` | optional pair | ignored | Both or neither; both must be in `KATAMARAN_ALLOWED_NAMESPACES`. |
@@ -75,11 +75,13 @@ Non-2xx responses:
 | Status | Meaning |
 |--------|---------|
 | `400` | Missing, unknown, or invalid form field |
-| `403` | A pod namespace is outside `KATAMARAN_ALLOWED_NAMESPACES` |
+| `403` | Image is not the allowed migration image, or a pod namespace is outside `KATAMARAN_ALLOWED_NAMESPACES` |
 | `409` | A migration is already running; the body carries its `migration_id` |
 | `413` | Body larger than 1 MB |
 | `415` | Body sent with a content type other than `application/x-www-form-urlencoded` |
-| `503` | No Kubernetes client is wired, or the source pod cannot be resolved |
+| `404` | Source pod or destination node named in the form does not exist |
+| `502` | Upstream Kubernetes lookup failed (apiserver unreachable, list/read error) |
+| `503` | No Kubernetes client is wired |
 
 API conventions:
 

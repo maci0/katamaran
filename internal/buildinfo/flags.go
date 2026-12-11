@@ -7,8 +7,9 @@ import (
 	"strings"
 )
 
-// CommonFlags holds the --version/-v/--help/-h flags every katamaran binary
-// shares. Callers register them on their own FlagSet before parsing and hand
+// CommonFlags holds the --version/-v/--help/-h flags the katamaran binaries
+// that follow the shared CLI contract share (the containerd shim and the
+// qmp-hotplug-disk E2E tool parse their own flags instead). Callers register them on their own FlagSet before parsing and hand
 // the set to Act once it is parsed, so the help text, the version line, and
 // the exit codes cannot drift between binaries.
 type CommonFlags struct {

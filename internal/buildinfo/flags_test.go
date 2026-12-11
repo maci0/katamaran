@@ -9,9 +9,9 @@ import (
 )
 
 // TestCommonFlagsAct pins the shared --help/--version/unexpected-argument
-// handling every katamaran binary delegates to Act. A regression here (help
+// handling every binary that delegates to Act. A regression here (help
 // printing to stderr, --version exiting 2, stray args running the binary)
-// would ship identically in all five commands, so the contract is asserted
+// would ship identically in every command that delegates to Act, so the contract is asserted
 // once, at the source, rather than per binary.
 func TestCommonFlagsAct(t *testing.T) {
 	t.Parallel()
