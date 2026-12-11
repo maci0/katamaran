@@ -234,14 +234,21 @@ ARG KVER
 # a compromised mirror could serve a matching pair. (2) The developer
 # signature (linux-\${KVER}.tar.sign, over the uncompressed tar) is
 # verified with gpgv against the torvalds/gregkh keys, also via WKD.
-# gpgv ships in the gnupg package; xz-utils provides xz. Download to
+# gpgv ships in the gnupg package; xz-utils provides xz. Versions are
+# bounded to the noble (24.04) point releases the digest ships, matching
+# the toolchain stage above, so an archive republish cannot silently move
+# the verifier this stage trusts. Bounds (not exacts) because Ubuntu
+# publishes security updates per-architecture under different suffixes.
+# Download to
 # files first (same download-then-verify pattern as the ShellCheck pin
 # in .github/actions/setup-shellcheck); extracting under the inherited
 # WORKDIR (/buildroot) while the next line cd's to /linux-\${KVER} would
 # run the build in an empty directory, so extract to / where WORKDIR
 # below expects the tree.
 RUN apt-get update && \\
-    apt-get install -y --no-install-recommends gnupg xz-utils && \\
+    apt-get install -y --no-install-recommends \\
+        'gnupg>=2.4.4-2ubuntu17' 'gnupg<2.4.5' \\
+        'xz-utils>=5.6.1+really5.4.5-1ubuntu0*' 'xz-utils<5.6.2' && \\
     rm -rf /var/lib/apt/lists/* && \\
     KMAJOR=\$(echo "\${KVER}" | cut -d. -f1) && \\
     wget -q "https://cdn.kernel.org/pub/linux/kernel/v\${KMAJOR}.x/linux-\${KVER}.tar.xz" \\

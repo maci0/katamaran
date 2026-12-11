@@ -178,7 +178,7 @@ check-biome:
 	actual=$$(biome --version | sed -n 's/.*Version: //p'); \
 	if [ "$$actual" != "$$version" ]; then \
 		printf 'biome version mismatch: PATH has %s, biome.json $schema pins %s; install the pinned version:\n' "$$actual" "$$version" >&2; \
-		printf '  npx --yes "@biomejs/biome@%s" lint\n' "$$version" >&2; exit 1; fi
+		printf '  npx --yes --ignore-scripts "@biomejs/biome@%s" lint   # CI also verifies tarball sha512 hashes\n' "$$version" >&2; exit 1; fi
 
 # Lint every tracked YAML file: the Kubernetes manifests under deploy/ and
 # config/crd/, the Job templates Go embeds, the kind configs and the
@@ -202,7 +202,7 @@ check-yamllint:
 	@actual=$$(yamllint --version | sed -n 's/^yamllint //p'); \
 	if [ "$$actual" != "1.38.0" ]; then \
 		printf 'yamllint version mismatch: PATH has %s, the gate requires 1.38.0 (pinned in CI):\n' "$$actual" >&2; \
-		printf '  pipx install yamllint==1.38.0   # or: pip install --user yamllint==1.38.0\n' >&2; exit 1; fi
+		printf '  pipx install --require-hashes yamllint==1.38.0 --hash=sha256:fc394a5b3be980a4062607b8fdddc0843f4fa394152b6da21722f5d59013c220   # plus pyyaml/pathspec hashes above\n' >&2; exit 1; fi
 
 # Print each step's elapsed seconds so a slow gate step is visible in the
 # log instead of inferred from job totals. Timing only: steps still run in

@@ -8,12 +8,12 @@ import (
 )
 
 // FuzzTakeOutputAndGate drives arbitrary argv slices through the shared
-// -o/--output pre-parse (takeOutput with no value flags) and the full Gate
-// dispatch. This is the first parser every katamaran binary runs on
-// untrusted CLI input: a token spelled like the output flag inside another
-// flag's value must stay a value (value-flag skipping), a bad value must
-// fail closed, and the mode a caller acts on must never leave the declared
-// enum.
+// -o/--output pre-parse (takeOutput with and without value flags) and the
+// full Gate dispatch. This is the first parser every katamaran binary runs
+// on untrusted CLI input: a token spelled like the output flag inside
+// another flag's value must stay a value (value-flag skipping), a bad
+// value must fail closed, and the mode a caller acts on must never leave
+// the declared enum.
 // Invariants: never panics; mode is always auto, text, or json (a bad
 // value preserves an earlier valid mode and yields nil rest); with no
 // bad value the rest is exactly the input with output tokens removed
