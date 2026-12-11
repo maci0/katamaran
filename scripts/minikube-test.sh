@@ -282,6 +282,7 @@ apiVersion: v1
 kind: Pod
 metadata:
   name: kata-test
+  namespace: default
 spec:
   runtimeClassName: kata-qemu
   containers:

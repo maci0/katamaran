@@ -50,11 +50,12 @@ rules:
 - apiGroups: ["batch"]
   resources: ["jobs"]
   verbs: ["create", "get", "list", "watch", "delete"]
-# Leader election: client-go's leaderelection.LeaseLock acquires a Lease
-# in this controller's namespace.
-- apiGroups: ["coordination.k8s.io"]
-  resources: ["leases"]
-  verbs: ["get", "list", "watch", "create", "update"]
+# Leader election: client-go's leaderelection.LeaseLock acquires the
+# `katamaran-mgr` Lease (defaults --leader-name/--leader-namespace).
+# The binding below is namespaced (Role) so the grant cannot reach a
+# Lease in any other namespace even though the other rules here are
+# cluster-wide by design (Migrations and source pods live wherever
+# the operator put them).
 # Webhook bootstrap: mgr generates a self-signed cert at startup and
 # patches its CA bundle onto the ValidatingWebhookConfiguration so the
 # apiserver trusts it. Get on configurations is enough for the no-op
@@ -80,6 +81,47 @@ subjects:
 roleRef:
   kind: ClusterRole
   name: katamaran-mgr
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: katamaran-mgr-leader-election
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/name: katamaran
+    app.kubernetes.io/component: mgr
+    app.kubernetes.io/part-of: katamaran
+    app.kubernetes.io/managed-by: kubectl
+rules:
+- apiGroups: ["coordination.k8s.io"]
+  resources: ["leases"]
+  resourceNames: ["katamaran-mgr"]
+  verbs: ["get", "update"]
+# Create is not restricted by resourceNames (the apiserver ignores it
+# for create), so it is kept in a separate rule without the pin; the
+# RoleBinding below still confines it to kube-system.
+- apiGroups: ["coordination.k8s.io"]
+  resources: ["leases"]
+  verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: katamaran-mgr-leader-election
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/name: katamaran
+    app.kubernetes.io/component: mgr
+    app.kubernetes.io/part-of: katamaran
+    app.kubernetes.io/managed-by: kubectl
+subjects:
+- kind: ServiceAccount
+  name: katamaran-mgr
+  namespace: kube-system
+roleRef:
+  kind: Role
+  name: katamaran-mgr-leader-election
   apiGroup: rbac.authorization.k8s.io
 ---
 apiVersion: policy/v1
