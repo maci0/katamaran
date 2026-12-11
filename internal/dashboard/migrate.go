@@ -417,6 +417,14 @@ func (a *App) runOrchestrator(ctx context.Context, cancel context.CancelFunc, or
 	var lastLoggedPhase orchestrator.StatusPhase
 	var lastProgressLog time.Time
 	for u := range updates {
+		if terminal != "" {
+			// Post-terminal redelivery: drain without re-recording.
+			// The first terminal update already set the outcome, the
+			// log line and latestProgress; replaying a second one
+			// would append a duplicate ">>> phase" line and could
+			// overwrite latestProgress with a stale replay.
+			continue
+		}
 		if _, seen := phaseAt[u.Phase]; !seen {
 			phaseAt[u.Phase] = u.When
 		}
@@ -507,7 +515,12 @@ func (a *App) runOrchestrator(ctx context.Context, cancel context.CancelFunc, or
 			line += ": " + u.Error.Error()
 		}
 		a.appendLog(line)
-		if u.Phase.IsTerminal() {
+		// First terminal wins: a redelivered terminal update (reconnect
+		// or replayed poll re-emitting the final phase) must not flip the
+		// recorded outcome or its counters. Later updates are duplicates
+		// of an already-final state; the loop still drains them so the
+		// producer can finish, but they change nothing recorded.
+		if u.Phase.IsTerminal() && terminal == "" {
 			terminal = u.Phase
 			terminalErr = u.Error
 		}

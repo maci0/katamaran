@@ -527,6 +527,19 @@ func newAdoptedTaskService(logFn func(format string, args ...any)) *adoptedTaskS
 func (s *adoptedTaskService) Create(_ context.Context, req *taskAPI.CreateTaskRequest) (*taskAPI.CreateTaskResponse, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// A retried Create for the task this shim already adopted is a
+	// duplicate delivery, not a new adoption: answer from the recorded
+	// state. Re-running the lookup would reset startedAt and, worse,
+	// resurrect an exited task as RUNNING (exited stays set but a
+	// concurrent Start-arming watcher can re-report it), and a Create
+	// carrying a different task ID must never silently rebind this
+	// shim to another sandbox's QEMU.
+	if s.qemuPid != 0 {
+		if req.ID == s.id && !s.exited {
+			return &taskAPI.CreateTaskResponse{Pid: uint32(s.qemuPid)}, nil
+		}
+		return nil, fmt.Errorf("Create for task %q on shim already holding task %q (pid %d, exited=%v)", req.ID, s.id, s.qemuPid, s.exited)
+	}
 	s.id = req.ID
 	sandboxID, err := readAdoptedSandboxID(req.Bundle)
 	if err != nil {
@@ -656,26 +669,32 @@ func (s *adoptedTaskService) Kill(_ context.Context, req *taskAPI.KillRequest) (
 // Delete removes the surviving cgroup dir and reports the recorded exit
 // state so containerd can close the task. It does not wait for QEMU to
 // exit: callers observe exit via Wait/watchExit. If QEMU has not exited
-// yet, the response carries a freshly stamped ExitedAt and the recorded
-// (possibly zero) exit code.
+// yet, the first Delete records the terminal stamp under the lock and
+// reports it; a retried Delete (containerd redelivery after a lost
+// response) reports that same stamp instead of stamping a fresh one, so
+// one task has one exit time however many times Delete lands. The
+// recorded state matches the response: State/Wait after Delete see the
+// stamp Delete handed out, and watchExit does not overwrite it.
 func (s *adoptedTaskService) Delete(_ context.Context, _ *taskAPI.DeleteRequest) (*taskAPI.DeleteResponse, error) {
 	s.mu.Lock()
 	pid := s.qemuPid
-	exited := s.exited
-	exitCode := s.exitCode
+	if !s.exited {
+		s.exited = true
+		s.exitedAt = time.Now()
+	}
 	exitedAt := s.exitedAt
+	exitCode := s.exitCode
 	s.mu.Unlock()
 	// Try to clean up the surviving cgroup. Best-effort, but a leftover
 	// directory is picked up by the next pid lookup, so record the failure.
+	// removeAdoptedCgroup is itself re-run safe (missing dir is success),
+	// so a duplicate Delete converging on the same cleanup is harmless.
 	if pid > 0 {
 		if err := removeAdoptedCgroup(pid); err != nil {
 			s.logFn("Delete: removing adopted cgroup for pid=%d: %v", pid, err)
 		}
 	}
-	if !exited {
-		exitedAt = time.Now()
-	}
-	s.logFn("Delete: pid=%d exited=%v code=%d", pid, exited, exitCode)
+	s.logFn("Delete: pid=%d exited=true code=%d", pid, exitCode)
 	return &taskAPI.DeleteResponse{
 		Pid:        uint32(pid),
 		ExitStatus: exitCode,
@@ -734,9 +753,15 @@ func (s *adoptedTaskService) watchExit() {
 	for {
 		if !pidAlive(pid) {
 			s.mu.Lock()
-			s.exited = true
-			s.exitedAt = time.Now()
-			s.exitCode = 0 // we can't know the actual exit code of an adopted process
+			// First terminal record wins: if Delete already recorded
+			// the exit (containerd closed the task before the poll
+			// saw the process gone), keep its stamp and code instead
+			// of rewriting history containerd already consumed.
+			if !s.exited {
+				s.exited = true
+				s.exitedAt = time.Now()
+				s.exitCode = 0 // we can't know the actual exit code of an adopted process
+			}
 			waiters := s.waiters
 			s.waiters = nil
 			s.mu.Unlock()
