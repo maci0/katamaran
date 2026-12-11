@@ -484,6 +484,15 @@ func TestValidateRejectsInvalidTapValues(t *testing.T) {
 	}
 }
 
+func TestValidateRejectsOversizedMultifdChannels(t *testing.T) {
+	t.Parallel()
+	req := validRequestForValidation()
+	req.MultifdChannels = 257
+	if err := Validate(req); err == nil || !strings.Contains(err.Error(), "multifdChannels") {
+		t.Fatalf("expected multifdChannels error, got: %v", err)
+	}
+}
+
 func validRequestForValidation() Request {
 	return Request{
 		SourceNode:      "worker-a",

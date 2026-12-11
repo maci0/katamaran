@@ -51,7 +51,7 @@ katamaran --mode <source|dest> [flags]
 | `--downtime` | no | `25` | Maximum allowed downtime during VM pause, 1-60000 (ms) |
 | `--auto-downtime` | no | `false` | Auto-calculate downtime based on RTT (overrides `--downtime`) |
 | `--auto-downtime-floor-ms` | no | `0` | Lower bound + overhead for auto downtime, 0-60000; 0 uses the built-in 25 ms floor |
-| `--cni-convergence-delay` | no | `0s` | Keep the source-to-dest tunnel alive after cutover; 0 uses the built-in 5s delay |
+| `--cni-convergence-delay` | no | `0s` | Keep the source-to-dest tunnel alive after cutover; 0 uses the built-in 5s delay, 0-600s |
 
 ### Destination mode flags
 
@@ -280,6 +280,9 @@ The same Go package (`internal/orchestrator`) backs the dashboard's `POST /api/m
 | `KATAMARAN_ALLOWED_NAMESPACES` | operator | `katamaran-dashboard` only. Comma-separated DNS-1123 namespaces the dashboard may list pods from and migrate. Unset means every namespace in the cluster, which is only safe while the UI is reachable exclusively by cluster admins; the dashboard logs a warning at startup when it is unset. An invalid namespace name exits 2, and a value that is set but names no namespace (for example ` , , `) also exits 2 rather than silently widening back to every namespace. |
 | `KATAMARAN_KEEP_JOBS` | operator | `deploy/migrate.sh` only. `true` keeps the migration Jobs after completion instead of deleting them, for post-mortem inspection. |
 | `KATAMARAN_MIGRATION_ID` | dashboard, controller, or job wrapper | Correlation ID added to all log entries. Not set by hand. |
+| `KATAMARAN_SHIM_LISTENER_FD` | shim parent (`runStart`) | `containerd-shim-katamaran-adopted-v2` only. Must be exactly `3` in the daemonized server child (the inherited ttrpc listener fd); any other value means the binary was not exec'd by its parent and the server refuses to start. Not set by hand. |
+| `KATAMARAN_SHIM_SOCKET_PATH` | shim parent (`runStart`) | `containerd-shim-katamaran-adopted-v2` only. Absolute path of the ttrpc socket under `/run/containerd/s` the server child unlinks on exit. Empty (older parent) is a no-op; a path outside that directory is refused at startup. Not set by hand. |
+| `KUBERNETES_SERVICE_HOST` / `KUBERNETES_SERVICE_PORT` | kubelet (in-cluster pods) | Apiserver host/port the in-pod source/dest binaries use for pod resolution. A missing or non-numeric port fails fast naming the variable; neither is ever a hand-set application knob. |
 
 `KATAMARAN_MIGRATION_IMAGE`, `KATAMARAN_POD_WAIT_TIMEOUT`, and
 `KATAMARAN_ALLOWED_NAMESPACES` are listed in the `--help` of the binary that

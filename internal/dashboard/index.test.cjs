@@ -77,7 +77,7 @@ for (const [value, automatic, badInput, allowed] of [
 ]) {
     test(`migration downtime ${JSON.stringify(value)}, automatic=${automatic}, badInput=${badInput}`, () => {
         const html = readFileSync(join(__dirname, 'index.html'), 'utf8');
-        const start = html.indexOf("    migrationForm.addEventListener('submit'");
+        const start = html.indexOf("    var migrateIdemKey = '';");
         const end = html.indexOf('    var loadgenType =', start);
         assert.ok(start >= 0 && end > start);
         const fields = new Map();
@@ -103,8 +103,9 @@ for (const [value, automatic, badInput, allowed] of [
         let submit;
         const form = {
             addEventListener(event, handler) {
-                assert.equal(event, 'submit');
-                submit = handler;
+                if (event === 'submit') {
+                    submit = handler;
+                }
             },
             querySelectorAll() {
                 return [];
@@ -133,6 +134,8 @@ for (const [value, automatic, badInput, allowed] of [
                     }
                 },
                 URLSearchParams,
+                window: { crypto },
+                crypto,
                 apiCall(url) {
                     requests.push(url);
                     return Promise.resolve({ ok: true });

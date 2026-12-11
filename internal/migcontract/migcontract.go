@@ -115,6 +115,13 @@ const MaxMultifdChannels = 255
 // drifting apart and rejecting values another layer accepts.
 const MaxDowntimeMS = 60000
 
+// MaxCNIConvergenceDelay is the upper bound accepted for the CNI
+// convergence wait at every layer. It matches the CRD schema maximum
+// and the orchestrator validator so a value one layer accepts is not
+// rejected — or silently rendered into a Job flag that overflows
+// time.ParseDuration — by another.
+const MaxCNIConvergenceDelay = 600 * time.Second
+
 // CmdlineHostDir is the hostPath mount the source job uses to capture
 // /proc/<qemu>/cmdline before emitting it to its pod log as a
 // KATAMARAN_CMDLINE_B64 marker. The dest binary materializes fetched

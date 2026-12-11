@@ -126,6 +126,26 @@ func TestRemoveShimSocket(t *testing.T) {
 	}
 }
 
+func TestValidatedShimSocketPath(t *testing.T) {
+	cases := []struct {
+		in      string
+		wantErr bool
+	}{
+		{"", false},
+		{"/run/containerd/s/katamaran-1-abc.sock", false},
+		{"/etc/passwd", true},
+		{"/run/containerd/s/../etc/passwd", true},
+		{"relative.sock", true},
+		{"/run/containerd/s/a\nb", true},
+		{"/run/containerd/s/sub/dir.sock", true},
+	}
+	for _, c := range cases {
+		if _, err := validatedShimSocketPath(c.in); (err != nil) != c.wantErr {
+			t.Fatalf("validatedShimSocketPath(%q) err=%v wantErr=%v", c.in, err, c.wantErr)
+		}
+	}
+}
+
 func TestWriteShimLogBound(t *testing.T) {
 	const maxBytes = 32
 	path := filepath.Join(t.TempDir(), "shim.log")

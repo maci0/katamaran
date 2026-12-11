@@ -322,10 +322,13 @@ func runDeleteWithClock(logFn func(format string, args ...any), clock func() tim
 // exit so repeated adoptions don't accumulate stale .sock files in
 // /run/containerd/s).
 func runServer(logFn func(format string, args ...any)) error {
-	if os.Getenv("KATAMARAN_SHIM_LISTENER_FD") == "" {
-		return errors.New("invoked without start/delete and no listener fd; refusing to run")
+	if v := os.Getenv("KATAMARAN_SHIM_LISTENER_FD"); v != "3" {
+		return fmt.Errorf("invoked without start/delete and KATAMARAN_SHIM_LISTENER_FD=%q (want \"3\"); refusing to run", v)
 	}
-	socketPath := os.Getenv("KATAMARAN_SHIM_SOCKET_PATH")
+	socketPath, err := validatedShimSocketPath(os.Getenv("KATAMARAN_SHIM_SOCKET_PATH"))
+	if err != nil {
+		return err
+	}
 	defer removeShimSocket(socketPath, logFn)
 	f := os.NewFile(3, "ttrpc-listener")
 	if f == nil {
@@ -1126,4 +1129,28 @@ func decodeAdoptedSandboxID(data []byte) (string, error) {
 		return "", nil
 	}
 	return value, nil
+}
+
+// validatedShimSocketPath checks the socket path runStart handed to
+// the server child via KATAMARAN_SHIM_SOCKET_PATH. Empty is accepted
+// for backward compatibility (a child started by an older parent that
+// did not set it; removeShimSocket then no-ops). A non-empty path must
+// name the socket runStart bound: an absolute path directly under
+// shimSocketDir, no traversal, no control characters. Rejecting here
+// keeps a forged or mis-set env var from turning the deferred
+// removeShimSocket into an unlink of an arbitrary node file.
+func validatedShimSocketPath(p string) (string, error) {
+	if p == "" {
+		return "", nil
+	}
+	for _, r := range p {
+		if r < 0x20 || r == 0x7f {
+			return "", fmt.Errorf("KATAMARAN_SHIM_SOCKET_PATH %q contains control characters", p)
+		}
+	}
+	clean := filepath.Clean(p)
+	if !filepath.IsAbs(clean) || filepath.Dir(clean) != filepath.Clean(shimSocketDir) {
+		return "", fmt.Errorf("KATAMARAN_SHIM_SOCKET_PATH %q is not a socket path under %s", p, shimSocketDir)
+	}
+	return clean, nil
 }

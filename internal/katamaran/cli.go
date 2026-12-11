@@ -282,8 +282,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, outputMod
 	if mode == roleSource && (*autoDowntimeFloor < 0 || *autoDowntimeFloor > migcontract.MaxDowntimeMS) {
 		return usageError(stderr, "--auto-downtime-floor-ms must be between 0 and %d, got %d", migcontract.MaxDowntimeMS, *autoDowntimeFloor)
 	}
-	if mode == roleSource && *cniConvergenceDelay < 0 {
-		return usageError(stderr, "--cni-convergence-delay must be non-negative, got %s", *cniConvergenceDelay)
+	if mode == roleSource && (*cniConvergenceDelay < 0 || *cniConvergenceDelay > migcontract.MaxCNIConvergenceDelay) {
+		return usageError(stderr, "--cni-convergence-delay must be between 0 and %s, got %s", migcontract.MaxCNIConvergenceDelay, *cniConvergenceDelay)
 	}
 
 	// Warn about mode-irrelevant flags and conflicting flag combinations.

@@ -25,6 +25,8 @@ import (
 	"time"
 
 	"golang.org/x/text/unicode/norm"
+
+	"github.com/maci0/katamaran/internal/migcontract"
 )
 
 // sandboxUUIDRe restricts sandbox identifiers to characters that cannot have
@@ -104,6 +106,21 @@ func resolveSandbox(ctx context.Context, root string, p procFS, podIP string) (R
 // RunDestination ignores it. Shared by both ends so their resolution
 // semantics cannot drift.
 func resolvePodSandbox(ctx context.Context, namespace, name string) (podIP netip.Addr, res Resolved, err error) {
+	// Fail fast on a misconfigured pod reference instead of issuing an
+	// apiserver GET that can only 404: ValidateSource/DestConfig cannot
+	// see this value in pod mode (the CLI takes --pod-name and
+	// --pod-namespace as separate flags, and direct library callers may
+	// set either to ".."). The same DNS-1123 rules parsePodRef applies
+	// to "<ns>/<name>" refs. An empty name still flows through to the
+	// existing invalid-ref error shape below via LookupPodIP's 404;
+	// only a non-empty-but-invalid part is rejected here so the error
+	// names the configuration instead of the apiserver.
+	if namespace != "" && !migcontract.ValidateDNSLabel(namespace) {
+		return netip.Addr{}, Resolved{}, fmt.Errorf("invalid pod namespace %q: must be a DNS-1123 label", namespace)
+	}
+	if name != "" && !migcontract.ValidateDNSSubdomain(name) {
+		return netip.Addr{}, Resolved{}, fmt.Errorf("invalid pod name %q: must be a DNS-1123 subdomain", name)
+	}
 	ip, err := lookupPodIP(ctx, namespace, name)
 	if err != nil {
 		return netip.Addr{}, Resolved{}, fmt.Errorf("lookup pod IP: %w", err)

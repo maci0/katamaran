@@ -31,6 +31,42 @@ func TestValidateConfig(t *testing.T) {
 		{"SourceNegativeMultifd", func() error {
 			return ValidateSourceConfig(SourceConfig{DriveIDs: []string{"drive-virtio-disk0"}, MultifdChannels: -1})
 		}, "--multifd-channels must be non-negative"},
+		{"SourceOversizedMultifd", func() error {
+			return ValidateSourceConfig(SourceConfig{DriveIDs: []string{"drive-virtio-disk0"}, MultifdChannels: 257})
+		}, "--multifd-channels must be between 0 and 255"},
+		{"DestOversizedMultifd", func() error {
+			return ValidateDestConfig(DestConfig{DriveIDs: []string{"drive-virtio-disk0"}, MultifdChannels: 1000000000})
+		}, "--multifd-channels must be between 0 and 255"},
+		{"SourceNegativeDowntime", func() error {
+			return ValidateSourceConfig(SourceConfig{DriveIDs: []string{"drive-virtio-disk0"}, DowntimeLimitMS: -1})
+		}, "--downtime must be between 0 and 60000"},
+		{"SourceOversizedDowntime", func() error {
+			return ValidateSourceConfig(SourceConfig{DriveIDs: []string{"drive-virtio-disk0"}, DowntimeLimitMS: 60001})
+		}, "--downtime must be between 0 and 60000"},
+		{"SourceOversizedAutoFloor", func() error {
+			return ValidateSourceConfig(SourceConfig{DriveIDs: []string{"drive-virtio-disk0"}, AutoDowntimeFloorMS: 60001})
+		}, "--auto-downtime-floor-ms must be between 0 and 60000"},
+		{"SourceNegativeCNIDelay", func() error {
+			return ValidateSourceConfig(SourceConfig{DriveIDs: []string{"drive-virtio-disk0"}, CNIConvergenceDelay: -1000000000})
+		}, "--cni-convergence-delay must be between 0 and 10m0s"},
+		{"SourceQMPSocketNewline", func() error {
+			return ValidateSourceConfig(SourceConfig{DriveIDs: []string{"drive-virtio-disk0"}, QMPSocket: "/tmp/a\nb"})
+		}, "--qmp"},
+		{"SourceQMPSocketBlank", func() error {
+			return ValidateSourceConfig(SourceConfig{DriveIDs: []string{"drive-virtio-disk0"}, QMPSocket: "   "})
+		}, "--qmp must not be blank"},
+		{"DestQMPSocketNewline", func() error {
+			return ValidateDestConfig(DestConfig{DriveIDs: []string{"drive-virtio-disk0"}, QMPSocket: "/tmp/a\nb"})
+		}, "--qmp"},
+		{"DestReplayFileNewline", func() error {
+			return ValidateDestConfig(DestConfig{DriveIDs: []string{"drive-virtio-disk0"}, ReplayCmdlineFile: "/tmp/a\nb"})
+		}, "--replay-cmdline"},
+		{"DestBadReplayPodRef", func() error {
+			return ValidateDestConfig(DestConfig{DriveIDs: []string{"drive-virtio-disk0"}, ReplayCmdlineFromPod: "not-a-ref"})
+		}, "--replay-cmdline-from-pod"},
+		{"DestGoodReplayPodRef", func() error {
+			return ValidateDestConfig(DestConfig{DriveIDs: []string{"drive-virtio-disk0"}, ReplayCmdlineFromPod: "default/kata-demo"})
+		}, ""},
 		{"SourceBadDriveID", func() error {
 			return ValidateSourceConfig(SourceConfig{DriveIDs: []string{"drive 0"}})
 		}, "--drive-id"},
