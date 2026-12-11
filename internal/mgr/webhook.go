@@ -260,7 +260,7 @@ func HandleAdmit(w http.ResponseWriter, r *http.Request, rec AdmissionDecider) {
 	// structured log must explain. Recovered here, the response is the
 	// same allow every other internal error returns.
 	defer func() {
-		recordWebhookDuration(time.Now().Sub(start))
+		recordWebhookDuration(time.Since(start))
 	}()
 	defer func() {
 		if v := recover(); v != nil {

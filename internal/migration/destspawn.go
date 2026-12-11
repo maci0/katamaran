@@ -376,10 +376,7 @@ func canonicalCapturedOption(token string) (name, glued string, isOpt bool) {
 	if len(token) < 2 || token[0] != '-' {
 		return "", "", false
 	}
-	body := token[1:]
-	if strings.HasPrefix(body, "-") {
-		body = body[1:]
-	}
+	body := strings.TrimPrefix(token[1:], "-")
 	if body == "" {
 		return "", "", false
 	}

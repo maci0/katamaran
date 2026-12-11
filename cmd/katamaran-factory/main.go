@@ -171,19 +171,7 @@ func printProbeUsage(w io.Writer) {
 
 // runProbeCLI parses `probe [--listen PATH]`; exit 0 healthy, 1 unhealthy,
 // 2 usage error. Kept separate from runProbe so tests can drive the CLI.
-func runProbeCLI(args []string) int {
-	return runProbeCLIOut(args, io.Discard, io.Discard, false)
-}
-
-func runProbeCLIOut(args []string, stdout, stderr io.Writer, reportFailure bool) int {
-	return runProbeCLIImpl(args, stdout, stderr, reportFailure)
-}
-
-func runProbeCLITo(args []string, stdout, stderr io.Writer) int {
-	return runProbeCLIImpl(args, stdout, stderr, false)
-}
-
-func runProbeCLIImpl(args []string, stdout, stderr io.Writer, reportFailure bool) int {
+func runProbeCLI(args []string, stdout, stderr io.Writer, reportFailure bool) int {
 	fs := flag.NewFlagSet("katamaran-factory probe", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	helpFlag := fs.Bool("help", false, "Show this help and exit")
@@ -201,19 +189,14 @@ func runProbeCLIImpl(args []string, stdout, stderr io.Writer, reportFailure bool
 		}
 		return 2
 	}
-	if *helpFlag || *helpShort {
-		if fs.NArg() != 0 {
-			fmt.Fprintf(stderr, "Error: unexpected arguments: %s\n\n", strings.Join(fs.Args(), " "))
-			printProbeUsage(stderr)
-			return 2
-		}
-		printProbeUsage(stdout)
-		return 0
-	}
 	if fs.NArg() != 0 {
 		fmt.Fprintf(stderr, "Error: unexpected arguments: %s\n\n", strings.Join(fs.Args(), " "))
 		printProbeUsage(stderr)
 		return 2
+	}
+	if *helpFlag || *helpShort {
+		printProbeUsage(stdout)
+		return 0
 	}
 	socket := strings.TrimSpace(*listen)
 	if socket == "" {
@@ -266,7 +249,7 @@ func main() {
 	// command, so it must not accept -o/schema plumbing or emit markers.
 	// Everything after `probe` is parsed by the probe FlagSet below.
 	if len(os.Args) > 1 && os.Args[1] == "probe" {
-		os.Exit(runProbeCLIOut(os.Args[2:], os.Stdout, os.Stderr, true))
+		os.Exit(runProbeCLI(os.Args[2:], os.Stdout, os.Stderr, true))
 	}
 	mode, args, code, handled := clispec.Gate(os.Args[1:], os.Stdout, os.Stderr, "katamaran-factory", buildinfo.Version, gateDoc(), printUsage)
 	cliOutputMode = mode
@@ -279,7 +262,7 @@ func main() {
 	// it must never fall through and start the server. A usage error
 	// here still gets the structured error envelope via exitCLI.
 	if len(args) > 0 && args[0] == "probe" {
-		code := runProbeCLITo(args[1:], os.Stdout, os.Stderr)
+		code := runProbeCLI(args[1:], os.Stdout, os.Stderr, false)
 		if code == 0 {
 			os.Exit(0)
 		}
