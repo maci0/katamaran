@@ -189,7 +189,8 @@ func newPodLogClient(ref string) (*podLogClient, error) {
 //   - Reduces RBAC: the dest job's SA needs only `pods/log get`. No
 //     pods/exec, no Pod create/delete on the controller.
 //   - Source pod log lifetime is bounded by the source Job's TTL
-//     (5 min default), which always outlives a single migration.
+//     (3600s in templates/job-source.yaml), which always outlives a
+//     single migration.
 //
 // The fetch retries up to a 5-minute deadline because the source pod
 // may not have started by the time the dest is up.
