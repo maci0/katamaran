@@ -405,7 +405,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, outputMod
 		// runtime, so we can't validate IP family vs --dest-ip here. The
 		// resolver enforces it itself before opening the migration
 		// listener.
-		if *downtimeLimit < 1 || *downtimeLimit > migcontract.MaxDowntimeMS {
+		// --auto-downtime makes --downtime ignored (warned above), so its
+		// range check must not reject an otherwise valid auto invocation.
+		if !*autoDowntime && (*downtimeLimit < 1 || *downtimeLimit > migcontract.MaxDowntimeMS) {
 			return usageError(stderr, "--downtime must be between 1 and %d, got %d", migcontract.MaxDowntimeMS, *downtimeLimit)
 		}
 		cfg.DestIP = parsedDest
