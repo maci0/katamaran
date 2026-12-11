@@ -24,10 +24,13 @@ rules:
   # Kubernetes manifests, CRDs and Actions workflows all indent block
   # sequences at the parent key's level, and Actions workflows indent
   # continuation lines of a multi-line `run:` block one step deeper than
-  # YAML's block rules expect. yamllint's own k8s-friendly preset still
-  # disagrees with the tree in ~80 places, and the difference is style
-  # only: every file parses and applies cleanly.
-  indentation: disable
+  # YAML's block rules expect. `spaces: consistent` with
+  # `indent-sequences: whatever` accepts both that convention and the
+  # nested form while still catching mixed indentation widths; a fixed
+  # width disagrees with the tree in ~80 places (style only).
+  indentation:
+    spaces: consistent
+    indent-sequences: whatever
 
   # Manifests carry long embedded scripts, cert bundles and annotation
   # values. There is no line length the tree already respects.
@@ -42,12 +45,14 @@ rules:
   document-start: disable
 
   # Inline comments sit above the key they annotate throughout deploy/.
-  comments-indentation: disable
+  comments-indentation: {}
 
   # Inline comments are the workflow's convention for pinning an action to
-  # a commit (`uses: ... # v7.0.1`), and a single space before them keeps
-  # the line readable. This is spacing around a comment, not a defect.
-  comments: disable
+  # a commit (`uses: ... # v7.0.1`); require the separating space the tree
+  # already uses, but not yamllint's two-space default.
+  comments:
+    require-starting-space: true
+    min-spaces-from-content: 1
 
   # Two-space alignment inside inline flow mappings (`{ cpu: 50m, memory:
   # 64Mi }`) is the tree's convention and reads better than the

@@ -10,12 +10,31 @@
     "enabled": true,
     "rules": {
       "preset": "recommended",
+      "a11y": {
+        "useAltText": "error",
+        "useButtonType": "error",
+        "useKeyWithClickEvents": "error"
+      },
       "complexity": {
-        "noUselessSwitchCase": "error"
+        "noBannedTypes": "error",
+        "noCommaOperator": "error",
+        "noExtraBooleanCast": "error",
+        "noUselessCatch": "error",
+        "noUselessConstructor": "error",
+        "noUselessEmptyExport": "error",
+        "noUselessLabel": "error",
+        "noUselessRename": "error",
+        "noUselessSwitchCase": "error",
+        "noUselessThisAlias": "error",
+        "noUselessUndefinedInitialization": "error",
+        "useRegexLiterals": "error"
       },
       "correctness": {
         "noConstantCondition": "error",
+        "noEmptyPattern": "error",
+        "noGlobalObjectCalls": "error",
         "noInvalidConstructorSuper": "error",
+        "noInvalidUseBeforeDeclaration": "error",
         "noUnusedFunctionParameters": "error",
         "noUnusedImports": "error",
         "noUnusedVariables": "error"
@@ -24,6 +43,7 @@
         "noAccumulatingSpread": "error",
         "noBarrelFile": "error",
         "noDelete": "error",
+        "noImgElement": "error",
         "noReExportAll": "error"
       },
       "security": {
@@ -31,6 +51,8 @@
         "noBlankTarget": "error"
       },
       "style": {
+        "noNonNullAssertion": "error",
+        "noUnusedTemplateLiteral": "error",
         "useBlockStatements": "error",
         "useConst": "error"
       },
@@ -52,15 +74,32 @@
         "rules": {
           "a11y": {
             "noNoninteractiveTabindex": "off",
+            "useAltText": "error",
+            "useButtonType": "error",
+            "useKeyWithClickEvents": "error",
             "useSemanticElements": "off"
           },
           "complexity": {
-            "noUselessSwitchCase": "error"
+            "noBannedTypes": "error",
+            "noCommaOperator": "error",
+            "noExtraBooleanCast": "error",
+            "noUselessCatch": "error",
+            "noUselessConstructor": "error",
+            "noUselessEmptyExport": "error",
+            "noUselessLabel": "error",
+            "noUselessRename": "error",
+            "noUselessSwitchCase": "error",
+            "noUselessThisAlias": "error",
+            "noUselessUndefinedInitialization": "error",
+            "useRegexLiterals": "error"
           },
           "correctness": {
             "noConstantCondition": "error",
+            "noEmptyPattern": "error",
+            "noGlobalObjectCalls": "error",
             "noInnerDeclarations": "off",
             "noInvalidConstructorSuper": "error",
+            "noInvalidUseBeforeDeclaration": "error",
             "noUnusedFunctionParameters": "error",
             "noUnusedImports": "error",
             "noUnusedVariables": "error"
@@ -69,6 +108,7 @@
             "noAccumulatingSpread": "error",
             "noBarrelFile": "error",
             "noDelete": "error",
+            "noImgElement": "error",
             "noReExportAll": "error"
           },
           "security": {
@@ -76,6 +116,8 @@
             "noBlankTarget": "error"
           },
           "style": {
+            "noNonNullAssertion": "error",
+            "noUnusedTemplateLiteral": "error",
             "useBlockStatements": "warn",
             "useConst": "error"
           },

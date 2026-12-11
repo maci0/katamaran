@@ -341,3 +341,54 @@ func TestE2EFetchesArePinned(t *testing.T) {
 		t.Errorf("scripts/build-minikube-modules.sh must verify the buildroot tag resolves to the pinned commit")
 	}
 }
+
+// TestAnalyzerPostureIsBlocking pins the static-analysis floor.
+func TestAnalyzerPostureIsBlocking(t *testing.T) {
+	makefile := readRepoFile(t, "Makefile")
+	for _, want := range []string{
+		"go vet -composites.whitelist=false ./...",
+		"shellcheck -x --enable=",
+		"biome lint",
+		"yamllint -c .yamllint --strict",
+	} {
+		if !strings.Contains(makefile, want) {
+			t.Errorf("Makefile gate must contain %q", want)
+		}
+	}
+	for _, rel := range workflowFiles {
+		if strings.Contains(readRepoFile(t, rel), "continue-on-error") {
+			t.Errorf("%s: continue-on-error must not downgrade a lint failure", rel)
+		}
+	}
+	biomeJSON := readRepoFile(t, "biome.json")
+	for _, want := range []string{
+		`"noEmptyPattern": "error"`,
+		`"noGlobalObjectCalls": "error"`,
+		`"noExtraBooleanCast": "error"`,
+		`"noImgElement": "error"`,
+		`"useAltText": "error"`,
+		`"noNonNullAssertion": "error"`,
+	} {
+		if !strings.Contains(biomeJSON, want) {
+			t.Errorf("biome.json must pin %s at error severity", want)
+		}
+	}
+	for _, rule := range []string{"noEmptyPattern", "noUselessCatch", "noImgElement", "useAltText"} {
+		if n := strings.Count(biomeJSON, `"`+rule+`": "error"`); n < 2 {
+			t.Errorf("biome.json: %s must be error in base and index.html override, found %d", rule, n)
+		}
+	}
+	yamllint := readRepoFile(t, ".yamllint")
+	for _, want := range []string{"comments-indentation: {}", "require-starting-space: true", "indent-sequences: whatever"} {
+		if !strings.Contains(yamllint, want) {
+			t.Errorf(".yamllint must keep %q enabled", want)
+		}
+	}
+	if strings.Contains(yamllint, "indentation: disable") || strings.Contains(yamllint, "comments: disable") {
+		t.Errorf(".yamllint must not disable indentation/comments rules the tree passes")
+	}
+	smoke := readRepoFile(t, "scripts/test.sh")
+	if !strings.Contains(smoke, "vet -composites.whitelist=false") {
+		t.Errorf("scripts/test.sh: smoke vet must mirror Makefile -composites.whitelist=false")
+	}
+}
