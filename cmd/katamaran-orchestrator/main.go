@@ -235,9 +235,11 @@ func main() {
 		case <-drained:
 			return // clean completion; nothing to guard
 		}
+		timer := time.NewTimer(signalExitGrace)
+		defer timer.Stop()
 		select {
 		case <-drained:
-		case <-time.After(signalExitGrace):
+		case <-timer.C:
 			slog.Warn("Status stream did not close after signal; exiting and leaving migration Jobs to their natural end",
 				"migration_id", string(id), "grace", signalExitGrace)
 			exitCLI(130)
