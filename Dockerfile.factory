@@ -24,7 +24,7 @@ FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5
 ARG VERSION=dev
 RUN addgroup -g 1000 factory && adduser -D -u 1000 -G factory factory && \
     mkdir -p /var/run/katamaran && chown factory:factory /var/run/katamaran && \
-    chmod 0755 /var/run/katamaran
+    chmod 0750 /var/run/katamaran
 COPY --from=builder /katamaran-factory /usr/local/bin/katamaran-factory
 # GPL-3.0 license text ships with the binary it covers.
 COPY LICENSE /usr/share/licenses/katamaran/LICENSE

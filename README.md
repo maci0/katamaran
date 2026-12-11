@@ -261,6 +261,7 @@ There is no Windows runtime: the adopted shim is `//go:build linux`
 | **QEMU** | 6.2+ | Must support `drive-mirror`, `nbd-server-start`, `announce-self`, QMP |
 | **Kata Containers** | 3.x | QMP socket must be accessible |
 | **iproute2** | any | `tc` (sch_plug qdisc) + `ip tunnel` (IPIP/GRE/ip6tnl/ip6gre) |
+| **util-linux** (nsenter) | any | `nsenter --net=<file> ip|tc` (BusyBox nsenter rejects the long form; Alpine package is `util-linux-misc`) |
 | **Go** | 1.26+ | Install system-wide |
 | **Node** | see `.node-version` | Only for `make test`; the dashboard unit tests use the built-in Node test runner |
 

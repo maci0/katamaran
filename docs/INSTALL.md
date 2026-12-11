@@ -18,6 +18,11 @@ This guide covers three install paths:
   tests use the built-in Node test runner
 - Root privileges on nodes where migration runs (`sudo`)
 - `iproute2` tools (`ip`, `tc`)
+- `nsenter` (`util-linux` on Debian/Ubuntu, `util-linux-misc` on Alpine):
+  the migration path enters the source/destination network namespaces
+  with `nsenter --net=<file> ip|tc ...`, and BusyBox `nsenter` cannot
+  parse that form. The container images ship the full `nsenter`; a
+  local-binary install needs the host package providing it.
 - Kernel modules available on migration nodes:
   - `sch_plug`
   - `ipip`

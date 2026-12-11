@@ -34,7 +34,10 @@ RUN addgroup -g 1000 dashboard && \
     adduser -D -u 1000 -G dashboard dashboard
 
 WORKDIR /app
-COPY --chown=dashboard:dashboard --from=builder /dashboard .
+# Root-owned like the other three images' binaries: the runtime user
+# needs execute only, and owning the binary would let a compromised
+# dashboard process rewrite the executable it restarts from.
+COPY --from=builder /dashboard .
 # GPL-3.0 license text ships with the binary it covers.
 COPY LICENSE /usr/share/licenses/katamaran/LICENSE
 

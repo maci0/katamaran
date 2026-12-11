@@ -117,6 +117,37 @@ func TestNodeImageShipsNsenter(t *testing.T) {
 	}
 }
 
+// TestFactorySocketDirIsNotWorldTraversable pins the factory image's
+// socket directory mode. The socket itself is chmod 0600 by the binary
+// (cmd/katamaran-factory), but a 0755 directory lets every local uid
+// traverse to it and probe its presence; 0750 keeps traversal to the
+// factory group, which is the only other principal that needs it.
+func TestFactorySocketDirIsNotWorldTraversable(t *testing.T) {
+	body := readDockerfile(t, "Dockerfile.factory")
+	if !strings.Contains(body, "chmod 0750 /var/run/katamaran") {
+		t.Errorf("Dockerfile.factory: socket dir must be 0750 (factory-owned, not world-traversable)")
+	}
+	if strings.Contains(body, "chmod 0755 /var/run/katamaran") {
+		t.Errorf("Dockerfile.factory: socket dir regressed to world-traversable 0755")
+	}
+}
+
+// TestShippedBinariesAreNotRuntimeUserOwned pins that no runtime stage
+// grants ownership of a shipped binary to the runtime user. The runtime
+// user needs execute only; owning the executable would let a
+// compromised daemon process rewrite the binary it restarts from. The
+// other three images already ship root-owned binaries with USER set
+// (or, for the node image, root by documented necessity).
+func TestShippedBinariesAreNotRuntimeUserOwned(t *testing.T) {
+	for name := range dockerfiles {
+		for _, line := range strings.Split(readDockerfile(t, name), "\n") {
+			if strings.Contains(line, "COPY --chown=") && strings.Contains(line, "--from=builder") {
+				t.Errorf("%s: shipped binary COPY grants ownership to the runtime user: %s", name, strings.TrimSpace(line))
+			}
+		}
+	}
+}
+
 // TestLicenseShipsWithBinaries pins that every runtime stage installs
 // the GPL-3.0 text beside the binaries it covers, under the FHS
 // license directory, instead of relying on the OCI label alone.
