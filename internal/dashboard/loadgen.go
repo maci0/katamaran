@@ -43,7 +43,12 @@ func safeDialContext(ctx context.Context, network, addr string) (net.Conn, error
 	if err != nil {
 		return nil, err
 	}
-	dialer := &net.Dialer{}
+	// Bound each dial attempt like the QMP dialer (client.go dialTimeout):
+	// the caller's ctx is the only bound in production via the HTTP
+	// client's 2s Timeout, and an unbounded ctx (tests, future callers)
+	// would let one blackholed IP block for the OS TCP timeout per
+	// address. Per-attempt, so a dead first IP cannot starve the rest.
+	dialer := &net.Dialer{Timeout: httpClientTimeout}
 	var lastErr error
 	for _, ip := range ips {
 		conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))

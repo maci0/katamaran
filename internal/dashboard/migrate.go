@@ -251,6 +251,13 @@ func (a *App) handleMigrate(w http.ResponseWriter, r *http.Request) {
 		pod := r.PostFormValue("source_pod_name")
 		ns := r.PostFormValue("source_pod_namespace")
 		dest := r.PostFormValue("dest_node")
+		// Bound both lookups like the controller's discovery path
+		// (reconciler.go, 30s): r.Context() alone only cancels when the
+		// client disconnects, so a hung apiserver Get would pin this
+		// handler goroutine indefinitely — the server WriteTimeout does
+		// not cancel the handler context.
+		lookupCtx, lookupCancel := context.WithTimeout(r.Context(), discovererTimeout)
+		defer lookupCancel()
 		// The pod lookup and the node lookup are independent apiserver Gets
 		// (different objects, neither input depends on the other), so run
 		// them concurrently instead of paying two sequential round trips.
@@ -270,7 +277,7 @@ func (a *App) handleMigrate(w http.ResponseWriter, r *http.Request) {
 					srcErr = fmt.Errorf("pod lookup panic: %v\n%s", rec, debug.Stack())
 				}
 			}()
-			resolvedSrcNode, srcErr = disc.LookupPodNode(r.Context(), ns, pod)
+			resolvedSrcNode, srcErr = disc.LookupPodNode(lookupCtx, ns, pod)
 		}()
 		go func() {
 			defer wg.Done()
@@ -280,7 +287,7 @@ func (a *App) handleMigrate(w http.ResponseWriter, r *http.Request) {
 					destErr = fmt.Errorf("node lookup panic: %v\n%s", rec, debug.Stack())
 				}
 			}()
-			resolvedDestIP, destErr = disc.LookupNodeInternalIP(r.Context(), dest)
+			resolvedDestIP, destErr = disc.LookupNodeInternalIP(lookupCtx, dest)
 		}()
 		wg.Wait()
 		if srcErr != nil {

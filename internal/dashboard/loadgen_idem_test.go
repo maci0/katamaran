@@ -108,9 +108,17 @@ func TestLoadgen_ConcurrentDuplicateKeyClaimsOnce(t *testing.T) {
 	// claim, resetLoadgen never touches it.
 	app.loadgenMutex.Lock()
 	seq := app.pingSeq
+	gen := app.loadgenGen
 	app.loadgenMutex.Unlock()
 	app.stopLoadgen()
 	if seq != 1 {
 		t.Fatalf("pingSeq=%d, want 1 (exactly one claim)", seq)
+	}
+	// Generation likewise advanced exactly once by the claim (a second
+	// claim would bump it again). Gen 2 means the single winner already
+	// self-cleared (ping exits at once where CAP_NET_RAW is unavailable,
+	// bumping gen on clear); a duplicate claim would push it to 3+.
+	if gen != 1 && gen != 2 {
+		t.Fatalf("loadgenGen=%d, want 1 (one claim, still running) or 2 (one claim, self-cleared)", gen)
 	}
 }

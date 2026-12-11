@@ -79,6 +79,11 @@ const (
 	// faster than a probe period. Half a period, so a genuinely
 	// broken apiserver still surfaces within one extra probe.
 	readyzCacheTTL = 5 * time.Second
+	// discovererTimeout bounds the apiserver list/lookup round-trips
+	// behind /api/pods, /api/nodes and the pod-picker lookups in
+	// /api/migrate. Mirrors the controller's discovery bound
+	// (reconciler.go, 30s) and sits at the server WriteTimeout edge.
+	discovererTimeout = 30 * time.Second
 
 	// maxBodySize is the maximum request body size (1 MB), used by
 	// MaxBytesReader on form POSTs.
@@ -495,21 +500,14 @@ func (a *App) handleReadyz(w http.ResponseWriter, r *http.Request) {
 // the first failures, Warn on the 10th and every 30th after
 // (logging.TransientLevel), matching the mgr debug listener. The
 // counter advances on every failure regardless of the log level. The
-// log keeps the detailed reason; the wire error is its generic
-// per-cause form, so raw apiserver error text never reaches clients.
+// log keeps the detailed reason; the wire error is one generic
+// "not ready" for every cause, so raw apiserver error text never
+// reaches clients and kubelet/curl consumers see one stable body.
 func (a *App) readinessFailed(w http.ResponseWriter, r *http.Request, reason string) {
 	dashboardReadinessFailuresTotal.Add(1)
 	n := int(a.readinessFailures.Add(1))
 	slog.Log(r.Context(), logging.TransientLevel(n), "Readiness check failed", "consecutive_failures", n, "error", reason)
-	// The 503 carries the shared JSON error envelope naming this
-	// failure's own generic cause, like mgr's /readyz (internal/mgr/
-	// probe_envelope_test.go) and every dashboard /api error —
-	// kubelet only reads the status code, but a human curling the
-	// probe learns whether wiring or the apiserver is down instead
-	// of one static text body for every cause. The ": <err>"
-	// suffix (raw apiserver error text) stays in the log only.
-	msg, _, _ := strings.Cut(reason, ": ")
-	jsonError(w, r, msg, http.StatusServiceUnavailable)
+	jsonError(w, r, "not ready", http.StatusServiceUnavailable)
 }
 
 // counterSnapshot returns the current values of the lifetime migration
@@ -611,7 +609,12 @@ func (a *App) handleListPods(w http.ResponseWriter, r *http.Request) {
 	if !a.requireDiscoverer(w, r, "pods") {
 		return
 	}
-	pods, err := a.discoverer.ListKataPods(r.Context())
+	// Bound the apiserver list like handleReadyz's dependency check:
+	// r.Context() alone only cancels on client disconnect, so a hung
+	// apiserver Get would pin this handler indefinitely.
+	listCtx, cancel := context.WithTimeout(r.Context(), discovererTimeout)
+	defer cancel()
+	pods, err := a.discoverer.ListKataPods(listCtx)
 	if err != nil {
 		slog.Warn("list kata pods failed", "error", err, "request_id", requestIDFromContext(r.Context()))
 		jsonError(w, r, "Failed to list pods", http.StatusBadGateway)
@@ -627,7 +630,9 @@ func (a *App) handleListNodes(w http.ResponseWriter, r *http.Request) {
 	if !a.requireDiscoverer(w, r, "nodes") {
 		return
 	}
-	nodes, err := a.discoverer.ListKataNodes(r.Context())
+	listCtx, cancel := context.WithTimeout(r.Context(), discovererTimeout)
+	defer cancel()
+	nodes, err := a.discoverer.ListKataNodes(listCtx)
 	if err != nil {
 		slog.Warn("list kata nodes failed", "error", err, "request_id", requestIDFromContext(r.Context()))
 		jsonError(w, r, "Failed to list nodes", http.StatusBadGateway)

@@ -162,6 +162,42 @@ var cliOutputMode = "auto"
 // factoryCountersLogInterval bounds how often the factory logs its counters.
 const factoryCountersLogInterval = 5 * time.Minute
 
+// grpcShutdownTimeout bounds GracefulStop on shutdown: a wedged RPC
+// handler that never returns would otherwise pin GracefulStop (and so
+// Serve, and the socket-unlink defer in main) forever, until the
+// supervisor SIGKILLs the factory. Mirrors
+// httpserve.DefaultShutdownTimeout, the bound every HTTP daemon here
+// shuts down within.
+const grpcShutdownTimeout = 15 * time.Second
+
+// gracefulStopper is the slice of grpc.Server the shutdown path uses,
+// split out so the timeout fallback is testable without a real server.
+type gracefulStopper interface {
+	GracefulStop()
+	Stop()
+}
+
+// stopGRPCServer drains srv gracefully, but only within timeout: past
+// it, the drain is abandoned and Stop forces the remaining RPCs closed
+// so shutdown (and process exit) is never pinned by one wedged handler.
+// It does not wait for the abandoned GracefulStop goroutine after
+// forcing Stop; the process is exiting and reaps it.
+func stopGRPCServer(srv gracefulStopper, timeout time.Duration) {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		srv.GracefulStop()
+	}()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-timer.C:
+		slog.Warn("gRPC graceful stop timed out; forcing stop", "timeout", timeout)
+		srv.Stop()
+	}
+}
+
 func exitCLI(code int) {
 	clispec.Finish(os.Stderr, cliOutputMode, code)
 	os.Exit(code)
@@ -469,7 +505,7 @@ func main() {
 		case <-srv.QuitCh():
 		}
 		slog.Info("Shutting down gRPC server")
-		grpcServer.GracefulStop()
+		stopGRPCServer(grpcServer, grpcShutdownTimeout)
 	}()
 
 	slog.Info("katamaran-factory starting",

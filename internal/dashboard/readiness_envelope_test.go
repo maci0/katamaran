@@ -14,9 +14,10 @@ import (
 
 // TestHandleReadyzErrorsUseJSONEnvelope pins that every /readyz failure
 // branch answers with the shared {"error": ...} JSON envelope (like mgr's
-// debug listener and dashboard's own /api handlers) naming its own reason,
-// instead of text/plain with a body that always says "orchestrator not
-// wired" even when the apiserver is the failing dependency. The 200 body
+// debug listener and dashboard's own /api handlers) carrying one generic
+// "not ready" message, instead of text/plain with a body that always says
+// "orchestrator not wired" even when the apiserver is the failing
+// dependency. The detailed reason stays in the log only. The 200 body
 // stays plain "ok" for kubelet probes.
 func TestHandleReadyzErrorsUseJSONEnvelope(t *testing.T) {
 	t.Parallel()
@@ -74,7 +75,7 @@ func TestHandleReadyzErrorsUseJSONEnvelope(t *testing.T) {
 		t.Parallel()
 		w := httptest.NewRecorder()
 		(&App{}).handleReadyz(w, httptest.NewRequest(http.MethodGet, "/readyz", nil))
-		assertErr(t, w, "orchestrator not wired")
+		assertErr(t, w, "not ready")
 	})
 
 	t.Run("draining", func(t *testing.T) {
@@ -86,14 +87,14 @@ func TestHandleReadyzErrorsUseJSONEnvelope(t *testing.T) {
 		assertErr(t, w, "shutting down")
 	})
 
-	t.Run("apiserver down names dependency not wiring", func(t *testing.T) {
+	t.Run("apiserver down uses generic message", func(t *testing.T) {
 		t.Parallel()
 		app := &App{orch: dummyOrchestrator(t), discoverer: &stubDiscoverer{nodesErr: errors.New("apiserver unreachable")}}
 		w := httptest.NewRecorder()
 		app.handleReadyz(w, httptest.NewRequest(http.MethodGet, "/readyz", nil))
-		assertErr(t, w, "apiserver unavailable")
-		if strings.Contains(w.Body.String(), "not wired") {
-			t.Fatalf("apiserver failure must not blame wiring: %s", w.Body.String())
+		assertErr(t, w, "not ready")
+		if strings.Contains(w.Body.String(), "apiserver unreachable") || strings.Contains(w.Body.String(), "not wired") {
+			t.Fatalf("apiserver failure must use the generic message without the raw error: %s", w.Body.String())
 		}
 	})
 }
