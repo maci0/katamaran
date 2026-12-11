@@ -193,7 +193,14 @@ jobs:
         with:
           persist-credentials: false
       - name: Compute SOURCE_DATE_EPOCH
-        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+        run: |
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+          # OCI label provenance, derived from the same sources the Makefile
+          # uses (git commit + SOURCE_DATE_EPOCH rendered RFC3339), never
+          # the build clock, so a rebuild of this tag stamps identical
+          # labels. Label-only: neither value reaches the binary bytes.
+          echo "REVISION=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          echo "CREATED=$(date -u -d "@$(git log -1 --format=%ct)" +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
       - name: Set up QEMU
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - name: Set up Docker Buildx
@@ -235,6 +242,8 @@ jobs:
           push: false
           build-args: |
             VERSION=${{ github.ref_name }}
+            REVISION=${{ env.REVISION }}
+            CREATED=${{ env.CREATED }}
             SOURCE_DATE_EPOCH=${{ env.SOURCE_DATE_EPOCH }}
           cache-from: type=gha,scope=release-${{ matrix.name }}
       - name: Smoke-test ${{ matrix.name }} image
@@ -253,6 +262,8 @@ jobs:
           tags: ${{ steps.tags.outputs.tags }}
           build-args: |
             VERSION=${{ github.ref_name }}
+            REVISION=${{ env.REVISION }}
+            CREATED=${{ env.CREATED }}
             SOURCE_DATE_EPOCH=${{ env.SOURCE_DATE_EPOCH }}
           cache-from: type=gha,scope=release-${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=release-${{ matrix.name }}
