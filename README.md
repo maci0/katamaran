@@ -288,8 +288,8 @@ Dockerfile.mgr                  # Migration controller container image build
     release.yml                 # Multi-arch release workflow (amd64 + arm64)
 cmd/
   katamaran/
-    main.go                     # Thin wrapper around internal/katamaran.Run
-                                #   (CLI tests live in internal/katamaran/cli_test.go)
+    main.go                     # Thin wrapper around internal/nodecli.Run
+                                #   (CLI tests live in internal/nodecli/cli_test.go)
   katamaran-dashboard/
     main.go                     # Thin wrapper around internal/dashboard.Run
     README.md                   # Dashboard usage guide
@@ -387,7 +387,7 @@ internal/
     images_test.go              # Shipped-image invariants (pins, labels, USER, ENTRYPOINT)
     packaging_test.go           # Healthcheck, numeric USER, apk pin, and license packaging tests
     toolchain_test.go           # Go version consistency across go.mod, CI, and Dockerfiles
-  katamaran/
+  nodecli/
     cli.go                      # Primary source/destination CLI implementation
     cli_test.go                 # CLI validation and flag behavior tests
   logging/
@@ -488,6 +488,9 @@ internal/
   signalctx/
     signalctx.go                # Interrupt context cancelled by the first SIGINT or SIGTERM
     signalctx_test.go           # Signal context tests
+  testutil/
+    testutil.go                 # Test-only helpers (short socket-safe temp dir)
+    testutil_test.go            # Short temp dir tests
   ciworkflows/
     ciworkflows_test.go         # CI workflow invariant tests
   migcontract/

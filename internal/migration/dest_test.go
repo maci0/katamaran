@@ -17,6 +17,7 @@ import (
 	"github.com/maci0/katamaran/internal/migrationmeta"
 	"github.com/maci0/katamaran/internal/qmp"
 	"github.com/maci0/katamaran/internal/qmptest"
+	"github.com/maci0/katamaran/internal/testutil"
 )
 
 // startFakeQMPAt starts a scripted QMP server listening on the exact
@@ -70,11 +71,7 @@ func TestRunDestination_ReplayFromPod_RemovesTempCmdlineFile(t *testing.T) {
 	//
 	// Short temp root: the replayed QEMU monitor socket path must fit the
 	// 108-byte unix-socket limit, which t.TempDir()'s long names exceed.
-	tmp, err := os.MkdirTemp("", "kvmdst")
-	if err != nil {
-		t.Fatalf("mkdir temp root: %v", err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(tmp) })
+	tmp := testutil.ShortTempDir(t)
 
 	prevSandboxRoot, prevSharedRoot, prevCmdlineDir := sandboxRoot, kataSharedSandboxRoot, migcontract.CmdlineHostDir
 	sandboxRoot = filepath.Join(tmp, "vm")
@@ -111,7 +108,7 @@ func TestRunDestination_ReplayFromPod_RemovesTempCmdlineFile(t *testing.T) {
 		_, _ = io.WriteString(w, marker+"\n")
 	})
 
-	err = RunDestination(context.Background(), DestConfig{
+	err := RunDestination(context.Background(), DestConfig{
 		ReplayCmdlineFromPod: "default/test-src-pod",
 		SharedStorage:        true,
 	})

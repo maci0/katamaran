@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/maci0/katamaran/internal/qmptest"
+	"github.com/maci0/katamaran/internal/testutil"
 )
 
 // FuzzResponseUnmarshal targets JSON unmarshaling of QMP responses,
@@ -131,7 +131,7 @@ func FuzzClientProtocol(f *testing.F) {
 			return
 		}
 
-		socketPath := filepath.Join(qmptest.TempDir(t), "q.sock")
+		socketPath := filepath.Join(testutil.ShortTempDir(t), "q.sock")
 		l, err := net.Listen("unix", socketPath)
 		if err != nil {
 			// Path may exceed sun_path limit (108) under deeply-nested

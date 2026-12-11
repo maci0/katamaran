@@ -77,6 +77,18 @@ const DestDefaultQMPSocket = "/run/vc/vm/katamaran-dest/qmp.sock"
 // in internal/orchestrator fails if the YAML and this constant drift.
 const JobActiveDeadline = 4 * time.Hour
 
+// MigrateStatusFailed / MigrateStatusCancelled are the terminal failure
+// values of QEMU's query-migrate status, as emitted in the source
+// binary's KATAMARAN_PROGRESS status= field and scraped by the
+// orchestrator. Declared here, not only in internal/qmp, so the control
+// plane can recognize a terminal progress line without importing the QMP
+// client for two string constants; internal/qmp keeps its typed
+// MigrateStatus for wire decoding and must stay spelled identically.
+const (
+	MigrateStatusFailed    = "failed"
+	MigrateStatusCancelled = "cancelled"
+)
+
 // TunnelMode specifies the encapsulation protocol for the migration IP tunnel.
 // Declared here, not in internal/migration, so the control plane's
 // orchestrator.Request can carry the typed enum without importing the

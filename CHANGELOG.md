@@ -390,7 +390,7 @@ workflow refuses to publish a tag that has no section below.
   condition and stops with an error when one is still running. Re-running
   after a finished migration is unchanged.
 - Fake QMP test servers bind in a short `os.MkdirTemp` directory
-  (`qmptest.TempDir`) instead of `t.TempDir()`. On macOS the long
+  (`testutil.ShortTempDir`) instead of `t.TempDir()`. On macOS the long
   `/var/folders/...` names overrun the 104-byte `sun_path` limit and the
   listen failed with a bare `bind: invalid argument`. An over-long path is
   now reported with the offending path.

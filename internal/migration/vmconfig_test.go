@@ -16,6 +16,7 @@ import (
 	"github.com/maci0/katamaran/internal/qmp"
 	"github.com/maci0/katamaran/internal/qmptest"
 	"github.com/maci0/katamaran/internal/sandboxpersist"
+	"github.com/maci0/katamaran/internal/testutil"
 )
 
 func markerLines(t *testing.T, out, marker string) []string {
@@ -220,7 +221,7 @@ func TestWriteMigrationMeta_EnrichesFromPersistJSON(t *testing.T) {
 	withKataSBSRoot(t, root)
 	writeSandboxPersist(t, root, "sb-dest", 12345, "destnode")
 
-	qmpDir := qmptest.TempDir(t)
+	qmpDir := testutil.ShortTempDir(t)
 	sockPath := filepath.Join(qmpDir, extraMonitorSocketName)
 	l, err := net.Listen("unix", sockPath)
 	if err != nil {

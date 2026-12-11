@@ -15,7 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/maci0/katamaran/internal/adopt"
-	"github.com/maci0/katamaran/internal/qmptest"
+	"github.com/maci0/katamaran/internal/testutil"
 )
 
 func TestValidAdoptedSandboxID(t *testing.T) {
@@ -88,7 +88,7 @@ func FuzzValidAdoptedSandboxID(f *testing.F) {
 // inherit it). Without this, every adopted pod leaves a stale .sock in
 // /run/containerd/s until the node reboots.
 func TestRemoveShimSocket(t *testing.T) {
-	dir := qmptest.TempDir(t)
+	dir := testutil.ShortTempDir(t)
 	socketPath := filepath.Join(dir, "katamaran-test.sock")
 	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: socketPath, Net: "unix"})
 	if err != nil {

@@ -1,8 +1,11 @@
-// Package katamaran implements the primary katamaran CLI.
+// Package nodecli implements the primary katamaran CLI (the node-local
+// source/dest migration binary). Named nodecli, not katamaran, so call
+// sites read nodecli.Run instead of stuttering katamaran.Run; the binary
+// name in cmd/katamaran is unchanged.
 //
 // It orchestrates zero-packet-drop live migration for Kata Containers
 // with support for both shared and non-shared (NBD drive-mirror) storage.
-package katamaran
+package nodecli
 
 import (
 	"context"
