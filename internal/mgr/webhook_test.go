@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	admissionv1 "k8s.io/api/admission/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -281,5 +282,20 @@ func TestHandleAdmit_RecordsDuration(t *testing.T) {
 	postAdmit(t, []byte("this is not json"))
 	if delta := count() - lo; delta < 1 {
 		t.Fatalf("katamaran_webhook_duration_ms_buckets delta = %d, want >= 1", delta)
+	}
+}
+
+// TestCertExpiryClampsLeapDay pins the one-calendar-year cert lifetime:
+// AddDate(1,0,0) from Feb 29 rolls to Mar 1 in a non-leap year, granting
+// an extra day. The expiry must clamp to Feb 28.
+func TestCertExpiryClampsLeapDay(t *testing.T) {
+	t.Parallel()
+	leap := time.Date(2024, time.February, 29, 12, 0, 0, 0, time.UTC)
+	if got, want := certExpiry(leap), time.Date(2025, time.February, 28, 12, 0, 0, 0, time.UTC); !got.Equal(want) {
+		t.Fatalf("certExpiry(leap day) = %v, want %v (Mar 1 rollover grants an extra day)", got, want)
+	}
+	ordinary := time.Date(2025, time.March, 15, 12, 0, 0, 0, time.UTC)
+	if got, want := certExpiry(ordinary), time.Date(2026, time.March, 15, 12, 0, 0, 0, time.UTC); !got.Equal(want) {
+		t.Fatalf("certExpiry(ordinary) = %v, want %v", got, want)
 	}
 }

@@ -56,6 +56,11 @@ var (
 )
 
 func recordHTTPRequest(status int, duration time.Duration) {
+	// Negative (clock step between the two Sub stamps) must not subtract
+	// from the monotonic ms sum; matches recordMigrationDuration.
+	if duration < 0 {
+		duration = 0
+	}
 	dashboardHTTPRequestsTotal.Add(1)
 	dashboardHTTPResponsesByStatusClass.Add(statusClass(status), 1)
 	dashboardHTTPRequestDurationMSTotal.Add(duration.Milliseconds())

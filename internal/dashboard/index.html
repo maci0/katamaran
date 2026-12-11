@@ -1226,7 +1226,7 @@
                 var targetSuffix = loadgenTarget ? ' \u2192 ' + loadgenTarget : '';
                 indicator.textContent = data.loadgen_running ? typePrefix + pings.length + ' samples' + targetSuffix : typePrefix + pings.length + ' samples (stopped)';
                 if (latencyChart) {
-                    latencyChart.data.labels = pings.map(function(p){var d = new Date(p.time); return Number.isNaN(d.getTime()) ? p.time : d.toLocaleTimeString();});
+                    latencyChart.data.labels = pings.map(function(p){var d = new Date(p.time); return Number.isNaN(d.getTime()) ? p.time : (d.toLocaleTimeString() + ' (' + d.toISOString().slice(11,19) + 'Z)');});
                     latencyChart.data.datasets[0].data = pings.map(function(p){return p.error ? null : p.latency;});
 
                     var maxLat = latencies.length > 0 ? Math.max.apply(null, latencies) * 1.5 : 10;
@@ -1316,10 +1316,15 @@
                         var startedDate = new Date(h.started_at);
                         if (!Number.isNaN(startedDate.getTime())) {
                             var now = new Date();
+                            // Label with the zone abbreviation: on the
+                            // fall-back day 01:30 occurs twice (CEST then
+                            // CET), and a bare local string makes the two
+                            // distinct instants indistinguishable.
                             var sameDay = startedDate.toDateString() === now.toDateString();
+                            var tzOpts = {timeZoneName: 'short'};
                             startedText = sameDay
-                                ? startedDate.toLocaleTimeString()
-                                : startedDate.toLocaleString();
+                                ? startedDate.toLocaleTimeString(undefined, tzOpts)
+                                : startedDate.toLocaleString(undefined, tzOpts);
                         }
                     }
                     addCell(startedText);

@@ -74,6 +74,17 @@ func recordWebhookDuration(d time.Duration) {
 	webhookDurationBuckets.Add(bucket, 1)
 }
 
+// certExpiry returns the instant one calendar year after now, clamping
+// Feb 29 to Feb 28 in the (non-leap) target year instead of Go's AddDate
+// rollover to Mar 1, which would grant a leap-day-minted cert an extra day.
+func certExpiry(now time.Time) time.Time {
+	exp := now.AddDate(1, 0, 0)
+	if exp.Month() == time.March && exp.Day() == 1 && now.Month() == time.February && now.Day() == 29 {
+		return exp.AddDate(0, 0, -1)
+	}
+	return exp
+}
+
 // GenerateWebhookCert returns a self-signed TLS cert + the PEM-encoded
 // CA bundle suitable for the ValidatingWebhookConfiguration's caBundle
 // field. SAN includes the full Service DNS form so the apiserver can
@@ -116,14 +127,16 @@ func generateWebhookCertWithClock(serviceName, namespace string, clock func() ti
 	if clock == nil {
 		clock = time.Now
 	}
-	now := clock()
+	now := clock().UTC()
 	template := &x509.Certificate{
 		SerialNumber: serial,
 		Subject:      pkix.Name{CommonName: serviceName + "." + namespace + ".svc"},
 		// One calendar year, not 365*24h: fixed-day arithmetic drifts a
-		// day off around leap years.
+		// day off around leap years. Clamp Feb 29 to Feb 28: AddDate(1,0,0)
+		// from Feb 29 rolls to Mar 1 in a non-leap year (Go normalization),
+		// extending the cert a day past its intended expiry.
 		NotBefore:             now.Add(-5 * time.Minute),
-		NotAfter:              now.AddDate(1, 0, 0),
+		NotAfter:              certExpiry(now),
 		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		BasicConstraintsValid: true,

@@ -573,7 +573,13 @@ func phaseBreakdown(start time.Time, phaseAt map[orchestrator.StatusPhase]time.T
 	// incomparable instants and would render as a negative or year-sized
 	// duration. Report the wall total, which needs no cross-producer
 	// subtraction.
-	if !ok || xferStart.IsZero() || xferStart.Before(start) || xferStart.After(end) {
+	// Sub-based bounds, not Before/After: Before/After ignore the
+	// monotonic reading, so a forward wall step between start and the
+	// orchestrator stamp would spuriously reject a healthy split
+	// (and a backward step would accept a bogus one). Sub uses the
+	// monotonic reading when both stamps carry one; cross-producer
+	// stamps are wall-only on both sides, where Sub is still correct.
+	if !ok || xferStart.IsZero() || xferStart.Sub(start) < 0 || end.Sub(xferStart) < 0 {
 		return fmt.Sprintf("%s wall", wall)
 	}
 	setup := xferStart.Sub(start).Round(time.Second)
