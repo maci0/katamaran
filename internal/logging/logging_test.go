@@ -19,6 +19,7 @@ func Test_parseLevel(t *testing.T) {
 		{"debug", slog.LevelDebug, true},
 		{"info", slog.LevelInfo, true},
 		{"warn", slog.LevelWarn, true},
+		{"warning", slog.LevelWarn, true},
 		{"error", slog.LevelError, true},
 		{"", 0, false},
 		{"DEBUG", 0, false},

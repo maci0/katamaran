@@ -115,8 +115,8 @@ func Validate(req Request) error {
 	if req.CNIConvergenceDelaySeconds < 0 || req.CNIConvergenceDelaySeconds > maxCNIConvergenceDelaySeconds {
 		return fmt.Errorf("cniConvergenceDelaySeconds must be between 0 and %d, got %d", maxCNIConvergenceDelaySeconds, req.CNIConvergenceDelaySeconds)
 	}
-	if req.LogLevel != "" && req.LogLevel != "debug" && req.LogLevel != "info" && req.LogLevel != "warn" && req.LogLevel != "error" {
-		return fmt.Errorf("logLevel must be one of debug, info, warn, or error, got %q", req.LogLevel)
+	if req.LogLevel != "" && req.LogLevel != "debug" && req.LogLevel != "info" && req.LogLevel != "warn" && req.LogLevel != "warning" && req.LogLevel != "error" {
+		return fmt.Errorf("logLevel must be one of debug, info, warn, warning, or error, got %q", req.LogLevel)
 	}
 	if req.LogFormat != "" && req.LogFormat != "text" && req.LogFormat != "json" {
 		return fmt.Errorf("logFormat must be one of text or json, got %q", req.LogFormat)
