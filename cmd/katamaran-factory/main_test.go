@@ -64,7 +64,10 @@ func TestRecoverUnaryInterceptor_PanicBecomesInternal(t *testing.T) {
 
 // TestRecoverUnaryInterceptor_PanicCounted pins the alert contract: a
 // recovered handler panic advances panics_total and the alerted
-// factory_errors_total aggregate, or it pages nobody.
+// factory_errors_total aggregate, or it pages nobody. Not Parallel:
+// the counters are process-global (see internal/factory's
+// TestRecordPanicMirrorsIntoAggregate), so a parallel sibling panic
+// would inflate the delta this test asserts on.
 func TestRecoverUnaryInterceptor_PanicCounted(t *testing.T) {
 	// Not parallel: asserts on process-global panic counter deltas, and
 	// TestRecoverUnaryInterceptor_PanicBecomesInternal (parallel) also
