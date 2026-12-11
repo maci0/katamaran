@@ -152,6 +152,11 @@ var sandboxNeedlePrefix = []byte("sandbox-")
 // overwhelming majority without a reallocation.
 const initialCmdlineBufSize = 8 * 1024
 
+// maxCmdlineBytes caps one /proc/<pid>/cmdline read. Without it the doubling
+// loop grows the reused buffer without bound on a pathological file. A real
+// QEMU cmdline is a few KiB; 1 MiB matches the log-scanner caps elsewhere.
+const maxCmdlineBytes = 1 << 20
+
 // procWant is the per-sandbox match state built by PIDsForSandboxes.
 type procWant struct {
 	uuid []byte // wanted identifier, compared as a prefix of a scanned token
@@ -365,6 +370,10 @@ func readProcCmdline(path string, buf *[]byte) ([]byte, error) {
 	}
 	b := (*buf)[:0]
 	for {
+		if len(b) >= maxCmdlineBytes {
+			*buf = b[:0]
+			return nil, fmt.Errorf("%s exceeds %d bytes", path, maxCmdlineBytes)
+		}
 		if len(b) == cap(b) {
 			b = append(b, 0)[:len(b)]
 		}

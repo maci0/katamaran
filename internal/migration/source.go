@@ -584,10 +584,11 @@ func autoDowntimeMS(rtt time.Duration, floorMS int) (downtimeMS int, clamped boo
 }
 
 // ramProgressPct returns the transferred share of total RAM in percent,
-// guarded against a non-positive Total (QMP reports absent RAM as 0, and a
-// negative Total would flip the sign) and clamped to [0,100]: QEMU can
-// report Transferred > Total while the last pages settle, and a log line
-// reading 150% or -50% breaks the same contract transferPercent enforces.
+// guarded against a non-positive Total (a zero total is the normal
+// pre-migration state where QMP reports absent RAM as 0; negative is a
+// malformed decode and would flip the sign) and clamped to [0,100]: QEMU
+// can report Transferred > Total while the last pages settle, and a log
+// line reading 150% or -50% breaks the same contract transferPercent enforces.
 func ramProgressPct(info qmp.MigrateInfo) float64 {
 	if info.RAM.Total <= 0 {
 		return 0

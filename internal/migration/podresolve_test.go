@@ -311,6 +311,16 @@ func TestReadProcCmdline(t *testing.T) {
 	if _, err := readProcCmdline(dir+"/does-not-exist", &buf); err == nil {
 		t.Fatal("read of a missing file returned no error")
 	}
+
+	// A file past maxCmdlineBytes must fail fast instead of growing the
+	// reused buffer without bound; the /proc caller skips the process.
+	bigPath := dir + "/big"
+	if err := os.WriteFile(bigPath, make([]byte, maxCmdlineBytes+1), 0o600); err != nil {
+		t.Fatalf("write big: %v", err)
+	}
+	if _, err := readProcCmdline(bigPath, &buf); err == nil {
+		t.Fatal("read past maxCmdlineBytes returned no error")
+	}
 }
 
 // writeFile is a small helper that writes content to path or fails the test.
