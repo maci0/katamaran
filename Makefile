@@ -410,10 +410,10 @@ fuzz:
 
 # Run actual fuzzing for 30s per target. Each target is its own
 # prerequisite so `make -j4 fuzz-long` runs four targets at a time instead
-# of 35 serial 30s runs (~18 min wall). Targets write only their own
+# of 37 serial 30s runs (~18 min wall). Targets write only their own
 # testdata/fuzz/<name>/ corpus on a crasher, so parallel targets never
 # share an output path. Serial `make fuzz-long` still runs every target
-# exactly once; -j only overlaps them. (35 targets)
+# exactly once; -j only overlaps them. (37 targets)
 FUZZ_LONG_TARGETS := fuzz-qmp-ResponseUnmarshal fuzz-qmp-ClientProtocol \
 	fuzz-qmp-BlockJobInfoUnmarshal fuzz-qmp-MigrateInfoUnmarshal \
 	fuzz-qmp-ErrorFormat fuzz-qmp-ArgsSerialization \
@@ -431,7 +431,8 @@ FUZZ_LONG_TARGETS := fuzz-qmp-ResponseUnmarshal fuzz-qmp-ClientProtocol \
 	fuzz-dashboard-BlockedTargetIP fuzz-dashboard-CSRFAndRequestID \
 	fuzz-sandboxpersist-FindSandboxPersist fuzz-orchestratorcmd-ReadRequest \
 	fuzz-mgr-HandleAdmit fuzz-shim-ValidAdoptedSandboxID \
-	fuzz-shim-DecodeAdoptedSandboxID fuzz-clispec-TakeOutputAndGate
+	fuzz-shim-DecodeAdoptedSandboxID fuzz-clispec-TakeOutputAndGate \
+	fuzz-logging-TruncateUTF8Prefix fuzz-migrationmeta-MigrationMetaWriteRead
 
 .PHONY: $(FUZZ_LONG_TARGETS)
 fuzz-long: $(FUZZ_LONG_TARGETS)
@@ -506,6 +507,10 @@ fuzz-dashboard-CSRFAndRequestID:
 	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/dashboard/ -fuzz=FuzzCSRFAndRequestID -fuzztime=30s
 fuzz-clispec-TakeOutputAndGate:
 	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/clispec/ -fuzz=FuzzTakeOutputAndGate -fuzztime=30s
+fuzz-logging-TruncateUTF8Prefix:
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/logging/ -fuzz=FuzzTruncateUTF8Prefix -fuzztime=30s
+fuzz-migrationmeta-MigrationMetaWriteRead:
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/migrationmeta/ -fuzz=FuzzMigrationMetaWriteRead -fuzztime=30s
 
 CE ?= $(shell command -v podman 2>/dev/null || echo docker)
 # GOARCH is declared and exported at the top of this file (see the

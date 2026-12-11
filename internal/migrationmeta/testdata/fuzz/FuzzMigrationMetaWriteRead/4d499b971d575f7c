@@ -1,0 +1,10 @@
+go test fuzz v1
+string("\x83")
+string("")
+int64(0)
+int64(0)
+string("")
+uint32(0)
+uint32(0)
+string("")
+string("")
