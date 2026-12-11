@@ -59,6 +59,49 @@ func TestNativeRun_DispatchHistoryBounded(t *testing.T) {
 // TestNativeRun_SubscribeCtxCancelRemovesSub: a Watch caller that
 // cancels its context and stops reading must not leave its channel in
 // run.subs for the rest of the run.
+
+// TestNativeRun_SubscribeStopReleasedOnDispatchEnd: subscribe's
+// context.AfterFunc stop must be retained and released when dispatch
+// closes the subscription, not left registered on the caller's ctx
+// until that ctx is cancelled. Without the retention the func (and
+// the run it closes over) stays in the ctx's after-func list for the
+// ctx's whole life even though subs is already gone.
+func TestNativeRun_SubscribeStopReleasedOnDispatchEnd(t *testing.T) {
+	t.Parallel()
+	_, cancel := context.WithCancel(context.Background())
+	run := &nativeRun{
+		updates:  make(chan StatusUpdate, 8),
+		cancel:   cancel,
+		finished: make(chan struct{}),
+	}
+	run.ensureDispatcher()
+
+	ctx, watchCancel := context.WithCancel(context.Background())
+	defer watchCancel()
+	_ = run.subscribe(ctx)
+	run.dispatchMu.Lock()
+	stops := len(run.subStops)
+	run.dispatchMu.Unlock()
+	if stops != 1 {
+		t.Fatalf("subStops after subscribe = %d, want 1", stops)
+	}
+	run.closeUpdates()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		run.dispatchMu.Lock()
+		stops = len(run.subStops)
+		done := run.dispDone
+		run.dispatchMu.Unlock()
+		if done && stops == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("subStops after dispatch end = %d (dispDone=%v), want 0 stops retained", stops, done)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
 func TestNativeRun_SubscribeCtxCancelRemovesSub(t *testing.T) {
 	t.Parallel()
 	_, cancel := context.WithCancel(context.Background())

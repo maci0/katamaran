@@ -94,8 +94,16 @@ type nativeRun struct {
 	dispatchMu sync.Mutex
 	history    []StatusUpdate
 	subs       map[chan StatusUpdate]struct{}
-	dispOnce   sync.Once
-	dispDone   bool
+	// subStops holds each subscriber's context.AfterFunc stop, keyed
+	// like subs. Subscribe is the only production caller of
+	// context.AfterFunc whose stop it discards: without releasing it
+	// here, the ctx retains the run (and the run's closure retains
+	// the channel) until the caller's ctx is cancelled, even after
+	// dispatch has closed the subscription. Entries merge away with
+	// subs in unsubscribe/dispatch-end below.
+	subStops map[chan StatusUpdate]func() bool
+	dispOnce sync.Once
+	dispDone bool
 
 	// srcPodName caches the source pod resolved by tailProgress /
 	// stageThenStartDest (guarded by resultMu) so succeededUpdate's
@@ -599,7 +607,15 @@ func (run *nativeRun) dispatch() {
 		close(ch)
 	}
 	run.subs = nil
+	stops := run.subStops
+	run.subStops = nil
 	run.dispatchMu.Unlock()
+	// Release every subscription's AfterFunc registration outside
+	// dispatchMu: stop may block on an in-flight removal goroutine
+	// that itself takes the lock.
+	for _, stop := range stops {
+		stop()
+	}
 }
 
 // subscribe registers a Watch channel preloaded with recorded history.
@@ -649,9 +665,26 @@ func (run *nativeRun) subscribe(ctx context.Context) <-chan StatusUpdate {
 	run.dispatchMu.Unlock()
 	if ctx != nil {
 		// AfterFunc runs the removal in its own goroutine on
-		// cancellation; it does not retain the run beyond the
-		// subscription's life, and fires on ctx cancel at latest.
-		context.AfterFunc(ctx, func() { run.unsubscribe(ch) })
+		// cancellation. Its stop is retained so the registration
+		// releases when the subscription ends (unsubscribe or
+		// dispatch finish) instead of pinning this run from the
+		// caller's ctx until that ctx is cancelled.
+		stop := context.AfterFunc(ctx, func() { run.unsubscribe(ch) })
+		run.dispatchMu.Lock()
+		if _, live := run.subs[ch]; live {
+			if run.subStops == nil {
+				run.subStops = map[chan StatusUpdate]func() bool{}
+			}
+			run.subStops[ch] = stop
+			run.dispatchMu.Unlock()
+		} else {
+			// Dispatch finished (or an unsubscribe won) between the
+			// registration above and this lock: ch is already closed
+			// and removed, so release the just-made registration
+			// instead of retaining it in a map nothing will drain.
+			run.dispatchMu.Unlock()
+			stop()
+		}
 	}
 	return ch
 }
@@ -669,12 +702,21 @@ func (run *nativeRun) subscribe(ctx context.Context) <-chan StatusUpdate {
 // also returns a closed channel.
 func (run *nativeRun) unsubscribe(ch chan StatusUpdate) {
 	run.dispatchMu.Lock()
-	defer run.dispatchMu.Unlock()
 	if _, ok := run.subs[ch]; !ok {
+		run.dispatchMu.Unlock()
 		return // dispatch already closed it
 	}
 	delete(run.subs, ch)
+	stop := run.subStops[ch]
+	delete(run.subStops, ch)
 	close(ch)
+	run.dispatchMu.Unlock()
+	// Release the AfterFunc registration outside dispatchMu (see
+	// dispatch). When unsubscribe itself runs from that AfterFunc,
+	// stop is a no-op: the function is already executing.
+	if stop != nil {
+		stop()
+	}
 }
 
 // waitForJobPod polls until pick returns a non-empty value for any pod under
