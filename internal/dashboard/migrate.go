@@ -773,7 +773,7 @@ func (a *App) setMigrationResult(result, errMsg string) {
 		// slices.Delete zeroes the dropped slot before shrinking, freeing the
 		// dropped entry's MigrationID/Error string headers for GC. A bare
 		// re-slice (`[1:]`) would keep them alive in the underlying array.
-		a.migrationHistory = slices.Delete(a.migrationHistory, 0, len(a.migrationHistory)-maxHistoryEntries)
+		a.migrationHistory = slices.Delete(a.migrationHistory, 0, len(a.migrationHistory)-(maxHistoryEntries-trimSlackHist))
 	}
 }
 
@@ -806,7 +806,7 @@ func (a *App) appendLog(msg string) {
 	a.migrationLogSeq++
 	a.migrationOutput = append(a.migrationOutput, msg)
 	if len(a.migrationOutput) > maxLogLines {
-		a.migrationOutput = slices.Delete(a.migrationOutput, 0, len(a.migrationOutput)-maxLogLines)
+		a.migrationOutput = slices.Delete(a.migrationOutput, 0, len(a.migrationOutput)-(maxLogLines-trimSlackLog))
 		if !a.logBufferWrapped {
 			a.logBufferWrapped = true
 			wrapped = true

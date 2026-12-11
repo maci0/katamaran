@@ -49,6 +49,18 @@ const (
 	maxLogLines  = 1000
 	maxPingLines = 500
 
+	// trimSlackLog/trimSlackPing/trimSlackHist are how far below their cap
+	// a capped buffer is trimmed on overflow. Deleting one entry at a time
+	// from the front memmoves the whole buffer on every append once full
+	// (O(cap) per append for the life of the process); trimming to
+	// cap-slack in one Delete makes the copy amortized O(1) per append. The
+	// buffer still never exceeds its cap, and cursorWindow accounts length
+	// via the sequence counter, so dropping extra stale entries only ever
+	// answers reset=true to lagging clients.
+	trimSlackLog  = 250
+	trimSlackPing = 125
+	trimSlackHist = 25
+
 	// HTTP server timeouts.
 	httpReadHeaderTimeout = 5 * time.Second
 	httpReadTimeout       = 10 * time.Second

@@ -311,7 +311,7 @@ func (a *App) addPingAt(lat float64, errStr string, at time.Time) {
 		Error:   errStr,
 	})
 	if len(a.pingLog) > maxPingLines {
-		a.pingLog = slices.Delete(a.pingLog, 0, len(a.pingLog)-maxPingLines)
+		a.pingLog = slices.Delete(a.pingLog, 0, len(a.pingLog)-(maxPingLines-trimSlackPing))
 	}
 }
 
