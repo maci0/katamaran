@@ -460,7 +460,9 @@ func TestResolveAPIServerHostPort(t *testing.T) {
 		wantErr string
 	}{
 		{name: "in-cluster defaults", host: "10.96.0.1", port: "443", want: "443"},
-		{name: "non-numeric port is rejected", host: "10.96.0.1", port: "https", wantErr: "not a port number"},
+		{name: "non-numeric port is rejected", host: "10.96.0.1", port: "https", wantErr: "not a valid TCP port"},
+		{name: "zero port is rejected", host: "10.96.0.1", port: "0", wantErr: "not a valid TCP port"},
+		{name: "out-of-range port is rejected", host: "10.96.0.1", port: "99999", wantErr: "not a valid TCP port"},
 		{name: "empty port", host: "10.96.0.1", port: "", wantErr: "not set"},
 		{name: "empty host", host: "", port: "443", wantErr: "not set"},
 	}

@@ -34,6 +34,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ktypes "k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/leaderelection"
@@ -181,6 +182,24 @@ func main() {
 			exitCLI(2)
 		}
 	}
+	// --webhook-service / --webhook-namespace become the TLS SANs the
+	// apiserver checks against the webhook Service. An empty or
+	// non-DNS value can never match a real Service name, so admission
+	// fails later (and, under failurePolicy=Ignore, fails open) instead
+	// of refusing to start. Validate here, alongside the other flags,
+	// when the webhook is actually used.
+	if !*disableWebhook {
+		if errs := validation.IsDNS1123Label(strings.TrimSpace(*webhookService)); len(errs) > 0 {
+			fmt.Fprintf(os.Stderr, "Error: invalid --webhook-service %q: %s\n\n", *webhookService, strings.Join(errs, "; "))
+			printUsage(os.Stderr)
+			exitCLI(2)
+		}
+		if errs := validation.IsDNS1123Label(strings.TrimSpace(*webhookNamespace)); len(errs) > 0 {
+			fmt.Fprintf(os.Stderr, "Error: invalid --webhook-namespace %q: %s\n\n", *webhookNamespace, strings.Join(errs, "; "))
+			printUsage(os.Stderr)
+			exitCLI(2)
+		}
+	}
 
 	*logFormat = logging.AsciiLower(*logFormat)
 	*logLevel = logging.AsciiLower(*logLevel)
@@ -234,6 +253,7 @@ func main() {
 		fail(fmt.Errorf("orchestrator unavailable: %w", err))
 	}
 	orchestrator.SetPodWaitTimeout(orch, *podWaitTimeout)
+	slog.Info("Effective pod wait timeout", "pod_wait_timeout", *podWaitTimeout)
 
 	disc, derr := orchestrator.NewDiscoverer(*kubeconfig)
 	if derr != nil {

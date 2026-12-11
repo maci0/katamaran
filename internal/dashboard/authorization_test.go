@@ -40,18 +40,29 @@ func TestNamespaceScope_RejectsMalformedNamespace(t *testing.T) {
 	}
 }
 
-// TestNamespaceScope_BlankEntriesStayUnrestricted pins the posture the
-// comment on newNamespaceScope calls out: a list of separators and spaces
-// parses to an empty allowlist, which authorizes every namespace rather than
-// none.
-func TestNamespaceScope_BlankEntriesStayUnrestricted(t *testing.T) {
+// TestNamespaceScope_SetButBlankIsStartupError pins the not-set vs
+// set-to-empty distinction: an unset variable is the documented
+// cluster-wide default, but a variable set to separators and spaces names no
+// namespace. Leaving that unrestricted would silently invert the operator's
+// attempt to scope the dashboard, so it must fail at startup like the other
+// malformed values.
+func TestNamespaceScope_SetButBlankIsStartupError(t *testing.T) {
 	t.Parallel()
-	scope, err := newNamespaceScope(" , ,  ")
+	for _, csv := range []string{" , ,  ", ",", "   "} {
+		if _, err := newNamespaceScope(csv); err == nil {
+			t.Fatalf("newNamespaceScope(%q) = nil error, want startup error", csv)
+		} else if !strings.Contains(err.Error(), "KATAMARAN_ALLOWED_NAMESPACES") {
+			t.Fatalf("newNamespaceScope(%q) error = %q, want it to name KATAMARAN_ALLOWED_NAMESPACES", csv, err)
+		}
+	}
+	// Unset (empty) stays unrestricted: that is the default the dashboard
+	// ships with and the startup warning names.
+	scope, err := newNamespaceScope("")
 	if err != nil {
-		t.Fatalf("newNamespaceScope(%q) = %v, want no error", " , ,  ", err)
+		t.Fatalf("newNamespaceScope(%q) = %v, want no error", "", err)
 	}
 	if !scope.allows("kube-system") {
-		t.Fatal("an allowlist of blank entries must leave the dashboard cluster-wide")
+		t.Fatal("unset allowlist must leave the dashboard cluster-wide")
 	}
 }
 

@@ -19,11 +19,13 @@ import (
 // pins pod references to the CR's namespace for the same reason (see
 // controller.specToRequest); this is the dashboard-side equivalent.
 //
-// An empty allowed set means unrestricted: the dashboard ships as a
+// An unset variable means unrestricted: the dashboard ships as a
 // cluster-admin tool reached over `kubectl port-forward`, so cluster-wide
 // access is the default posture. Setting KATAMARAN_ALLOWED_NAMESPACES
 // narrows both the read surface and the migration surface to the listed
-// namespaces.
+// namespaces. A variable that is set but names no namespace (" , , ") is a
+// misconfiguration, not an opt-out: it fails at startup instead of silently
+// widening back to every namespace.
 type namespaceScope struct {
 	allowed map[string]struct{}
 }
@@ -42,6 +44,13 @@ func newNamespaceScope(csv string) (namespaceScope, error) {
 			return namespaceScope{}, fmt.Errorf("invalid namespace %q in KATAMARAN_ALLOWED_NAMESPACES: %s", ns, strings.Join(errs, "; "))
 		}
 		scope.allowed[ns] = struct{}{}
+	}
+	// Distinguish "not set" from "set to empty": the former is the
+	// documented cluster-wide default, the latter means the operator tried
+	// to scope the dashboard and named no namespace, so leaving it
+	// unrestricted would invert their intent.
+	if csv != "" && len(scope.allowed) == 0 {
+		return namespaceScope{}, fmt.Errorf("KATAMARAN_ALLOWED_NAMESPACES is set but names no namespace; set it to a comma-separated namespace list or unset it to allow every namespace")
 	}
 	return scope, nil
 }

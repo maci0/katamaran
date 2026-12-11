@@ -462,8 +462,9 @@ func resolveAPIServerHostPort() (string, string, error) {
 	if host == "" || port == "" {
 		return "", "", fmt.Errorf("KUBERNETES_SERVICE_HOST/PORT not set; not running in-cluster?")
 	}
-	if _, err := strconv.Atoi(port); err != nil {
-		return "", "", fmt.Errorf("KUBERNETES_SERVICE_PORT %q is not a port number: %w", port, err)
+	pn, err := strconv.Atoi(port)
+	if err != nil || pn < 1 || pn > 65535 {
+		return "", "", fmt.Errorf("KUBERNETES_SERVICE_PORT %q is not a valid TCP port (1-65535)", port)
 	}
 	return host, port, nil
 }

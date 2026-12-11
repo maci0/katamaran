@@ -63,6 +63,39 @@ func TestMigrationImageStartupValidation(t *testing.T) {
 	}
 }
 
+func TestWebhookSANStartupValidation(t *testing.T) {
+	if os.Getenv("KATAMARAN_TEST_WEBHOOK_STARTUP") == "1" {
+		os.Args = []string{"katamaran-mgr", os.Getenv("KATAMARAN_TEST_WEBHOOK_ARG")}
+		main()
+		return
+	}
+	// Empty or non-DNS SAN values can never match the webhook Service, so
+	// admission would fail open under failurePolicy=Ignore. Reject at startup.
+	for _, arg := range []string{
+		"--webhook-service=",
+		"--webhook-service=bad name!",
+		"--webhook-namespace=",
+		"--webhook-namespace=bad ns!",
+	} {
+		t.Run(arg, func(t *testing.T) {
+			t.Setenv("KATAMARAN_TEST_WEBHOOK_STARTUP", "1")
+			t.Setenv("KATAMARAN_TEST_WEBHOOK_ARG", arg)
+			t.Setenv("KATAMARAN_MIGRATION_IMAGE", "katamaran:dev")
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestWebhookSANStartupValidation$")
+			output, err := cmd.CombinedOutput()
+			var exitErr *exec.ExitError
+			if !errors.As(err, &exitErr) || exitErr.ExitCode() != 2 {
+				t.Fatalf("arg %q exit = %v, want 2; output: %s", arg, err, output)
+			}
+			if !strings.Contains(string(output), "--webhook-") {
+				t.Fatalf("arg %q missing webhook flag error: %s", arg, output)
+			}
+		})
+	}
+}
+
 func TestDebugReadinessDuringShutdown(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
