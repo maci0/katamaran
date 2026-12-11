@@ -224,11 +224,18 @@ spec:
       - name: keepalive
         image: localhost/katamaran:dev
         imagePullPolicy: IfNotPresent
+        # The shared node-agent image ships no USER, and the keepalive
+        # shell only holds the host binaries in place, so pin uid 0
+        # explicitly: root here is a deliberate, documented choice
+        # (the preStop removes root-owned host binaries), not an
+        # image default leaking through. runAsNonRoot stays unset.
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:
             drop: ["ALL"]
           readOnlyRootFilesystem: true
+          runAsUser: 0
+          runAsGroup: 0
           seccompProfile:
             type: RuntimeDefault
         resources:

@@ -68,6 +68,12 @@ const (
 	httpWriteTimeout      = 30 * time.Second
 	httpIdleTimeout       = 60 * time.Second
 	shutdownTimeout       = 30 * time.Second
+	// readinessDependencyTimeout bounds the apiserver round-trip inside
+	// /readyz (see handleReadyz) so a hung apiserver fails the probe
+	// instead of holding it open. It sits under the manifest's
+	// readinessProbe timeoutSeconds (3s) with room for the response
+	// write, mirroring mgr's readinessDependencyTimeout.
+	readinessDependencyTimeout = 2 * time.Second
 
 	// maxBodySize is the maximum request body size (1 MB), used by
 	// MaxBytesReader on form POSTs.
@@ -426,9 +432,15 @@ func handleHealthz(w http.ResponseWriter, _ *http.Request) {
 	_, _ = w.Write(probeOKBody)
 }
 
-// handleReadyz is a readiness probe for Kubernetes. Unlike the lightweight
-// /healthz liveness check, it verifies the dashboard can actually serve
-// migration requests by confirming the orchestrator is wired.
+// handleReadyz is a readiness probe for Kubernetes. It is the
+// dependency-aware counterpart to the dependency-free /healthz
+// liveness probe (mirroring mgr's debug listener, internal/mgr/debug.go):
+// a pod whose orchestrator is unwired or whose apiserver is unreachable
+// must leave the Service endpoints instead of accepting traffic it
+// cannot serve, while an apiserver outage must not restart the process.
+// The apiserver check is a bounded watch-cache node list through the
+// discoverer every 10s probe beat; a nil discoverer (operator not yet
+// wired, or a test App) falls back to the orch-wired check alone.
 func (a *App) handleReadyz(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
@@ -437,20 +449,34 @@ func (a *App) handleReadyz(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, "shutting down\n")
 		return
 	}
-	if a.orch != nil {
-		a.readinessFailures.Store(0)
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(probeOKBody)
+	if a.orch == nil {
+		a.readinessFailed(w, r, "orchestrator not wired")
 		return
 	}
+	if a.discoverer != nil {
+		checkCtx, cancel := context.WithTimeout(r.Context(), readinessDependencyTimeout)
+		_, err := a.discoverer.ListKataNodes(checkCtx)
+		cancel()
+		if err != nil {
+			a.readinessFailed(w, r, "apiserver unavailable: "+err.Error())
+			return
+		}
+	}
+	a.readinessFailures.Store(0)
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(probeOKBody)
+}
+
+// readinessFailed answers 503, bumps the failure counter, and logs with
+// TransientLevel escalation. The probe beats every 10s, so a permanently
+// unwired orchestrator or a long apiserver outage must not log at one
+// level forever: Debug for the first failures, Warn on the 10th and every
+// 30th after (logging.TransientLevel), matching the mgr debug listener.
+// The counter advances on every failure regardless of the log level.
+func (a *App) readinessFailed(w http.ResponseWriter, r *http.Request, reason string) {
 	dashboardReadinessFailuresTotal.Add(1)
-	// The probe beats every 10s, so a permanently unwired orchestrator
-	// must not log at one level forever: Debug for the first failures,
-	// Warn on the 10th and every 30th after (logging.TransientLevel),
-	// matching the mgr debug listener. The counter above advances on
-	// every failure regardless of the log level.
 	n := int(a.readinessFailures.Add(1))
-	slog.Log(r.Context(), logging.TransientLevel(n), "Readiness check failed: orchestrator not wired", "consecutive_failures", n)
+	slog.Log(r.Context(), logging.TransientLevel(n), "Readiness check failed", "consecutive_failures", n, "error", reason)
 	w.WriteHeader(http.StatusServiceUnavailable)
 	_, _ = w.Write(probeNotReadyBody)
 }

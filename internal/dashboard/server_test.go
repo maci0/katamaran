@@ -2734,6 +2734,25 @@ func TestHandleReadyz_NoScript(t *testing.T) {
 	}
 }
 
+func TestHandleReadyz_ApiserverUnreachable(t *testing.T) {
+	t.Parallel()
+	// Orchestrator wired but the discoverer's apiserver list fails:
+	// readyz must report 503 (dependency-aware readiness, not just
+	// wiredness), while /healthz stays 200 so kubelet does not restart
+	// the pod for an apiserver outage it cannot fix.
+	app := &App{orch: dummyOrchestrator(t), discoverer: &stubDiscoverer{nodesErr: errors.New("apiserver unreachable")}}
+	w := httptest.NewRecorder()
+	app.handleReadyz(w, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 when apiserver unreachable, got %v", w.Code)
+	}
+	w = httptest.NewRecorder()
+	handleHealthz(w, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 from /healthz during apiserver outage, got %v", w.Code)
+	}
+}
+
 func TestHandleMigrateStop_WithRunningMigration(t *testing.T) {
 	t.Parallel()
 	app := &App{orch: slowOrchestrator(t)}
