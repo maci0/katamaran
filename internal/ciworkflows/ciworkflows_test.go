@@ -1061,7 +1061,45 @@ func TestDependabotDockerEntriesNameRealDockerfiles(t *testing.T) {
 	}
 }
 
-// TestWorkflowShellUsesDoubleBrackets pins the require-double-brackets
+// TestGatedJobsSaySo pins the no-silent-skip lines for event-gated
+// jobs and the docker chain (prerequisite-note prints the skips,
+// docker needs cross-build but not PR-only/schedule-only jobs, and
+// the Makefile node harness fails loud on an empty glob).
+func TestGatedJobsSaySo(t *testing.T) {
+	ci := readRepoFile(t, ".github/workflows/ci.yml")
+	note := jobBlocks(ci)["prerequisite-note"]
+	if note == "" {
+		t.Fatal("ci.yml: no prerequisite-note job")
+	}
+	if !strings.Contains(note, "if: always()") {
+		t.Error("ci.yml prerequisite-note job: must run with if: always()")
+	}
+	for _, want := range []string{"skipped: dependency-review", "skipped: fuzz-long"} {
+		if !strings.Contains(ci, want) {
+			t.Errorf("ci.yml: prerequisite-note must print %q (no silent skipped job)", want)
+		}
+	}
+	if !strings.Contains(jobBlocks(ci)["dependency-review"], "github.event_name == 'pull_request'") {
+		t.Error("ci.yml dependency-review job: must stay pull_request-gated")
+	}
+	if !strings.Contains(jobBlocks(ci)["fuzz-long"], "github.event_name == 'schedule'") {
+		t.Error("ci.yml fuzz-long job: must stay schedule-gated")
+	}
+	docker := jobBlocks(ci)["docker"]
+	idx := strings.Index(docker, "needs:")
+	if idx < 0 || !strings.Contains(docker[idx:], "cross-build") {
+		t.Error("ci.yml docker job: needs must include cross-build (dev-host break must not pass the chain)")
+	}
+	if idx >= 0 && (strings.Contains(docker[idx:], "dependency-review") || strings.Contains(docker[idx:], "fuzz-long")) {
+		t.Error("ci.yml docker job: needs must not include dependency-review/fuzz-long (skipped need skips docker on push/schedule)")
+	}
+	makefile := readRepoFile(t, "Makefile")
+	if !strings.Contains(makefile, "no dashboard node tests matched") {
+		t.Error("Makefile test: node harness glob match of zero files must fail loud, not exit 0 with no tests")
+	}
+}
+
+// TestWorkflowShellUsesDoubleBrackets pins require-double-brackets
 // posture (enabled for tracked .sh files by make lint-shell) on the
 // shell inside workflow and composite run blocks, which git ls-files
 // '*.sh' cannot reach. Every run block here executes under bash

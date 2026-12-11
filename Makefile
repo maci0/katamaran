@@ -353,6 +353,9 @@ repro-check:
 # The count makes the skip total a gate line, not a detail to hunt for
 # in a full log: "test: N skipped" prints even when N=0, preceded by the
 # matching --- SKIP lines so the total and its reasons read together.
+# The Node harness glob must match at least one file: an unmatched
+# literal glob runs zero tests and node exits 0, so a renamed harness
+# would pass green having run nothing (same rationale as fuzz seeds).
 test: check-node check-race
 	@set -e; \
 	if GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./... -count=1 -timeout 120s -race -v > .gate-test.log 2>&1; then rc=0; else rc=1; fi; \
@@ -362,6 +365,9 @@ test: check-node check-race
 	if [ "$$skipped" -gt 0 ]; then grep -- '--- SKIP' .gate-test.log; fi; \
 	rm -f .gate-test.log; \
 	test $$rc -eq 0
+	@set -e; \
+	ls internal/dashboard/*.test.cjs >/dev/null 2>&1 || { \
+		printf 'test: no dashboard node tests matched internal/dashboard/*.test.cjs (harness renamed or moved?)\n' >&2; exit 1; }; \
 	node --test internal/dashboard/*.test.cjs
 
 # Single-package / single-test loop (PKG= required, TEST= optional -run regex):

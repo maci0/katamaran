@@ -185,10 +185,38 @@ jobs:
       - name: Lint YAML files
         run: make lint-yaml
 
+  prerequisite-note:
+    # A CI-system path/condition filter applies before a run exists and
+    # prints nowhere; conditional jobs at least say what they skipped.
+    # This always-run job prints the per-event gates below (dependency-
+    # review on non-PR events, fuzz-long on non-schedule events) so a
+    # green run never silently omits them. Timing/condition only: it
+    # gates nothing (docker's needs below carry no skipped job), so a
+    # skipped gate cannot hold the chain on push.
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Report event-gated jobs
+        run: |
+          echo "event: ${{ github.event_name }}"
+          if [[ "${{ github.event_name }}" != "pull_request" ]]; then
+            echo "skipped: dependency-review (if: pull_request only; event is ${{ github.event_name }})"
+          else
+            echo "runs: dependency-review (pull_request event)"
+          fi
+          if [[ "${{ github.event_name }}" != "schedule" ]]; then
+            echo "skipped: fuzz-long (if: schedule only; event is ${{ github.event_name }})"
+          else
+            echo "runs: fuzz-long (schedule event)"
+          fi
+
   dependency-review:
     # Surface known-vulnerable / license-incompatible deps newly introduced
     # by a PR before merge. Skipped on push events because the action only
-    # supports diff-based comparison via the GitHub API.
+    # supports diff-based comparison via the GitHub API. The skip prints
+    # in prerequisite-note above; docker no longer gates on this job, so
+    # its skip on push cannot silently pass the chain either.
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -280,11 +308,14 @@ jobs:
   docker:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    # dependency-review is PR-only (its `if:` skips it on push), and a
-    # skipped need skips this job too, so it must not gate the docker
-    # build on main pushes. It still runs (and can block merge via branch
-    # protection) on PRs.
-    needs: [lint-and-test, test-arm64, build-and-smoke, shellcheck, lint-js, lint-yaml]
+    # cross-build must gate docker: a target that builds on linux but
+    # not darwin/windows previously let the image pass while the dev-
+    # host claim broke. dependency-review stays out: it is PR-only and
+    # a skipped need skips this job too; it still runs (and can block
+    # merge via branch protection) on PRs, and prerequisite-note prints
+    # its skip on push. fuzz-long also stays out (schedule-only,
+    # ~5 min serial fuzz); prerequisite-note prints its skip per-push.
+    needs: [lint-and-test, test-arm64, cross-build, build-and-smoke, shellcheck, lint-js, lint-yaml]
     strategy:
       fail-fast: false
       matrix:

@@ -52,8 +52,10 @@ func TestLoadgen_IdempotencyKeySemantics(t *testing.T) {
 	}
 }
 
+// Not Parallel: the claimed generator goroutine shelling out to ping
+// races the generation read below — a fast exit bumps loadgenGen via
+// resetLoadgen before the assert, reporting 2 for one claim.
 func TestLoadgen_ConcurrentDuplicateKeyClaimsOnce(t *testing.T) {
-	t.Parallel()
 	app := &App{}
 	t.Cleanup(app.stopLoadgen)
 	const n = 16
