@@ -252,6 +252,8 @@ fuzz-long:
 	go test ./internal/migration/ -fuzz=FuzzFindSrcSandboxDir -fuzztime=30s
 	go test ./internal/migration/ -fuzz=FuzzParsePodRef -fuzztime=30s
 	go test ./internal/migration/ -fuzz=FuzzTransformCmdline -fuzztime=30s
+	go test ./internal/migration/ -fuzz=FuzzEmitVMConfigFrom -fuzztime=30s
+	go test ./internal/hotplug/ -fuzz=FuzzHasBlockdev -fuzztime=30s
 	go test ./internal/factory/ -fuzz=FuzzWatcherScanMeta -fuzztime=30s
 	go test ./internal/orchestrator/ -fuzz=FuzzValidateSafeArgValue -fuzztime=30s
 	go test ./internal/orchestrator/ -fuzz=FuzzParseProgressFields -fuzztime=30s
