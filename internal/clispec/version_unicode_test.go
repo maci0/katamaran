@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"testing"
+
+	"github.com/maci0/katamaran/internal/buildinfo"
 )
 
 // The JSON version/error envelopes must be valid JSON for any version
@@ -13,10 +15,10 @@ func TestWriteVersionJSONValidForNonASCII(t *testing.T) {
 	t.Parallel()
 	for _, v := range []string{"v1.0\x01", "café", "bad\xff", `a"b`} {
 		var buf bytes.Buffer
-		writeVersion(&buf, "json", "widget", v)
+		buildinfo.WriteVersion(&buf, "json", "widget", v)
 		var doc map[string]string
 		if err := json.Unmarshal(buf.Bytes(), &doc); err != nil {
-			t.Fatalf("writeVersion(%q) invalid JSON %q: %v", v, buf.String(), err)
+			t.Fatalf("WriteVersion(%q) invalid JSON %q: %v", v, buf.String(), err)
 		}
 	}
 }

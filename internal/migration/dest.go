@@ -261,7 +261,8 @@ func RunDestination(ctx context.Context, cfg DestConfig) (retErr error) {
 		slog.Info("Shared storage mode: skipping NBD server setup")
 	}
 
-	// Plug the network queue to begin catching in-flight packets.
+	// Plug before waiting for RESUME so in-flight packets are buffered
+	// rather than dropped while the VM is stopped at the source.
 	//
 	// In a production orchestrator, this would be triggered via an RPC callback
 	// when the source emits its STOP event. In this standalone tool, we plug

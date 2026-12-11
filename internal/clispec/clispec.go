@@ -10,6 +10,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/maci0/katamaran/internal/buildinfo"
 	"github.com/maci0/katamaran/internal/logging"
 )
 
@@ -332,7 +333,7 @@ func Gate(args []string, stdout, stderr io.Writer, name, version string, doc Doc
 	}
 	if len(rest) > 0 && rest[0] == "version" {
 		if len(rest) == 1 {
-			writeVersion(stdout, mode, name, version)
+			buildinfo.WriteVersion(stdout, mode, name, version)
 			return mode, nil, 0, true
 		}
 		if isHelpArg(rest[1]) {
@@ -347,18 +348,6 @@ func Gate(args []string, stdout, stderr io.Writer, name, version string, doc Doc
 		return mode, nil, 2, true
 	}
 	return mode, rest, 0, false
-}
-
-func writeVersion(stdout io.Writer, mode, name, version string) {
-	if mode == "json" {
-		// encoding/json, not %q: %q emits Go escapes (\xNN, \u00e9) that
-		// are not valid JSON for control/invalid/non-ASCII versions.
-		enc := json.NewEncoder(stdout)
-		enc.SetEscapeHTML(false)
-		_ = enc.Encode(map[string]string{"version": version})
-		return
-	}
-	fmt.Fprintf(stdout, "%s %s\n", name, version)
 }
 
 func isHelpArg(arg string) bool {

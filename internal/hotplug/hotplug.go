@@ -130,15 +130,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, mode stri
 			printUsage(stderr)
 			return 2
 		}
-		if mode == "json" {
-			// encoding/json, not %q: %q Go escapes are not valid JSON
-			// for control/invalid/non-ASCII versions.
-			enc := json.NewEncoder(stdout)
-			enc.SetEscapeHTML(false)
-			_ = enc.Encode(map[string]string{"version": buildinfo.Version})
-		} else {
-			fmt.Fprintf(stdout, "qmp-hotplug-disk %s\n", buildinfo.Version)
-		}
+		buildinfo.WriteVersion(stdout, mode, "qmp-hotplug-disk", buildinfo.Version)
 		return 0
 	}
 
