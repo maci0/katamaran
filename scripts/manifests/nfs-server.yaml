@@ -6,8 +6,8 @@ metadata:
     role: nfs-server
 spec:
   nodeName: ${NODE_NAME}
-  # Privileged, but not unconfined: RuntimeDefault seccomp still applies
-  # on top of the capabilities the NFS export needs.
+  # Pod-level seccomp floor; the privileged nfs-server container ignores
+  # it by design (same pattern as the migration Jobs/daemonset).
   securityContext:
     seccompProfile:
       type: RuntimeDefault

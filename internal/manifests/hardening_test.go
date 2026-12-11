@@ -20,6 +20,17 @@ var privilegedContainers = map[string]map[string]bool{
 	"scripts/manifests/nfs-server.yaml":               {"nfs-server": true},
 }
 
+// probeExemptContainers are long-running pause fixtures with no probe
+// surface: the pause image ships only the /pause binary (no shell for
+// exec, no listening socket for tcp/http/grpc), so no probe can ever
+// succeed. Their Ready condition defaults to container-started, which
+// is exactly what the e2e/sweep harnesses wait on for kata-src and
+// mig-helper. Keyed by file like the allowlists above.
+var probeExemptContainers = map[string]map[string]bool{
+	"scripts/manifests/pod-src.yaml":  {"pause": true},
+	"scripts/manifests/pod-dest.yaml": {"pause": true},
+}
+
 // runAsRootContainers are non-privileged containers that must start as
 // root by design: the demo nginx master binds :80 (see
 // demo/nginx-kata.yaml) and the DaemonSet keepalive removes root-owned
@@ -114,17 +125,6 @@ func TestWorkloadsDeclareHardening(t *testing.T) {
 	}
 }
 
-// probeExemptContainers are synthetic placeholder Pods (the pause
-// containers in scripts/manifests/pod-src.yaml and pod-dest.yaml) whose
-// whole job is to hold the kata-qemu runtime slot: pause serves no
-// port and execs nothing, so no probe can ever succeed against it and a
-// liveness probe would only restart a healthy placeholder. Keyed by
-// manifest file like privilegedContainers.
-var probeExemptContainers = map[string]map[string]bool{
-	"scripts/manifests/pod-src.yaml":  {"pause": true},
-	"scripts/manifests/pod-dest.yaml": {"pause": true},
-}
-
 // TestLongRunningWorkloadsDeclareProbes pins the probe floor for every
 // long-running workload: each container carries a liveness and a
 // readiness probe, or a startup probe when it has no HTTP surface (the
@@ -165,6 +165,9 @@ func TestLongRunningWorkloadsDeclareProbes(t *testing.T) {
 				_, hasLive := c["livenessProbe"]
 				_, hasReady := c["readinessProbe"]
 				_, hasStartup := c["startupProbe"]
+				if probeExemptContainers[rel][name] {
+					continue
+				}
 				if !hasLive || (!hasReady && !hasStartup) {
 					t.Errorf("%s: long-running container lacks liveness+readiness (or startup) probe", where)
 				}

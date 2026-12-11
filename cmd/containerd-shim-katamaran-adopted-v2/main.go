@@ -364,11 +364,11 @@ func writeShimLog(f *os.File, maxBytes int64, record []byte) (err error) {
 	// cleaned record can exceed maxBytes.
 	if !utf8.Valid(record) {
 		record = []byte(strings.ToValidUTF8(string(record), "�"))
-		if int64(len(record)) > maxBytes {
-			record = record[int64(len(record))-maxBytes:]
-			for len(record) > 0 && !utf8.RuneStart(record[0]) {
-				record = record[1:]
-			}
+	}
+	if int64(len(record)) > maxBytes {
+		record = record[int64(len(record))-maxBytes:]
+		for len(record) > 0 && !utf8.RuneStart(record[0]) {
+			record = record[1:]
 		}
 	}
 	if fi.Size() > maxBytes-int64(len(record)) {

@@ -29,6 +29,12 @@ workflow refuses to publish a tag that has no section below.
   reject a repeated `target` with 400 instead of silently using the first
   value, matching `GET /api/status` cursors.
 - Require Go 1.26.12, build release images with Go 1.27.5, and update `golang.org/x/net` to v0.64.0 for security fixes.
+- `deploy/migrate.sh` accepts `--cni-convergence-delay <seconds>` (0-600), matching
+  the `katamaran` binary, the Migration CRD, and the Native orchestrator; it was
+  previously rejected as an unknown option on the shell path.
+- Test manifests pass the hardening floor: the NFS test server declares a
+  pod-level seccomp profile, and the probe check exempts only the e2e pause
+  fixtures (`kata-src`/`mig-helper`), which have no probe surface.
 
 ## [0.9.0] - 2026-11-13
 
