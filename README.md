@@ -422,11 +422,11 @@ internal/
     qmptest.go                  # Shared test helpers for faking a QMP server
     qmptest_test.go             # QMP test-helper tests
 deploy/
-  dashboard.yaml                # Dashboard Kubernetes Deployment (no Service, by design)
+  dashboard.yaml                # Dashboard Kubernetes Deployment (defines no Service; see metrics-services.yaml warning)
   daemonset.yaml                # DaemonSet for node setup (binaries, kernel modules, QMP config when present)
   job-rbac.yaml                 # katamaran-source ServiceAccount + ClusterRole, required by every Job producer
   manager.yaml                  # katamaran-mgr ServiceAccount + ClusterRole + Deployment + PDB + webhook
-  metrics-services.yaml         # ClusterIP Services for both workloads' :metrics endpoints
+  metrics-services.yaml         # ClusterIP Services (dashboard one fronts the whole :8080 API; opt-in, see THREAT_MODEL B1)
   migration-example.yaml        # Sample Migration CR (kubectl apply -f to start a migration)
   monitoring.yaml               # ServiceMonitors for those Services; needs a Prometheus Operator
   migrate.sh                    # Manual-testing shell wrapper around the Job templates
@@ -732,13 +732,13 @@ kubectl apply -f deploy/job-rbac.yaml
 kubectl apply -f deploy/dashboard.yaml
 ```
 
-The dashboard and controller expose Prometheus text endpoints. The ClusterIP Services in front of them live in `deploy/metrics-services.yaml` and apply on any cluster; the `ServiceMonitor` objects that turn those Services into scrape targets live in `deploy/monitoring.yaml`, kept separate because that kind only exists when a Prometheus Operator is installed. Apply `deploy/monitoring.yaml` too if you run one.
+The dashboard and controller expose Prometheus text endpoints. The ClusterIP Services in front of them live in the separate opt-in `deploy/metrics-services.yaml` and apply on any cluster; the `ServiceMonitor` objects that turn those Services into scrape targets live in `deploy/monitoring.yaml`, kept separate because that kind only exists when a Prometheus Operator is installed. Applying `deploy/dashboard.yaml` alone above does not apply the metrics Services. Warning: the dashboard Service fronts the whole unauthenticated `:8080` UI and API, not only `/metrics` — applying `deploy/metrics-services.yaml` (or `deploy/monitoring.yaml`'s recipe) publishes that API cluster-wide. See `docs/THREAT_MODEL.md` B1 (T1).
 
 ### Using the Dashboard
 
-`deploy/dashboard.yaml` ships no Service in front of the UI. The dashboard's ServiceAccount can list, patch, and delete pods in every namespace and creates hostPID migration Jobs, so a ClusterIP Service would hand that surface to every pod in the cluster. Reach it through the apiserver instead:
+`deploy/dashboard.yaml` defines no Service. The dashboard's ServiceAccount can list, patch, and delete pods in every namespace and creates hostPID migration Jobs, so the opt-in ClusterIP Service in `deploy/metrics-services.yaml` hands that whole surface to every pod that can reach it — do not apply it unless that exposure is intended (see `docs/THREAT_MODEL.md` B1). Without that Service, reach the pod through the apiserver instead; with it applied, the same port-forward works but proves nothing about who else can reach the Service directly:
 
-1. **Access the UI**: Run `kubectl port-forward -n kube-system svc/katamaran-dashboard-metrics 8080:8080` and open `http://localhost:8080`.
+1. **Access the UI**: Run `kubectl port-forward -n kube-system svc/katamaran-dashboard-metrics 8080:8080` (needs the metrics Service applied) or port-forward the dashboard pod directly, and open `http://localhost:8080`.
 2. **Pick a Source Pod** and **Dest Node** from the dropdowns (auto-populated from `/api/pods` and `/api/nodes`). The hidden `vm_ip` and `dest_ip` form fields auto-fill from the selection. For full zero-config dest spawning, also enable `replay_cmdline=true` (recommended, see scripted example in the dashboard README).
 3. **Start Load Generation**: Click **ICMP Ping** or **HTTP Load**. A live Chart.js graph plots latency.
 4. **Migrate**: Click **Start Migration**. The real-time log viewer streams the orchestrator's progress.

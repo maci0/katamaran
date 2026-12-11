@@ -149,15 +149,26 @@ kubectl apply -f deploy/dashboard.yaml
 This creates:
 - A `ServiceAccount` with RBAC permissions to manage Jobs and read pod logs
 - A `Deployment` running the dashboard container
-- A `ClusterIP` metrics Service on port **8080**
 
-No Service fronts the UI. The dashboard's ServiceAccount can list, patch, and delete pods in every namespace and creates hostPID migration Jobs, so a ClusterIP Service would expose an admin surface to every pod in the cluster. Port-forward through the apiserver, which needs RBAC on `pods/portforward` in `kube-system`:
+`deploy/dashboard.yaml` defines no Service, so applying it alone does not
+publish the UI. The separate opt-in `deploy/metrics-services.yaml` (also
+applied by `deploy/monitoring.yaml`'s recipe) creates a `ClusterIP`
+Service on port **8080** in front of these same pods. That Service fronts
+the whole unauthenticated listener, not only `/metrics`, so once applied
+every pod that can reach the cluster-wide ClusterIP can use the full
+dashboard API; the dashboard's ServiceAccount can list, patch, and delete
+pods in every namespace and creates hostPID migration Jobs. Only apply
+that file if that exposure is intended. Otherwise reach the pod through
+the apiserver with a port-forward to the pod, which needs RBAC on
+`pods/portforward` in `kube-system`, or do not publish the Service at all:
 
 ```bash
 kubectl port-forward -n kube-system svc/katamaran-dashboard-metrics 8080:8080
 ```
 
-Then open `http://localhost:8080`.
+(The command above needs the metrics Service applied; without it, target
+the dashboard pod directly.) Then open `http://localhost:8080`. See
+`docs/THREAT_MODEL.md` B1 (T1) for the exposure when the Service is applied.
 
 ### Limiting the dashboard to specific namespaces
 
@@ -169,7 +180,7 @@ env:
   value: team-a,team-b
 ```
 
-`/api/pods` omits pods outside the list and `POST /api/migrate` answers `403` for a `source_pod_namespace` or `dest_pod_namespace` outside it. This is the same namespace pin the `Migration` CRD applies to `spec.sourcePod` and `spec.destPod`. Unset means every namespace, which matches a deployment where only cluster admins can reach the UI.
+`/api/pods` omits pods outside the list and `POST /api/migrate` answers `403` for a `source_pod_namespace` or `dest_pod_namespace` outside it. This is the same namespace pin the `Migration` CRD applies to `spec.sourcePod` and `spec.destPod`. Unset means every namespace. Setting this alone does not make a ClusterIP-published deployment admin-only, so combine it with not applying `deploy/metrics-services.yaml` (or otherwise narrowing who can reach port 8080) if only cluster admins should reach the UI.
 
 ## Architecture
 

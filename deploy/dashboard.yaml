@@ -127,8 +127,11 @@ spec:
         - name: KATAMARAN_MIGRATION_IMAGE
           value: localhost/katamaran:dev
         # Comma-separated namespaces the dashboard may list pods from and
-        # migrate. Unset means every namespace in the cluster, which is only
-        # appropriate when the UI is reachable exclusively by cluster admins.
+        # migrate. Unset means every namespace in the cluster. Set this
+        # unless reachability is already narrowed to named cluster admins
+        # (for example by not applying the ClusterIP Service in
+        # deploy/metrics-services.yaml); the shipped default does not do
+        # that narrowing for you.
         # - name: KATAMARAN_ALLOWED_NAMESPACES
         #   value: default
         ports:
@@ -184,11 +187,16 @@ spec:
 
 # No UI Service in this file on purpose. The dashboard's ServiceAccount can
 # list, patch, and delete pods cluster-wide and creates hostPID migration
-# Jobs, so nothing here should hand that surface to the cluster at large. Admin
-# access is
+# Jobs, so nothing here should hand that surface to the cluster at large.
+# Applying `deploy/dashboard.yaml` alone therefore leaves the port reachable
+# only inside the pod network (and by port-forward to the pod). Admin access
+# in the shipped layout is
 # `kubectl port-forward -n kube-system svc/katamaran-dashboard-metrics 8080:8080`,
 # which the apiserver proxies and which therefore needs RBAC on
-# pods/portforward in kube-system. That Service is plain core/v1, so it lives
-# in `deploy/metrics-services.yaml` where it applies without a Prometheus
-# Operator; it selects these same pods on port 8080, so the forwarded port
-# serves the UI as well as Prometheus.
+# pods/portforward in kube-system. That Service lives in the separate,
+# opt-in `deploy/metrics-services.yaml` (also applied by
+# `deploy/monitoring.yaml`'s recipe); it selects these same pods on port
+# 8080, so once applied it serves the whole unauthenticated UI and API to
+# every pod that can reach the cluster-wide ClusterIP, not only to
+# port-forward callers and not only /metrics. Do not apply that file unless
+# that exposure is intended; see docs/THREAT_MODEL.md B1 (T1).

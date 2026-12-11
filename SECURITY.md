@@ -46,16 +46,25 @@ threat model's severity ratings are stated against:
 
 - The dashboard has no authentication of its own; an empty
   `KATAMARAN_ALLOWED_NAMESPACES` means every namespace
-  (`internal/dashboard/authorization.go:22`). The shipped manifests publish
-  it as the cluster-wide ClusterIP `katamaran-dashboard-metrics`
-  (`deploy/metrics-services.yaml:36`), so every pod in the cluster can reach
-  it; restricting it to `kubectl port-forward` by a cluster admin is an
-  operator choice the default install does not make.
-- `KATAMARAN_MIGRATION_IMAGE` is expected to be set to a digest-pinned image
-  the operator trusts (`README.md:776`).
+  (`internal/dashboard/authorization.go:22`). `deploy/dashboard.yaml`
+  defines no Service, so applying it alone publishes nothing beyond the
+  pod network. The separate opt-in `deploy/metrics-services.yaml`
+  (`deploy/metrics-services.yaml:43`), also applied by
+  `deploy/monitoring.yaml`'s recipe, publishes the whole unauthenticated
+  `:8080` API — not only `/metrics` — as the cluster-wide ClusterIP
+  `katamaran-dashboard-metrics`, so every pod in the cluster can reach it.
+  Restricting reach to `kubectl port-forward` by a cluster admin means not
+  applying that Service (or deleting it); the `dashboard.yaml`-only
+  install already has that shape.
+- `KATAMARAN_MIGRATION_IMAGE` is expected to be set to a trusted image
+  (`README.md:776` says "prefer a digest"); the shipped manifests use
+  mutable `localhost/*:dev` tags, so digest-pinning is operator homework,
+  not a shipped default.
 - The `katamaran-adopted` runtime class is optional and experimental
   (`AGENTS.md`).
 
-That ClusterIP Service is the default install, not an extra step, so the
-dashboard is on an internet-adjacent boundary unless an operator removes the
-Service. The B1 ratings in the threat model are stated against that default.
+Once the opt-in ClusterIP Service is applied, the dashboard is on an
+internet-adjacent boundary: T1's Critical rating is stated against that
+applied-Service posture. Without it the rating is High (pod-network /
+port-forward reach). Earlier wording called the Service the "default
+install"; it is not — `dashboard.yaml` alone applies no Service.

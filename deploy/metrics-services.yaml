@@ -8,10 +8,14 @@
 # Prometheus Operator does. The ServiceMonitors that turn these Services into
 # scrape targets need that operator, so they live in deploy/monitoring.yaml.
 #
-# A ClusterIP Service carries no identity, so this one grants nothing to a pod
-# that could not already reach port 8080. It is safe to point Prometheus at;
-# `deploy/dashboard.yaml` explains why no *ingress* path is published in front
-# of the dashboard.
+# Warning: the dashboard Service below fronts the whole :8080 listener, not
+# only /metrics. The dashboard has no authentication of its own, so applying
+# this file grants every pod that can reach the ClusterIP Service the full
+# dashboard API. `deploy/dashboard.yaml` defines no Service; this file is
+# the opt-in that publishes it. No ingress here is not a compensating
+# control: in-cluster ClusterIP reachability is the exposure. Delete this
+# Service and use `kubectl port-forward` (which needs RBAC on
+# pods/portforward) if the caller set must be narrowed to named operators.
 apiVersion: v1
 kind: Service
 metadata:

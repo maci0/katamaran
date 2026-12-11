@@ -194,7 +194,9 @@ Point a Prometheus scrape at the `katamaran-mgr` pod's `:8081/metrics`
 to ingest the migration counters. `deploy/metrics-services.yaml` publishes
 that endpoint (and the dashboard's) as a ClusterIP Service on any cluster;
 `deploy/monitoring.yaml` adds the ServiceMonitors and needs a Prometheus
-Operator. No `prometheus/client_golang` runtime dependency: the handler
+Operator. Warning: the dashboard Service fronts the whole unauthenticated
+`:8080` UI and API, not only `/metrics` — applying those files publishes
+that API cluster-wide (see `docs/THREAT_MODEL.md` B1, T1). No `prometheus/client_golang` runtime dependency: the handler
 walks the in-process expvar registry and emits text-format directly.
 
 ## Job-Based Migration Install (Optional)
