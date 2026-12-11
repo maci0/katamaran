@@ -778,7 +778,7 @@ func TestSpawnReplayedQEMU_HappyPath_StubbedSpawn(t *testing.T) {
 	if !strings.Contains(spawned[0].name, "virtiofsd") {
 		t.Fatalf("first spawn should be virtiofsd, got %s", spawned[0].name)
 	}
-	// Verify virtiofsd got --migration-on-error=guest-error (project memory Fix 2).
+	// Verify virtiofsd got --migration-on-error=guest-error.
 	if !slices.Contains(spawned[0].args, "--migration-on-error=guest-error") {
 		t.Fatalf("virtiofsd missing --migration-on-error=guest-error: %v", spawned[0].args)
 	}

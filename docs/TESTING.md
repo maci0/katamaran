@@ -231,6 +231,13 @@ go test ./internal/mgr/ -fuzz=FuzzHandleAdmit -fuzztime=30s
 | `FuzzValidAdoptedSandboxID` | `cmd/containerd-shim-katamaran-adopted-v2` | Sandbox-id validation cannot produce cgroup path escapes |
 | `FuzzDecodeAdoptedSandboxID` | `cmd/containerd-shim-katamaran-adopted-v2` | OCI bundle decoding for sandbox adoption receives arbitrary bytes without panicking |
 | `FuzzSpecToRequest` | `internal/controller` | Migration CR spec to orchestrator request conversion |
+| `FuzzBlockedTargetIP` | `internal/dashboard` | Target-IP blocklist: a blocked verdict stays blocked under IPv4-mapped IPv6 wrapping and 4-byte/16-byte re-encoding; an accepted address is never a blocked class |
+| `FuzzCSRFAndRequestID` | `internal/dashboard` | CSRF gate and request-ID handling: rejected needs `403` and the inner handler never runs; a valid client ID echoes verbatim, an invalid one is replaced |
+| `FuzzHandleStatus` | `internal/dashboard` | `GET /api/status` cursor parsing and windowing: a malformed cursor needs `400`, never the full snapshot; a valid cursor echoes with only later entries |
+| `FuzzDecodePodLogVMConfigMarkers` | `internal/migration` | Pod-log VM/agent config marker decoding: a rejected payload (illegal base64 or oversize) decodes to nil for that field only |
+| `FuzzEmitVMConfigFrom` | `internal/migration` | VM/agent config emission from a matching persist.json: payloads decode to the config blobs verbatim; an empty HypervisorConfig emits nothing |
+| `FuzzHasBlockdev` | `internal/hotplug` | `query-blockdev` result matching: an undecodable return yields an error and false; a decodable return matches only on a byte-identical NodeName and File pair |
+| `FuzzTakeOutputAndGate` | `internal/clispec` | Shared `-o`/`--output` handling: a bad value preserves an earlier valid mode; `Gate` returns only `0` or `2` |
 
 ## 3. Minikube Smoke Test (Single-Node, Real QMP)
 

@@ -1363,7 +1363,7 @@ func spawnReplayedQEMU(ctx context.Context, cfg *DestConfig) error {
 		return fmt.Errorf("setup tap iface: %w", err)
 	}
 
-	// Start virtiofsd. e2e.sh:518 nohups the daemon; we use exec.Cmd with
+	// Start virtiofsd. scripts/e2e.sh starts it via node_nohup_bg; we use exec.Cmd with
 	// stdio wired to slog instead of a tty, so the process survives our exit
 	// if needed.
 	vhostSock := filepath.Join(dstSandboxDir, vhostFsSocketName)
@@ -1521,9 +1521,9 @@ var setupTapIface = func(ctx context.Context, name string) error {
 }
 
 // startVirtiofsd spawns virtiofsd in the background. Mirrors the flag set
-// from e2e.sh:518. --migration-on-error=guest-error is the critical bit:
+// from scripts/e2e.sh. --migration-on-error=guest-error is the critical bit:
 // without it, inode-state mismatches between source and dest virtiofsd
-// would abort the migration mid-stream (see project memory "Fix 2").
+// would abort the migration mid-stream.
 func startVirtiofsd(ctx context.Context, socketPath, sharedDir string) (int64, error) {
 	args := []string{
 		"--socket-path=" + socketPath,

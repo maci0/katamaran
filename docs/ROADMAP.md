@@ -137,7 +137,7 @@ Full controller-managed migration requires three components working together:
 
    *Approach C: standalone adoption shim*: implements containerd ttrpc TaskService from scratch and loses all Kata features (exec, logs, metrics, agent integration). Superseded by Approach E below, which is this shim built on the surviving-QEMU cgroup.
 
-   **Approach D: Kata VM Factory**. **Active development.** Kata has a built-in Factory interface (`virtcontainers.Factory`) with `GetVM(ctx, config) (*VM, error)` designed to provide pre-existing VMs to sandboxes. The factory is used for VM caching/templating but can be repurposed for migration adoption:
+   **Approach D: Kata VM Factory**. **Blocked** (see the update below). Kata has a built-in Factory interface (`virtcontainers.Factory`) with `GetVM(ctx, config) (*VM, error)` designed to provide pre-existing VMs to sandboxes. The factory is used for VM caching/templating but can be repurposed for migration adoption:
 
    1. Migration completes: dest QEMU running with known PID, QMP socket, vsock CID
    2. katamaran runs a **factory gRPC server** on the dest node that implements Kata's Factory protocol
