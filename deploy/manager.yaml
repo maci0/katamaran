@@ -216,7 +216,7 @@ spec:
           preStop:
             exec:
               command: ["/bin/sleep", "5"]
-        # Match the Dockerfile's `USER mgr` (uid 1000) numerically: Kubelet's
+        # Match the Dockerfile's numeric `USER 1000:1000`: Kubelet's
         # runAsNonRoot check rejects images that declare USER by name.
         securityContext:
           allowPrivilegeEscalation: false

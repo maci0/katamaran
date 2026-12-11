@@ -138,6 +138,9 @@ func TestOCILabels(t *testing.T) {
 		"org.opencontainers.image.documentation",
 		"org.opencontainers.image.description",
 		"org.opencontainers.image.version=",
+		// The shipped license, matching LICENSE and README. A wrong
+		// SPDX id here is worse than a missing label, so pin the value.
+		`org.opencontainers.image.licenses="GPL-3.0-or-later"`,
 	}
 	for name := range dockerfiles {
 		body := readDockerfile(t, name)

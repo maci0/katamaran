@@ -38,6 +38,8 @@ RUN apk add --no-cache iproute2==7.0.0-r0 kmod==34.2-r1
 COPY --from=builder /katamaran /usr/local/bin/katamaran
 COPY --from=builder /katamaran-factory /usr/local/bin/katamaran-factory
 COPY --from=builder /containerd-shim-katamaran-adopted-v2 /usr/local/bin/containerd-shim-katamaran-adopted-v2
+# GPL-3.0 license text ships with the binaries it covers.
+COPY LICENSE /usr/share/licenses/katamaran/LICENSE
 # No USER: the node-setup init container in deploy/daemonset.yaml runs this
 # image privileged and needs root to write the host binaries under
 # /host/usr/local/bin and to nsenter into the host for modprobe and the
@@ -53,4 +55,5 @@ LABEL org.opencontainers.image.title="katamaran" \
       org.opencontainers.image.source="https://github.com/maci0/katamaran" \
       org.opencontainers.image.documentation="https://github.com/maci0/katamaran/blob/main/docs/INSTALL.md" \
       org.opencontainers.image.description="Zero-packet-drop live migration for Kata Containers" \
-      org.opencontainers.image.version="${VERSION}"
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.licenses="GPL-3.0-or-later"

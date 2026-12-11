@@ -25,12 +25,21 @@ RUN addgroup -g 1000 factory && adduser -D -u 1000 -G factory factory && \
     mkdir -p /var/run/katamaran && chown factory:factory /var/run/katamaran && \
     chmod 0755 /var/run/katamaran
 COPY --from=builder /katamaran-factory /usr/local/bin/katamaran-factory
-USER factory
+# GPL-3.0 license text ships with the binary it covers.
+COPY LICENSE /usr/share/licenses/katamaran/LICENSE
+USER 1000:1000
 LABEL org.opencontainers.image.title="katamaran-factory" \
       org.opencontainers.image.source="https://github.com/maci0/katamaran" \
       org.opencontainers.image.documentation="https://github.com/maci0/katamaran/blob/main/docs/INSTALL.md" \
       org.opencontainers.image.description="Katamaran VM factory: gRPC cache server for Kata live migration" \
-      org.opencontainers.image.version="${VERSION}"
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.licenses="GPL-3.0-or-later"
 # The gRPC server shuts down on SIGTERM (cmd/katamaran-factory/main.go).
 ENTRYPOINT ["/usr/local/bin/katamaran-factory"]
+# Probe the default socket path (the --listen default in
+# cmd/katamaran-factory/main.go); an operator who passes a custom
+# --listen overrides health at their orchestrator, the same trade the
+# dashboard/mgr TCP healthchecks make for their default ports.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
+  CMD ["/bin/sh", "-c", "test -S /var/run/katamaran/factory.sock"]
 STOPSIGNAL SIGTERM

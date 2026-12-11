@@ -23,7 +23,9 @@ FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5
 ARG VERSION=dev
 RUN addgroup -g 1000 mgr && adduser -D -u 1000 -G mgr mgr
 COPY --from=builder /katamaran-mgr /usr/local/bin/katamaran-mgr
-USER mgr
+# GPL-3.0 license text ships with the binary it covers.
+COPY LICENSE /usr/share/licenses/katamaran/LICENSE
+USER 1000:1000
 EXPOSE 8081 9443
 # busybox provides wget; the image ships no standalone wget binary.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
@@ -32,7 +34,8 @@ LABEL org.opencontainers.image.title="katamaran-mgr" \
       org.opencontainers.image.source="https://github.com/maci0/katamaran" \
       org.opencontainers.image.documentation="https://github.com/maci0/katamaran/blob/main/docs/INSTALL.md" \
       org.opencontainers.image.description="Katamaran Migration CRD controller" \
-      org.opencontainers.image.version="${VERSION}"
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.licenses="GPL-3.0-or-later"
 # The controller exits on SIGTERM (cmd/katamaran-mgr/main.go).
 ENTRYPOINT ["/usr/local/bin/katamaran-mgr"]
 STOPSIGNAL SIGTERM

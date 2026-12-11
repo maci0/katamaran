@@ -224,7 +224,29 @@ deploy/migrate.sh --help
 kubectl -n kube-system delete daemonset katamaran-deploy
 ```
 
-The DaemonSet preStop hook removes `/usr/local/bin/katamaran` from host nodes.
+The DaemonSet preStop hook removes `/usr/local/bin/katamaran`,
+`/usr/local/bin/katamaran-factory`, and
+`/usr/local/bin/containerd-shim-katamaran-adopted-v2` from host nodes.
+It cannot reach the rest of what the privileged node-setup init
+container wrote, so remove those residuals by hand on each node
+before considering katamaran uninstalled:
+
+- `/etc/containerd/config.d/katamaran-adopted.toml`, plus the
+  `katamaran-adopted.toml` entry node-setup appended to `imports` in
+  `/etc/containerd/config.toml`; restart containerd afterwards, or
+  it keeps referencing a shim binary that no longer exists and
+  `katamaran-adopted` pods fail to start.
+- The Kata QEMU config edits in
+  `/opt/kata/share/defaults/kata-containers/(runtimes/qemu/)configuration-qemu.toml`:
+  `enable_debug = true`, `extra_monitor_socket = "qmp"`, and the
+  `[factory]` `vm_cache_endpoint` / `vm_cache_number = 0` lines.
+  Restarting kata-shim/containerd picks up reverted values.
+- `/var/run/katamaran/` (the factory socket directory; harmless to
+  leave, removed here for a clean node).
+
+Loaded kernel modules (`ipip`, `ip6_tunnel`, `ip_gre`, `ip6_gre`,
+`sch_plug`) stay loaded until reboot; that is benign and shared with
+any other consumer, so no unload step is required.
 
 ### Remove local binary
 

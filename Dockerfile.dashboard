@@ -34,8 +34,10 @@ RUN addgroup -g 1000 dashboard && \
 
 WORKDIR /app
 COPY --chown=dashboard:dashboard --from=builder /dashboard .
+# GPL-3.0 license text ships with the binary it covers.
+COPY LICENSE /usr/share/licenses/katamaran/LICENSE
 
-USER dashboard
+USER 1000:1000
 EXPOSE 8080
 # busybox provides wget; the image ships no standalone wget binary.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
@@ -45,7 +47,8 @@ LABEL org.opencontainers.image.title="katamaran-dashboard" \
       org.opencontainers.image.source="https://github.com/maci0/katamaran" \
       org.opencontainers.image.documentation="https://github.com/maci0/katamaran/blob/main/docs/INSTALL.md" \
       org.opencontainers.image.description="Katamaran migration dashboard" \
-      org.opencontainers.image.version="${VERSION}"
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.licenses="GPL-3.0-or-later"
 
 # The server exits on SIGTERM (cmd/katamaran-dashboard/main.go).
 ENTRYPOINT ["/app/dashboard"]

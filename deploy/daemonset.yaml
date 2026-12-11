@@ -56,15 +56,21 @@ spec:
 
             # --- 1. Install katamaran binary ---
             mkdir -p /host/usr/local/bin
-            cp /usr/local/bin/katamaran /host/usr/local/bin/katamaran
-            cp /usr/local/bin/katamaran-factory /host/usr/local/bin/katamaran-factory
-            # Adoption shim. Containerd resolves `containerd-shim-<handler>-v2`
+            # Install each binary atomically (copy to a temp name in the
+            # same directory, chmod, then rename): on a rolling update
+            # the previous pod's binaries may still be executing from
+            # the host path, and cp truncating a running executable
+            # fails with ETXTBSY and leaves a torn file behind.
+            for bin in katamaran katamaran-factory containerd-shim-katamaran-adopted-v2; do
+              cp "/usr/local/bin/${bin}" "/host/usr/local/bin/.${bin}.tmp"
+              chmod 0755 "/host/usr/local/bin/.${bin}.tmp"
+              mv "/host/usr/local/bin/.${bin}.tmp" "/host/usr/local/bin/${bin}"
+            done
+            # The third loop entry is the adoption shim. Containerd resolves `containerd-shim-<handler>-v2`
             # by name from PATH, so the binary needs to live where containerd
             # can find it. /usr/local/bin is on the default PATH for
             # containerd's process. Scaffolding only, see
             # cmd/containerd-shim-katamaran-adopted-v2/main.go package doc.
-            cp /usr/local/bin/containerd-shim-katamaran-adopted-v2 /host/usr/local/bin/containerd-shim-katamaran-adopted-v2
-            chmod 0755 /host/usr/local/bin/katamaran /host/usr/local/bin/katamaran-factory /host/usr/local/bin/containerd-shim-katamaran-adopted-v2
             echo "katamaran + factory binaries installed"
 
             # --- 2. Load required kernel modules ---
