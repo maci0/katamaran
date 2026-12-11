@@ -94,7 +94,10 @@ const (
 
 	// shimLogPath is where the shim writes operational logs since it
 	// must not pollute stdout (containerd parses stdout for the ttrpc
-	// address on the start command).
+	// address on the start command). The log dir is 0750 and the file
+	// 0600: the log carries argv (including QEMU cmdline paths) and
+	// operational detail a node-local unprivileged uid has no business
+	// reading, mirroring the factory socket's owner-only posture.
 	shimLogPath = "/var/log/katamaran-shim/shim.log"
 
 	shimLogMaxBytes = 32 << 20
@@ -132,12 +135,18 @@ func main() {
 	// when its directory can be created and the file opened; otherwise fall
 	// back to stderr instead of silently dropping every log line.
 	var logw *os.File = os.Stderr
-	if err := os.MkdirAll(filepath.Dir(shimLogPath), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(shimLogPath), 0o750); err != nil {
 		fmt.Fprintf(os.Stderr, "katamaran-adopted shim: cannot create log dir %s: %v; logging to stderr\n", filepath.Dir(shimLogPath), err)
 	} else {
-		logf, err := os.OpenFile(shimLogPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+		logf, err := os.OpenFile(shimLogPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "katamaran-adopted shim: cannot open log file %s: %v; logging to stderr\n", shimLogPath, err)
+		} else if err := logf.Chmod(0o600); err != nil {
+			// A pre-existing shim.log keeps whatever mode it was created
+			// with (OpenFile's perm applies only on create); pin it so an
+			// upgrade from a world-readable log does not stay readable.
+			fmt.Fprintf(os.Stderr, "katamaran-adopted shim: cannot chmod log file %s: %v; logging to stderr\n", shimLogPath, err)
+			_ = logf.Close()
 		} else {
 			defer func() { _ = logf.Close() }()
 			logw = logf
