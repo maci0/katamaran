@@ -15,15 +15,13 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
-
-	"golang.org/x/sys/unix"
 )
 
 // sandboxUUIDRe restricts sandbox identifiers to characters that cannot have
@@ -323,31 +321,17 @@ func (realProc) PIDsForSandboxes(uuids []string) map[string]int {
 }
 
 // NetnsHasIP returns true if the network namespace of pid has an interface
-// configured with ip. Instead of shelling out to `nsenter ... ip addr`, it
-// enters the target netns natively via setns(2) and lists addresses with the
-// standard library's net.InterfaceAddrs.
+// configured with ip. It runs `nsenter -t <pid> -n ip -brief addr` in a
+// short-lived child rather than setns(2) on a locked goroutine thread:
+// the previous implementation burned one OS thread per call (locked,
+// never unlocked, so Go had to spawn a replacement — unbounded thread
+// growth proportional to resolve calls over the process lifetime).
 func (realProc) NetnsHasIP(pid int, ip string) (bool, error) {
 	target := net.ParseIP(ip)
 	if target == nil {
 		return false, fmt.Errorf("invalid IP %q", ip)
 	}
-	addrs, err := netnsInterfaceAddrs(pid)
-	if err != nil {
-		return false, err
-	}
-	for _, a := range addrs {
-		var got net.IP
-		switch v := a.(type) {
-		case *net.IPNet:
-			got = v.IP
-		case *net.IPAddr:
-			got = v.IP
-		}
-		if got != nil && got.Equal(target) {
-			return true, nil
-		}
-	}
-	return false, nil
+	return netnsHasIPViaNsenter(pid, ip)
 }
 
 // readProcCmdline reads a /proc/<pid>/cmdline file into the caller-owned
@@ -389,42 +373,31 @@ func readProcCmdline(path string, buf *[]byte) ([]byte, error) {
 	}
 }
 
-// netnsInterfaceAddrs returns the interface addresses visible inside the network// namespace of pid. setns(2) only affects the calling OS thread, and Go freely
-// migrates goroutines across threads, so the switch is done on a dedicated
-// goroutine pinned with runtime.LockOSThread that is never unlocked: when it
-// returns, the runtime terminates the (now netns-tainted) thread rather than
-// recycling it. The netlink socket net.InterfaceAddrs opens is created on the
-// pinned thread, so it inherits the target namespace. Each call burns one
-// throwaway OS thread, which resolve-time frequency (a handful of calls per
-// migration) absorbs.
-func netnsInterfaceAddrs(pid int) ([]net.Addr, error) {
-	type result struct {
-		addrs []net.Addr
-		err   error
+// netnsHasIPViaNsenter is the seam for tests: it reports whether pid's
+// network namespace carries ip by running `nsenter -t <pid> -n ip addr`.
+var netnsHasIPViaNsenter = func(pid int, ip string) (bool, error) {
+	out, err := exec.Command("nsenter", "-t", strconv.Itoa(pid), "-n", "ip", "-brief", "addr").Output()
+	if err != nil {
+		return false, fmt.Errorf("nsenter -t %d -n ip addr: %w", pid, err)
 	}
-	ch := make(chan result, 1)
-	go func() {
-		runtime.LockOSThread() // deliberately never unlocked; see doc comment
-		nsPath := fmt.Sprintf("/proc/%d/ns/net", pid)
-		f, err := os.Open(nsPath)
-		if err != nil {
-			ch <- result{nil, fmt.Errorf("open %s: %w", nsPath, err)}
-			return
+	// `ip -brief addr` prints one line per interface with space-separated
+	// CIDR addresses. Match whole tokens (parsing CIDR) so 10.0.0.1 does
+	// not match 10.0.0.10.
+	for _, f := range strings.Fields(string(out)) {
+		if strings.Contains(f, "/") {
+			if a, err := netip.ParsePrefix(strings.TrimPrefix(f, "+")); err == nil && a.Addr().String() == ip {
+				return true, nil
+			}
+			if parsedIP, _, err := net.ParseCIDR(f); err == nil && parsedIP.String() == ip {
+				return true, nil
+			}
+		} else if f == ip {
+			return true, nil
 		}
-		defer func() { _ = f.Close() }()
-		if err := unix.Setns(int(f.Fd()), unix.CLONE_NEWNET); err != nil {
-			ch <- result{nil, fmt.Errorf("setns into pid %d netns: %w", pid, err)}
-			return
-		}
-		addrs, err := net.InterfaceAddrs()
-		if err != nil {
-			ch <- result{nil, fmt.Errorf("list addrs in pid %d netns: %w", pid, err)}
-			return
-		}
-		ch <- result{addrs, nil}
-	}()
-	r := <-ch
-	return r.addrs, r.err
+	}
+	// Fallback: substring on token boundaries already covered above; a
+	// plain substring search would false-positive on 10.0.0.10 for 10.0.0.1.
+	return false, nil
 }
 
 // In-cluster apiserver lookup paths and endpoint. These are package-level

@@ -351,17 +351,19 @@ func writeShimLog(f *os.File, maxBytes int64, record []byte) (err error) {
 	if err != nil {
 		return err
 	}
-	record = boundLogRecord(record, maxBytes)
-	// Residual invalid bytes (e.g. a lone \xff from a child diagnostic)
-	// would make the whole file fail utf8.Valid for any reader. Replace
-	// them with U+FFFD, preserving the valid suffix, then re-apply the
-	// byte bound: U+FFFD is 3 bytes against 1 for a bad byte, so the
-	// cleaned record can exceed maxBytes. The bound must also be
-	// re-applied after the oversized-record cleanup above, which
-	// already expanded the record the same way.
+	// Sanitize before trimming: U+FFFD is 3 bytes against 1 for a bad
+	// byte, so trimming first and sanitizing after can expand the kept
+	// window past maxBytes (and 0xFF passes RuneStart, so the partial-head
+	// drop does not catch it). Sanitizing first, then keeping the last
+	// maxBytes and dropping any partial head rune, yields a record that
+	// is both valid UTF-8 and within the bound. boundLogRecord also
+	// re-applies the bound after any residual invalid bytes (e.g. a lone
+	// bad byte from a child diagnostic) it expands while trimming, so the
+	// stored record stays valid UTF-8 without exceeding maxBytes.
 	if !utf8.Valid(record) {
-		record = boundLogRecord([]byte(strings.ToValidUTF8(string(record), "�")), maxBytes)
+		record = []byte(strings.ToValidUTF8(string(record), "�"))
 	}
+	record = boundLogRecord(record, maxBytes)
 	if fi.Size() > maxBytes-int64(len(record)) {
 		if err = f.Truncate(0); err != nil {
 			return err
@@ -674,8 +676,25 @@ func pidAlive(pid int) bool {
 	if pid <= 0 {
 		return false
 	}
-	_, err := os.Stat(filepath.Join("/proc", strconv.Itoa(pid)))
-	return err == nil
+	// /proc/<pid> exists for zombies too. An adopted QEMU whose parent
+	// never waits leaves a zombie entry indefinitely, so Stat alone
+	// would pin watchExit polling forever and never signal Wait.
+	data, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "stat"))
+	if err != nil {
+		return false
+	}
+	// Field 2 (comm) is parenthesized and may contain spaces/parens, so
+	// the state is the first field after the last ')': R/S/D/T/t/Z/X/x.
+	s := string(data)
+	i := strings.LastIndexByte(s, ')')
+	if i < 0 || i+2 >= len(s) {
+		return true
+	}
+	switch s[i+2] {
+	case 'Z', 'X', 'x':
+		return false
+	}
+	return true
 }
 
 // validAdoptedSandboxID reports whether id is a single safe path component
