@@ -141,3 +141,39 @@ func TestNativeRun_DispatchToLateWatcherAfterTerminal(t *testing.T) {
 		t.Fatal("late watcher got no terminal update")
 	}
 }
+
+// TestNativeRun_LateWatcherSeesTerminalPastPreloadBuffer: with more
+// updates than the old 16-slot subscriber buffer, a late joiner's
+// preload must retain the terminal update instead of silently
+// truncating it (closed channel with no terminal phase).
+func TestNativeRun_LateWatcherSeesTerminalPastPreloadBuffer(t *testing.T) {
+	t.Parallel()
+	n := newFromClient(fake.NewSimpleClientset())
+	_, cancel := context.WithCancel(context.Background())
+	run := &nativeRun{
+		srcJob:   "s",
+		destJob:  "d",
+		updates:  make(chan StatusUpdate, maxRunHistory+8),
+		cancel:   cancel,
+		finished: make(chan struct{}),
+	}
+	n.mu.Lock()
+	n.inflight[MigrationID("late-many")] = run
+	n.mu.Unlock()
+	go func() {
+		run.send(StatusUpdate{ID: "late-many", Phase: PhaseSubmitted})
+		for range 40 {
+			run.send(StatusUpdate{ID: "late-many", Phase: PhaseTransferring})
+		}
+		run.send(StatusUpdate{ID: "late-many", Phase: PhaseSucceeded})
+	}()
+	time.Sleep(50 * time.Millisecond)
+	ch, err := n.Watch(context.Background(), "late-many")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := drainUpdates(ch, 5*time.Second)
+	if len(got) == 0 || got[len(got)-1].Phase != PhaseSucceeded {
+		t.Fatalf("late watcher last = %+v, want terminal succeeded retained (all: %+v)", got, got)
+	}
+}

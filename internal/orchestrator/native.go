@@ -582,7 +582,13 @@ func (run *nativeRun) dispatch() {
 // ends, as before.
 func (run *nativeRun) subscribe(ctx context.Context) <-chan StatusUpdate {
 	run.ensureDispatcher()
-	ch := make(chan StatusUpdate, 16)
+	// Buffer sized to the whole retained history: subscribe preloads
+	// up to maxRunHistory entries, so a 16-slot buffer silently
+	// truncated a late joiner's preload and could drop the terminal
+	// update (closed channel, no terminal phase) whenever more than
+	// 16 updates preceded it. The retained history is capped, so this
+	// bound is exact, not a guess.
+	ch := make(chan StatusUpdate, maxRunHistory)
 	run.dispatchMu.Lock()
 	for _, u := range run.history {
 		select {

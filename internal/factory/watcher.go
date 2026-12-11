@@ -202,6 +202,14 @@ func (w *Watcher) scan() {
 			// repeating at full volume.
 			errored = true
 			w.logTransient("Failed to parse migration metadata", "path", metaPath, "error", err)
+			// If this path was offered before, the bytes that justified
+			// the offer no longer parse: the offer is superseded.
+			// Retract it and drop the seen entry so the path is retried
+			// once the writer publishes readable bytes again.
+			if _, offered := w.seen[metaPath]; offered {
+				w.server.RetractVM("", metaPath)
+				delete(w.seen, metaPath)
+			}
 			continue
 		}
 
@@ -234,16 +242,26 @@ func (w *Watcher) scan() {
 		if fi, serr := os.Stat(metaPath); serr == nil {
 			entry.size, entry.mtime = fi.Size(), fi.ModTime()
 		}
+		// New bytes at a previously offered path supersede the old
+		// offer: retract it before SetConfig/OfferVM so FIFO order
+		// never hands out the stale (possibly different-ID) entry
+		// ahead of its replacement. A first sighting has no queued
+		// entry from this path, so this is a no-op then.
+		w.server.RetractVM("", metaPath)
 		w.seen[metaPath] = entry
 		if len(state.VMConfig) > 0 {
 			w.server.SetConfig(state.VMConfig, state.AgentConfig)
 			slog.Info("VMConfig set from migration metadata", "id", state.ID)
 		}
-		w.server.OfferVM(state)
+		w.server.OfferVMFrom(state, metaPath)
 	}
 	for metaPath := range w.seen {
 		if _, ok := current[metaPath]; !ok {
 			delete(w.seen, metaPath)
+			// The source is gone: its queued offer must not stay
+			// adoptable until TTL expiry. Path-scoped so a same-ID
+			// entry offered from another surviving path is kept.
+			w.server.RetractVM("", metaPath)
 		}
 	}
 	if !errored {

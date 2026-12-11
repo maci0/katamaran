@@ -1648,9 +1648,12 @@ func (r *Reconciler) lookupDestPodNode(ctx context.Context, id orchestrator.Migr
 	}
 	pods, err := r.Kube.CoreV1().Pods(orchestrator.DefaultJobNamespace).List(ctx, metav1.ListOptions{
 		LabelSelector: "batch.kubernetes.io/job-name=" + orchestrator.DestJobName(id),
-		// Watch-cache read: the dest Job reached Complete before this
-		// lookup runs, so spec.nodeName landed in the cache minutes ago.
-		ResourceVersion: "0",
+		// Quorum read (no ResourceVersion "0"): the node name returned
+		// here selects where the adoption pod is created and the VM is
+		// re-parented. A watch-cache hit can name a pod scheduled under
+		// a previous attempt (Job retry re-created the pod on another
+		// node), sending adoption to the wrong node with no retry
+		// signal. This is a once-per-terminal read, not a poll tick.
 	})
 	if err != nil {
 		return "", err

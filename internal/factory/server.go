@@ -51,6 +51,15 @@ const queuedVMTTL = 5 * time.Minute
 type queuedVM struct {
 	state   MigrationState
 	offered time.Time
+	// sourcePath is the migration-meta.json path the watcher offered
+	// this entry from (empty for direct OfferVM callers). The queue is
+	// keyed for invalidation by that path: when the watcher sees the
+	// path gone or republished with different bytes, the queued entry
+	// is retracted rather than served until its TTL. Without this a
+	// sandbox dir removed mid-window left a dead-QEMU offer adoptable
+	// for up to queuedVMTTL, and a republish under a new ID left the
+	// superseded offer ahead of its replacement in FIFO order.
+	sourcePath string
 }
 
 // expiryLocked drops queue entries older than queuedVMTTL and returns the
@@ -167,7 +176,16 @@ func (s *Server) clockOrReal() time.Time {
 // pops FIFO with no identity check, so a duplicate would let a stale
 // entry (dead QEMU pid, older hypervisor state) be handed out for the
 // same migration after the newer one was served.
-func (s *Server) OfferVM(state MigrationState) {
+func (s *Server) OfferVM(state MigrationState) { s.offerVM(state, "") }
+
+// OfferVMFrom is OfferVM tagged with the meta path the watcher offered
+// from, so RetractVM (by path) can invalidate the entry when that path
+// is republished or disappears.
+func (s *Server) OfferVMFrom(state MigrationState, sourcePath string) {
+	s.offerVM(state, sourcePath)
+}
+
+func (s *Server) offerVM(state MigrationState, sourcePath string) {
 	droppedID := ""
 	s.mu.Lock()
 	now := s.clockOrReal()
@@ -181,7 +199,14 @@ func (s *Server) OfferVM(state MigrationState) {
 	if state.ID != "" {
 		for i := range s.queue {
 			if s.queue[i].state.ID == state.ID {
-				s.queue[i] = queuedVM{state: state, offered: now}
+				// Keep the path tag: a re-offer from the same path (or an
+				// untagged retry of a tagged entry) must stay retractable
+				// by that path.
+				path := sourcePath
+				if path == "" {
+					path = s.queue[i].sourcePath
+				}
+				s.queue[i] = queuedVM{state: state, offered: now, sourcePath: path}
 				depth := len(s.queue)
 				s.mu.Unlock()
 				s.logExpired(dropped)
@@ -198,7 +223,7 @@ func (s *Server) OfferVM(state MigrationState) {
 		s.queue[0] = queuedVM{}
 		s.queue = s.queue[1:]
 	}
-	s.queue = append(s.queue, queuedVM{state: state, offered: now})
+	s.queue = append(s.queue, queuedVM{state: state, offered: now, sourcePath: sourcePath})
 	depth := len(s.queue)
 	s.mu.Unlock()
 	s.logExpired(dropped)
@@ -211,6 +236,42 @@ func (s *Server) OfferVM(state MigrationState) {
 			"dropped_id", droppedID, "incoming_id", state.ID, "queued", depth)
 	}
 	slog.Info("VM offered to factory", "id", state.ID, "qemu_pid", state.QEMUPid, "queue_depth", depth)
+}
+
+// RetractVM drops queued entries matching the given identity and
+// returns the dropped IDs. With both byID and byPath set both must
+// match (the entry this path offered under that ID); with only one
+// set, that one decides. It is the watcher's
+// invalidation path: a meta path that disappears, or is republished
+// with new bytes, supersedes whatever was offered from it, so the old
+// offer must not be served (dead QEMU pid, reused pid) merely because
+// its TTL has not elapsed. Entries offered without a path tag are
+// retractable only by ID.
+func (s *Server) RetractVM(byID, byPath string) []string {
+	if byID == "" && byPath == "" {
+		return nil
+	}
+	s.mu.Lock()
+	var dropped []string
+	keep := s.queue[:0]
+	for _, q := range s.queue {
+		match := (byPath != "" && q.sourcePath == byPath && (byID == "" || q.state.ID == byID)) ||
+			(byPath == "" && byID != "" && q.state.ID == byID)
+		if match {
+			dropped = append(dropped, q.state.ID)
+			continue
+		}
+		keep = append(keep, q)
+	}
+	for i := len(keep); i < len(s.queue); i++ {
+		s.queue[i] = queuedVM{}
+	}
+	s.queue = keep
+	s.mu.Unlock()
+	for _, id := range dropped {
+		slog.Warn("Factory VM queue entry retracted (meta source gone or superseded)", "id", id)
+	}
+	return dropped
 }
 
 // logExpired reports queue entries dropped by expiryLocked. Called

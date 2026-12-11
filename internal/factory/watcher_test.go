@@ -252,3 +252,44 @@ func writeMigrationMeta(t *testing.T, root, sandbox string, state MigrationState
 		t.Fatalf("write migration metadata: %v", err)
 	}
 }
+
+// TestWatcherScanRetractsOfferWhenSourceDisappears pins the queue
+// invalidation the watcher's seen-set pruning previously lacked: a
+// sandbox removed while its VM is still queued must retract the offer
+// immediately, not leave a dead-QEMU (possibly pid-reused) entry
+// adoptable until TTL expiry.
+func TestWatcherScanRetractsOfferWhenSourceDisappears(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	srv := NewServer()
+	watcher := NewWatcher(dir, srv)
+
+	writeMigrationMeta(t, dir, "sandbox-gone", MigrationState{ID: "gone-1", QEMUPid: 4242, CPU: 2, Memory: 2048})
+	watcher.scan()
+	assertStatus(t, srv, []wantVMStatus{{pid: 4242, cpu: 2, memory: 2048}})
+
+	if err := os.RemoveAll(filepath.Join(dir, "sandbox-gone")); err != nil {
+		t.Fatalf("remove sandbox: %v", err)
+	}
+	watcher.scan()
+	assertStatus(t, srv, nil)
+}
+
+// TestWatcherScanRetractsSupersededOfferOnRepublish: the same path
+// republished with a new migration ID must retract the old offer
+// before the new one is queued, so FIFO order cannot hand out the
+// superseded entry first.
+func TestWatcherScanRetractsSupersededOfferOnRepublish(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	srv := NewServer()
+	watcher := NewWatcher(dir, srv)
+
+	writeMigrationMeta(t, dir, "sandbox-repub", MigrationState{ID: "old-1", QEMUPid: 1111, CPU: 1, Memory: 1024})
+	watcher.scan()
+	// Different size so the stat fast path cannot mask the rewrite
+	// when both writes land inside one mtime tick.
+	writeMigrationMeta(t, dir, "sandbox-repub", MigrationState{ID: "new-22", QEMUPid: 22222, CPU: 2, Memory: 2048})
+	watcher.scan()
+	assertStatus(t, srv, []wantVMStatus{{pid: 22222, cpu: 2, memory: 2048}})
+}
