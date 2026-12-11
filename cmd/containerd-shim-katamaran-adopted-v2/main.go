@@ -377,10 +377,21 @@ func writeShimLog(f *os.File, maxBytes int64, record []byte) (err error) {
 			record = []byte(strings.ToValidUTF8(string(record), "\uFFFD"))
 		}
 	}
-	// Residual invalid bytes (e.g. a lone 0xff) would make the whole
-	// file fail utf8.Valid. After sanitize-first above this is defensive:
-	// re-apply bound by dropping leading runes if expansion left record
-	// over maxBytes, keeping valid UTF-8 and suffix.
+	// Residual invalid bytes (e.g. a lone \xff from a child diagnostic)
+	// would make the whole file fail utf8.Valid for any reader. Replace
+	// them with U+FFFD, preserving the valid suffix, then re-apply the
+	// byte bound: U+FFFD is 3 bytes against 1 for a bad byte, so the
+	// cleaned record can exceed maxBytes.
+	if !utf8.Valid(record) {
+		record = []byte(strings.ToValidUTF8(string(record), "�"))
+	}
+	// Sanitizing can expand the record past maxBytes (1 bad byte ->
+	// 3-byte U+FFFD), on either path above: the over-long branch
+	// sanitizes after its trim, so the result is valid but over bound;
+	// this branch sanitizes a within-bound record into an over-bound
+	// one. Re-trim to the bound keeping the tail on a rune boundary: a
+	// valid U+FFFD head is a RuneStart, so a continuation-drop alone
+	// never fires and the record would stay over bound.
 	for len(record) > 0 && int64(len(record)) > maxBytes {
 		_, size := utf8.DecodeRune(record)
 		if size <= 0 {

@@ -12,6 +12,10 @@ workflow refuses to publish a tag that has no section below.
 
 ## [Unreleased]
 
+- Fuzz coverage for the captured-QEMU-cmdline rewriter and the factory
+  migration-meta watcher; the cmdline harness found and fixed bare-token
+  sanitization bypasses, `readonly=` surviving on non-drive flags, and
+  inherited-fd keys surviving outside `-netdev`/`-device`.
 - Container-native hardening: adoption pods (pause ships no USER) now carry a
   non-root securityContext and resource requests/limits; the DaemonSet factory
   runs as uid 1000 (node-setup chowns the socket dir), the keepalive gained a

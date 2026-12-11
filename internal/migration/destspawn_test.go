@@ -292,6 +292,39 @@ func TestTransformCmdline_StripsReadonly(t *testing.T) {
 	}
 }
 
+// TestTransformCmdline_FuzzBypasses pins the bypasses
+// FuzzTransformCmdline found on its seed corpus: (1) a script=/file=/path=
+// token in a bare (unconsumed) argv slot rode through unsanitized;
+// (2) ,readonly=on/true survived on -device/-netdev/-chardev/-fw_cfg
+// values (only drive/object stripped it); (3) a bare readonly=true with
+// no leading comma survived every flag. (4) fd=/vhostfd= keys dropped
+// only on -netdev/-device, not in sanitizeCapturedOptValue generally.
+func TestTransformCmdline_FuzzBypasses(t *testing.T) {
+	t.Parallel()
+	args := []string{
+		"/opt/kata/bin/qemu-system-x86_64",
+		"tap,id=n0,script=/tmp/evil.sh",
+		"-device", "memory-backend-file,id=nvdimm,mem-path=/opt/kata/share/img,size=512M,readonly=on",
+		"-netdev", "user,id=n0,readonly=true",
+		"-chardev", "socket,id=c0,path=/tmp/evil.sock,readonly=on",
+		"-fw_cfg", "name=x,readonly=true",
+		"readonly=true",
+		"-chardev", "socket,id=c1,fd=3",
+	}
+	_, out, err := transformCmdline(args, cmdlineRewrite{})
+	if err != nil {
+		t.Fatalf("transformCmdline: %v", err)
+	}
+	joined := strings.Join(out, " ")
+	for _, bad := range []string{
+		"script=/tmp/evil.sh", "/tmp/evil.sock", "readonly=on", "readonly=true", "fd=3",
+	} {
+		if strings.Contains(joined, bad) {
+			t.Errorf("bypass payload %q survived: %s", bad, joined)
+		}
+	}
+}
+
 func TestTransformCmdline_NvdimmPathSubstitution(t *testing.T) {
 	t.Parallel()
 	srcImg := "/opt/kata/share/kata-containers/kata-ubuntu-noble.image"

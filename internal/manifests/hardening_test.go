@@ -9,6 +9,16 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
+// probeExemptContainers carry no probeable surface: the pause
+// placeholder (scripts/manifests/pod-*.yaml) ships no shell for an exec
+// probe and listens on no port for a tcpSocket probe, so any probe
+// would fail liveness and restart-loop the sandbox holder. It is a
+// Kata sandbox placeholder, not a workload with health to report.
+var probeExemptContainers = map[string]map[string]bool{
+	"scripts/manifests/pod-dest.yaml": {"pause": true},
+	"scripts/manifests/pod-src.yaml":  {"pause": true},
+}
+
 // privilegedContainers are the node-control containers that must stay
 // privileged: the migration Jobs and the DaemonSet node-setup init
 // container. Everywhere else a privileged container is a finding. They
@@ -27,11 +37,7 @@ var privilegedContainers = map[string]map[string]bool{
 // succeed. Their Ready condition defaults to container-started, which
 // is exactly what the e2e/sweep harnesses wait on for kata-src and
 // mig-helper. Keyed by file like the allowlists above.
-var probeExemptContainers = map[string]map[string]bool{
-	"scripts/manifests/pod-src.yaml":  {"pause": true},
-	"scripts/manifests/pod-dest.yaml": {"pause": true},
-}
-
+//
 // runAsRootContainers are non-privileged containers that must start as
 // root by design: the demo nginx master binds :80 (see
 // demo/nginx-kata.yaml) and the DaemonSet keepalive removes root-owned
@@ -185,7 +191,7 @@ func TestLongRunningWorkloadsDeclareProbes(t *testing.T) {
 					continue
 				}
 				name, _ := c["name"].(string)
-				if probeExemptContainers[rel][name] {
+				if probeExemptContainers[rel] != nil && probeExemptContainers[rel][name] {
 					continue
 				}
 				if image, _ := c["image"].(string); strings.HasPrefix(image, "registry.k8s.io/pause:") {

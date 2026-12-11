@@ -193,6 +193,12 @@ func sanitizeCapturedOptValue(v string, rw cmdlineRewrite) string {
 		}
 		lower := strings.ToLower(strings.TrimSpace(key))
 		switch lower {
+		case "fd", "fds", "vhostfd", "vhostfds":
+			// Inherited-fd transports (kata-shim hands QMP/vsock/tap fds
+			// via SCM_RIGHTS) have no replay analog on the dest node:
+			// those fds do not exist in the spawned QEMU. Drop silently,
+			// like stripFDKeys, which already covers -netdev/-device;
+			// centralizing here covers -chardev and bare tokens too.
 		case "script", "downscript":
 			out = append(out, lower+"=no")
 		case "file", "filename", "path", "socket":
@@ -214,11 +220,11 @@ func sanitizeCapturedOptValue(v string, rw cmdlineRewrite) string {
 	return strings.Join(out, ",")
 }
 
-// readonlyRegex strips `,readonly=on` and `,readonly=true` clauses from a
-// device argument. The source uses readonly=on for the nvdimm image; the
-// destination must accept writes during migration so QEMU can apply the
-// transferred nvdimm pages.
-var readonlyRegex = regexp.MustCompile(`,readonly=(?:on|true)`)
+// readonlyRegex strips `readonly=on` and `readonly=true` clauses from a
+// device argument, with or without a leading comma. The source uses
+// readonly=on for the nvdimm image; the destination must accept writes
+// during migration so QEMU can apply the transferred nvdimm pages.
+var readonlyRegex = regexp.MustCompile(`(?:^readonly=(?:on|true)|,readonly=(?:on|true))`)
 
 // extractNvdimmPath finds the nvdimm image path in the captured cmdline.
 // It returns the first mem-path= value that is not under /dev/shm and that
@@ -371,6 +377,9 @@ func transformCmdline(args []string, rw cmdlineRewrite) (binary string, qemuArgs
 			// as root on the dest host; sanitizeCapturedOptValue forces it off.
 			if i+1 < len(args) {
 				next := sanitizeCapturedOptValue(stripFDKeys(args[i+1]), rw)
+				if strings.Contains(next, "readonly=") {
+					next = readonlyRegex.ReplaceAllString(next, "")
+				}
 				if strings.HasPrefix(next, "tap,") || next == "tap" {
 					if rw.tapIface != "" && !strings.Contains(next, ",ifname=") {
 						next += ",ifname=" + rw.tapIface
@@ -403,6 +412,9 @@ func transformCmdline(args []string, rw cmdlineRewrite) (binary string, qemuArgs
 			// outside the sandbox/Kata roots are dropped by sanitize.
 			if i+1 < len(args) {
 				next := sanitizeCapturedOptValue(stripFDKeys(args[i+1]), rw)
+				if strings.Contains(next, "readonly=") {
+					next = readonlyRegex.ReplaceAllString(next, "")
+				}
 				out = append(out, a, next)
 			}
 			i++
@@ -426,6 +438,9 @@ func transformCmdline(args []string, rw cmdlineRewrite) (binary string, qemuArgs
 					v = strings.ReplaceAll(v, rw.srcSandboxDir, rw.dstSandboxDir)
 				}
 				v = sanitizeCapturedOptValue(stripFDKeys(v), rw)
+				if strings.Contains(v, "readonly=") {
+					v = readonlyRegex.ReplaceAllString(v, "")
+				}
 				// A socket chardev without an allowlisted path= (dropped
 				// above, or fd=/host=/port= TCP form) would bind a
 				// capture-chosen endpoint or fail confusingly; drop it.
@@ -468,7 +483,11 @@ func transformCmdline(args []string, rw cmdlineRewrite) (binary string, qemuArgs
 			if i+1 < len(args) {
 				v := args[i+1]
 				if a == "-fw_cfg" {
-					out = append(out, a, sanitizeCapturedOptValue(v, rw))
+					fw := sanitizeCapturedOptValue(v, rw)
+					if strings.Contains(fw, "readonly=") {
+						fw = readonlyRegex.ReplaceAllString(fw, "")
+					}
+					out = append(out, a, fw)
 				} else if isAllowedCapturedPath(v) {
 					out = append(out, a, v)
 				} else {
@@ -550,15 +569,13 @@ func transformCmdline(args []string, rw cmdlineRewrite) (binary string, qemuArgs
 		// Belt for options this switch does not name (a future QEMU
 		// path-bearing flag, or -machine/-cpu style key=value): any
 		// fallthrough value carrying a host-path key gets the same
-		// allowlist treatment as the named options above.
-		if strings.Contains(a, "=") {
-			for _, marker := range []string{"file=", "filename=", "path=", "socket=", "mem-path="} {
-				if strings.Contains(a, marker) {
-					a = sanitizeCapturedOptValue(a, rw)
-					break
-				}
-			}
-		}
+		// allowlist treatment as the named options above. Tokens reached
+		// here are flag values the switch did not consume (e.g. the value
+		// after an unknown -foo, or a bare positional); sanitize anyway
+		// so script=/file=/path= outside the allowlist cannot ride
+		// through a bare token (a disk image positional is a bare path,
+		// left alone: no '=' means no drop in sanitizeCapturedOptValue).
+		a = sanitizeCapturedOptValue(a, rw)
 		out = append(out, a)
 	}
 
@@ -577,6 +594,12 @@ func transformCmdline(args []string, rw cmdlineRewrite) (binary string, qemuArgs
 func isSocketChardev(v string) bool {
 	backend, _, _ := strings.Cut(v, ",")
 	return strings.TrimSpace(backend) == "socket"
+}
+
+// isFileChardev reports whether a -chardev value names the file backend.
+func isFileChardev(v string) bool {
+	backend, _, _ := strings.Cut(v, ",")
+	return strings.TrimSpace(backend) == "file"
 }
 
 // isChardevBackedSerial reports whether a -serial/-parallel value routes
