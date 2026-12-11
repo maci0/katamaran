@@ -1378,6 +1378,9 @@ var spawnDetachedProcess = func(name string, args []string) (int64, error) {
 	stderr := &logWriter{process: name, stream: "stderr"}
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
+	// Own process group so a startup-failure kill reaches helpers the
+	// child forked, not just the child (see killProcessTree).
+	setProcessGroup(cmd)
 	start := migrationNow()
 	if err := cmd.Start(); err != nil {
 		return 0, fmt.Errorf("start %s: %w", name, err)
@@ -1407,19 +1410,17 @@ var spawnDetachedProcess = func(name string, args []string) (int64, error) {
 
 // killDetachedProcess terminates a child started by spawnDetachedProcess
 // when its startup has failed. The monitor goroutine reaps it (Wait), so
-// this only signals: no zombie, no orphan. SIGKILL (not SIGTERM): the
-// child failed to reach its serving state, so there is no graceful
-// shutdown state worth preserving, and a wedged child must still die.
+// this only signals: no zombie, no orphan. The signal goes to the child's
+// process group (spawnDetachedProcess puts it in its own group), so helpers
+// the child forked die with it instead of surviving under a dead leader and
+// holding the QMP/virtiofsd socket. SIGKILL (not SIGTERM): the child failed
+// to reach its serving state, so there is no graceful shutdown state worth
+// preserving, and a wedged child must still die.
 var killDetachedProcess = func(pid int64) {
 	if pid <= 0 {
 		return
 	}
-	proc, err := os.FindProcess(int(pid))
-	if err != nil {
-		slog.Warn("failed to find spawned child to kill", "pid", pid, "error", err)
-		return
-	}
-	if err := proc.Kill(); err != nil {
+	if err := killProcessTree(pid); err != nil {
 		slog.Warn("failed to kill spawned child after startup failure", "pid", pid, "error", err)
 	}
 }
