@@ -137,6 +137,13 @@ func (n *native) tailProgress(ctx context.Context, id MigrationID, run *nativeRu
 			if seen[line] {
 				continue
 			}
+			// Bound dedup retention per line, not only per tick: a
+			// single stream can emit >cap distinct marker lines
+			// before the next ticker tick clears, growing the map
+			// without bound within one connect.
+			if len(seen) > tailProgressSeenCap {
+				clear(seen)
+			}
 			if i := strings.Index(line, resultMarker); i >= 0 {
 				fields := parseProgressFields(line[i+len(resultMarker):])
 				run.resultMu.Lock()
