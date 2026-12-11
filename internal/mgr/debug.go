@@ -120,7 +120,7 @@ func DebugMux(ctx context.Context, enableDebug bool, ready DependencyCheck) *htt
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if ctx.Err() != nil {
-			http.Error(w, "shutting down", http.StatusServiceUnavailable)
+			jsonError(w, r, "shutting down", http.StatusServiceUnavailable)
 			return
 		}
 		if ready != nil {
@@ -136,7 +136,7 @@ func DebugMux(ctx context.Context, enableDebug bool, ready DependencyCheck) *htt
 					"Readiness check failed: dependency unavailable",
 					"consecutive_failures", n,
 					"error", err)
-				http.Error(w, "dependency unavailable", http.StatusServiceUnavailable)
+				jsonError(w, r, "dependency unavailable", http.StatusServiceUnavailable)
 				return
 			}
 		}

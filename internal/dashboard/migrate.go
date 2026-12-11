@@ -224,7 +224,7 @@ func (a *App) handleMigrate(w http.ResponseWriter, r *http.Request) {
 		d, err := strconv.Atoi(dt)
 		if err != nil || d < 1 || d > migcontract.MaxDowntimeMS {
 			slog.Warn("Migration request rejected: invalid downtime value", "request_id", requestIDFromContext(r.Context()))
-			jsonError(w, r, fmt.Sprintf("Invalid downtime value (must be between 1 and %d milliseconds)", migcontract.MaxDowntimeMS), http.StatusBadRequest)
+			jsonError(w, r, fmt.Sprintf("Invalid value for downtime (must be between 1 and %d milliseconds)", migcontract.MaxDowntimeMS), http.StatusBadRequest)
 			return
 		}
 		downtimeMS = d

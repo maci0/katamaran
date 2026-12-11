@@ -286,14 +286,27 @@ func (s *Server) logExpired(dropped []string) {
 // migration-meta.json. Returns Unavailable until SetConfig has been called,
 // so the shim falls back to direct VM creation in that window. After Quit
 // it returns Unavailable ("shutting down"), like GetBaseVM, so a caller
-// cannot adopt a VM from a factory that is going away.
-func (s *Server) Config(_ context.Context, _ *emptypb.Empty) (*cachepb.GrpcVMConfig, error) {
+// cannot adopt a VM from a factory that is going away. A canceled or
+// expired caller context is reported with the matching Canceled /
+// DeadlineExceeded code, like GetBaseVM, instead of a fabricated
+// Unavailable config miss.
+func (s *Server) Config(ctx context.Context, _ *emptypb.Empty) (*cachepb.GrpcVMConfig, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, ctxErrStatus(err)
+	}
 	select {
 	case <-s.quit:
 		return nil, status.Error(codes.Unavailable, "factory shutting down")
 	default:
 	}
 	s.mu.Lock()
+	// Recheck under the lock, mirroring GetBaseVM: a context that expired
+	// while this call waited for s.mu must not be counted (or logged) as a
+	// config miss.
+	if err := ctx.Err(); err != nil {
+		s.mu.Unlock()
+		return nil, ctxErrStatus(err)
+	}
 	if len(s.vmConfig) > 0 {
 		vmConfig := bytes.Clone(s.vmConfig)
 		agentConfig := bytes.Clone(s.agentConfig)
@@ -342,10 +355,7 @@ func (s *Server) SetConfig(vmConfig, agentConfig []byte) {
 // kata-shim hits GetBaseVM, the queue is populated.
 func (s *Server) GetBaseVM(ctx context.Context, _ *emptypb.Empty) (*cachepb.GrpcVM, error) {
 	if err := ctx.Err(); err != nil {
-		if errors.Is(err, context.DeadlineExceeded) {
-			return nil, status.Error(codes.DeadlineExceeded, err.Error())
-		}
-		return nil, status.Error(codes.Canceled, err.Error())
+		return nil, ctxErrStatus(err)
 	}
 	s.dequeueAttempts.Add(1)
 	s.mu.Lock()
@@ -360,10 +370,7 @@ func (s *Server) GetBaseVM(ctx context.Context, _ *emptypb.Empty) (*cachepb.Grpc
 	// caller that will never see the VM drops a migrated state permanently.
 	if err := ctx.Err(); err != nil {
 		s.mu.Unlock()
-		if errors.Is(err, context.DeadlineExceeded) {
-			return nil, status.Error(codes.DeadlineExceeded, err.Error())
-		}
-		return nil, status.Error(codes.Canceled, err.Error())
+		return nil, ctxErrStatus(err)
 	}
 	dropped := s.expiryLocked(s.clockOrReal())
 	if len(s.queue) == 0 {
@@ -394,16 +401,35 @@ func (s *Server) GetBaseVM(ctx context.Context, _ *emptypb.Empty) (*cachepb.Grpc
 	}, nil
 }
 
+// ctxErrStatus maps a caller-context error to its gRPC status code:
+// DeadlineExceeded for an expired deadline, Canceled otherwise. Shared by
+// every RPC so a dead caller never reads as a server-side Unavailable.
+func ctxErrStatus(err error) error {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return status.Error(codes.DeadlineExceeded, err.Error())
+	}
+	return status.Error(codes.Canceled, err.Error())
+}
+
 // Status returns the number of VMs currently queued and the server's PID.
 // After Quit it returns Unavailable, matching GetBaseVM/Config, instead of
-// reporting a live-looking queue for a factory that is shutting down.
-func (s *Server) Status(_ context.Context, _ *emptypb.Empty) (*cachepb.GrpcStatus, error) {
+// reporting a live-looking queue for a factory that is shutting down. A
+// canceled or expired caller context is reported with the matching
+// Canceled / DeadlineExceeded code, like GetBaseVM.
+func (s *Server) Status(ctx context.Context, _ *emptypb.Empty) (*cachepb.GrpcStatus, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, ctxErrStatus(err)
+	}
 	select {
 	case <-s.quit:
 		return nil, status.Error(codes.Unavailable, "factory shutting down")
 	default:
 	}
 	s.mu.Lock()
+	if err := ctx.Err(); err != nil {
+		s.mu.Unlock()
+		return nil, ctxErrStatus(err)
+	}
 	dropped := s.expiryLocked(s.clockOrReal())
 	n := len(s.queue)
 	vms := make([]*cachepb.GrpcVMStatus, n)
