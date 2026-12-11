@@ -53,8 +53,9 @@ Network listeners, all cleartext except the webhook:
   `GET /metrics`, `GET /api/pods`, `GET /api/nodes`, `GET /api/history`,
   `GET /api/status`, `POST /api/migrate`, `POST /api/migrate/stop`,
   `POST /api/ping`, `POST /api/ping/stop`, `POST /api/httpgen`,
-  `POST /api/httpgen/stop`. There is no `/api/ping/results` or
-  `/api/httpgen/results` route; results ride `/api/status`. `/debug/vars`
+  `POST /api/httpgen/stop`. Load-generator samples are read back through
+  the `pings` field of `GET /api/status`; there are no separate
+  `/api/ping/results` or `/api/httpgen/results` endpoints. `/debug/vars`
   and `/debug/pprof/` are added only with `--enable-debug`
   (`internal/dashboard/server.go:358`).
 - Controller debug HTTP on `--addr` (default `:8081`): `/healthz`, `/readyz`,

@@ -1299,8 +1299,8 @@ func TestHandleMigrate_RejectsDisallowedImage(t *testing.T) {
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()
 	app.handleMigrate(w, req)
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 for disallowed image, got %v", w.Code)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for disallowed image, got %v", w.Code)
 	}
 	app.migrationMutex.Lock()
 	started := app.isMigrating

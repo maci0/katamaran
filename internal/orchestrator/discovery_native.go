@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
@@ -89,6 +90,9 @@ func (d *nativeDiscoverer) ListKataNodes(ctx context.Context) ([]NodeInfo, error
 func (d *nativeDiscoverer) LookupPodNode(ctx context.Context, namespace, name string) (string, error) {
 	p, err := d.client.CoreV1().Pods(namespace).Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
+		if apierrors.IsNotFound(err) {
+			return "", fmt.Errorf("get pod %s/%s: %w: %w", namespace, name, ErrPodNotFound, err)
+		}
 		return "", fmt.Errorf("get pod %s/%s: %w", namespace, name, err)
 	}
 	if p.Spec.NodeName == "" {
@@ -100,6 +104,9 @@ func (d *nativeDiscoverer) LookupPodNode(ctx context.Context, namespace, name st
 func (d *nativeDiscoverer) LookupNodeInternalIP(ctx context.Context, name string) (string, error) {
 	n, err := d.client.CoreV1().Nodes().Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
+		if apierrors.IsNotFound(err) {
+			return "", fmt.Errorf("get node %s: %w: %w", name, ErrNodeNotFound, err)
+		}
 		return "", fmt.Errorf("get node %s: %w", name, err)
 	}
 	ip := pickInternalIP(n.Status.Addresses)

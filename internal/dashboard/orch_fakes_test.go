@@ -185,7 +185,7 @@ func (s *stubDiscoverer) LookupPodNode(_ context.Context, namespace, name string
 			return p.Node, nil
 		}
 	}
-	return "", fmt.Errorf("pod %s/%s not found", namespace, name)
+	return "", fmt.Errorf("pod %s/%s not found: %w", namespace, name, orchestrator.ErrPodNotFound)
 }
 func (s *stubDiscoverer) LookupNodeInternalIP(_ context.Context, name string) (string, error) {
 	for _, n := range s.nodes {
@@ -193,7 +193,7 @@ func (s *stubDiscoverer) LookupNodeInternalIP(_ context.Context, name string) (s
 			return n.InternalIP, nil
 		}
 	}
-	return "", fmt.Errorf("node %s not found", name)
+	return "", fmt.Errorf("node %s not found: %w", name, orchestrator.ErrNodeNotFound)
 }
 func (s *stubDiscoverer) LookupPodScheduling(_ context.Context, _, _ string) (orchestrator.PodScheduling, error) {
 	return orchestrator.PodScheduling{}, nil

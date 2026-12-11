@@ -84,11 +84,17 @@ func rejectUnknownPostFormFields(w http.ResponseWriter, r *http.Request, allowed
 // rejectUnknownFormFields applies the allowlist to r.Form, the merge of the
 // request body and the query string. Endpoints documented to accept a
 // parameter in either place need this rather than rejectUnknownPostFormFields,
-// so a misspelled name is rejected whichever transport carried it. A field
-// sent once in each place merges to two values, so the repeated check also
-// rejects a target supplied in both the query string and the body.
+// so a misspelled name is rejected whichever transport carried it. It also
+// rejects a field given more than once across the merge: FormValue returns
+// the first value, so a target supplied in both the query string and the
+// body (or twice in one) would otherwise silently shadow the second value,
+// unlike GET /api/status cursors.
 func rejectUnknownFormFields(w http.ResponseWriter, r *http.Request, allowed map[string]struct{}, logCtx string) bool {
 	return checkFields(w, r, r.Form, allowed, true, logCtx)
+}
+
+func rejectUnknownFields(w http.ResponseWriter, r *http.Request, fields map[string][]string, allowed map[string]struct{}, logCtx string) bool {
+	return checkFields(w, r, fields, allowed, false, logCtx)
 }
 
 // rejectQueryParams applies the allowlist to the query string and rejects a

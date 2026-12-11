@@ -2,8 +2,18 @@ package orchestrator
 
 import (
 	"context"
+	"errors"
 
 	corev1 "k8s.io/api/core/v1"
+)
+
+// ErrPodNotFound and ErrNodeNotFound mark discoverer lookups for objects
+// that do not exist, so HTTP callers can answer 404 instead of a generic
+// 400. The native discoverer wraps the apiserver NotFound error, which
+// HTTP layers also match directly via apierrors.IsNotFound.
+var (
+	ErrPodNotFound  = errors.New("pod not found")
+	ErrNodeNotFound = errors.New("node not found")
 )
 
 // PodScheduling carries the scheduling constraints copied from a source pod

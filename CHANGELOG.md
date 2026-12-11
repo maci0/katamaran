@@ -22,6 +22,12 @@ workflow refuses to publish a tag that has no section below.
 
 ### Fixed
 
+- Dashboard `POST /api/migrate` answers 403 (not 400) for a disallowed
+  `image`, matching the namespace allowlist, and 404 (not 400) naming the
+  pod/node when the source pod or destination node does not exist.
+- Dashboard load-generator starts (`POST /api/ping`, `POST /api/httpgen`)
+  reject a repeated `target` with 400 instead of silently using the first
+  value, matching `GET /api/status` cursors.
 - Require Go 1.26.12, build release images with Go 1.27.5, and update `golang.org/x/net` to v0.64.0 for security fixes.
 
 ## [0.9.0] - 2026-11-13

@@ -10,8 +10,11 @@ import (
 	"runtime/debug"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 	"unicode/utf8"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
 	"github.com/maci0/katamaran/internal/migration"
 	"github.com/maci0/katamaran/internal/orchestrator"
@@ -108,7 +111,9 @@ func (a *App) handleMigrate(w http.ResponseWriter, r *http.Request) {
 
 	if a.allowedImage != "" && r.PostFormValue("image") != a.allowedImage {
 		slog.Warn("Rejected disallowed migration image", "request_id", requestIDFromContext(r.Context()))
-		jsonError(w, r, "Image is not allowed", http.StatusBadRequest)
+		// 403 like the namespace allowlist below: the request is well-formed
+		// but names a target this dashboard is not permitted to use.
+		jsonError(w, r, "Invalid value for image (not the allowed migration image)", http.StatusForbidden)
 		return
 	}
 
@@ -196,13 +201,38 @@ func (a *App) handleMigrate(w http.ResponseWriter, r *http.Request) {
 			// behind it failed. Matches List pods/nodes, which answer an
 			// upstream discoverer failure the same way. The same-node check
 			// below stays 400: that one is a client-supplied contradiction.
-			jsonError(w, r, "Source pod lookup failed", http.StatusBadGateway)
+			// A lookup that proves the named pod does not exist is the one
+			// exception: 404, the same distinction handleAPIFallback makes
+			// for an unknown path. Other lookup failures (pod has no
+			// nodeName yet, or the apiserver is unreachable) stay as above:
+			// 502 for an upstream failure, 400 for a known scheduling state.
+			status := http.StatusBadGateway
+			msg := "Source pod lookup failed"
+			switch {
+			case apierrors.IsNotFound(err) || errors.Is(err, orchestrator.ErrPodNotFound):
+				status = http.StatusNotFound
+				msg = "Source pod not found (" + ns + "/" + pod + ")"
+			case strings.Contains(err.Error(), "has no nodeName"):
+				status = http.StatusBadRequest
+				msg = "Source pod lookup failed (pod not yet scheduled)"
+			}
+			jsonError(w, r, msg, status)
 			return
 		}
 		resolvedDestIP, err = disc.LookupNodeInternalIP(r.Context(), dest)
 		if err != nil {
 			slog.Warn("Migration request rejected: destination node lookup failed", "source_pod", ns+"/"+pod, "dest_node", dest, "error", err, "request_id", requestIDFromContext(r.Context()))
-			jsonError(w, r, "Destination node lookup failed", http.StatusBadGateway)
+			status := http.StatusBadGateway
+			msg := "Destination node lookup failed"
+			switch {
+			case apierrors.IsNotFound(err) || errors.Is(err, orchestrator.ErrNodeNotFound):
+				status = http.StatusNotFound
+				msg = "Destination node not found (" + dest + ")"
+			case strings.Contains(err.Error(), "has no InternalIP"):
+				status = http.StatusBadRequest
+				msg = "Destination node lookup failed (node has no InternalIP)"
+			}
+			jsonError(w, r, msg, status)
 			return
 		}
 		if resolvedSrcNode == dest {
