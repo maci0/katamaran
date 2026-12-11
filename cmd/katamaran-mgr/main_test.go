@@ -76,6 +76,10 @@ func TestWebhookSANStartupValidation(t *testing.T) {
 		"--webhook-service=bad name!",
 		"--webhook-namespace=",
 		"--webhook-namespace=bad ns!",
+		// Whitespace-only trims to empty and must be rejected, not
+		// minted into a cert SAN with padding.
+		"--webhook-service=   ",
+		"--webhook-namespace=   ",
 	} {
 		t.Run(arg, func(t *testing.T) {
 			t.Setenv("KATAMARAN_TEST_WEBHOOK_STARTUP", "1")

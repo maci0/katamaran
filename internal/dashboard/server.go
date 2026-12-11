@@ -208,7 +208,11 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer, mode s
 		return 2
 	}
 
-	namespaces, err := newNamespaceScope(os.Getenv("KATAMARAN_ALLOWED_NAMESPACES"))
+	// LookupEnv (not Getenv) so a variable set to empty is distinguishable
+	// from unset: empty names no namespace and must fail startup below,
+	// while unset is the documented cluster-wide default.
+	rawNamespaces, namespacesSet := os.LookupEnv("KATAMARAN_ALLOWED_NAMESPACES")
+	namespaces, err := newNamespaceScope(rawNamespaces, namespacesSet)
 	if err != nil {
 		fmt.Fprintf(stderr, "Error: %v\n\n", err)
 		printUsage(stderr)

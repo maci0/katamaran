@@ -449,6 +449,13 @@ func resolveAPIServerHostPort() (string, string, error) {
 	if host == "" || port == "" {
 		return "", "", fmt.Errorf("KUBERNETES_SERVICE_HOST/PORT not set; not running in-cluster?")
 	}
+	// Validate the host here, like the port below: it is concatenated
+	// into the request URL via JoinHostPort, so whitespace, a slash, or a
+	// scheme/userinfo fragment yields a downstream TLS/dial error that
+	// names neither the variable nor its value.
+	if strings.TrimSpace(host) != host || strings.ContainsAny(host, "/\\?#@ \t\r\n") {
+		return "", "", fmt.Errorf("KUBERNETES_SERVICE_HOST %q is not a valid host", host)
+	}
 	pn, err := strconv.Atoi(port)
 	if err != nil || pn < 1 || pn > 65535 {
 		return "", "", fmt.Errorf("KUBERNETES_SERVICE_PORT %q is not a valid TCP port (1-65535)", port)

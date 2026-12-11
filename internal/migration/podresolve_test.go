@@ -488,6 +488,9 @@ func TestResolveAPIServerHostPort(t *testing.T) {
 		{name: "out-of-range port is rejected", host: "10.96.0.1", port: "99999", wantErr: "not a valid TCP port"},
 		{name: "empty port", host: "10.96.0.1", port: "", wantErr: "not set"},
 		{name: "empty host", host: "", port: "443", wantErr: "not set"},
+		{name: "padded host is rejected", host: " 10.96.0.1 ", port: "443", wantErr: "not a valid host"},
+		{name: "host with slash is rejected", host: "10.96.0.1/evil", port: "443", wantErr: "not a valid host"},
+		{name: "ipv6 host accepted", host: "::1", port: "443", want: "443"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -58,7 +58,7 @@ func FuzzHandleMigrate(f *testing.F) {
 	f.Add(seeds[0], "", "application/x-www-form-urlencoded; charset=utf-8")
 
 	f.Fuzz(func(t *testing.T, body, rawQuery, contentType string) {
-		scope, err := newNamespaceScope("default")
+		scope, err := newNamespaceScope("default", true)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -24,7 +24,7 @@ func podModeForm(sourceNS, sourceName string) url.Values {
 
 func TestNamespaceScope_UnsetAllowsEverything(t *testing.T) {
 	t.Parallel()
-	scope, err := newNamespaceScope("")
+	scope, err := newNamespaceScope("", false)
 	if err != nil {
 		t.Fatalf("newNamespaceScope(%q) = %v, want no error", "", err)
 	}
@@ -35,7 +35,7 @@ func TestNamespaceScope_UnsetAllowsEverything(t *testing.T) {
 
 func TestNamespaceScope_RejectsMalformedNamespace(t *testing.T) {
 	t.Parallel()
-	if _, err := newNamespaceScope("team-a,NOT A NAMESPACE"); err == nil {
+	if _, err := newNamespaceScope("team-a,NOT A NAMESPACE", true); err == nil {
 		t.Fatal("newNamespaceScope accepted a malformed namespace, want a startup error")
 	}
 }
@@ -48,8 +48,8 @@ func TestNamespaceScope_RejectsMalformedNamespace(t *testing.T) {
 // malformed values.
 func TestNamespaceScope_SetButBlankIsStartupError(t *testing.T) {
 	t.Parallel()
-	for _, csv := range []string{" , ,  ", ",", "   "} {
-		if _, err := newNamespaceScope(csv); err == nil {
+	for _, csv := range []string{"", " , ,  ", ",", "   "} {
+		if _, err := newNamespaceScope(csv, true); err == nil {
 			t.Fatalf("newNamespaceScope(%q) = nil error, want startup error", csv)
 		} else if !strings.Contains(err.Error(), "KATAMARAN_ALLOWED_NAMESPACES") {
 			t.Fatalf("newNamespaceScope(%q) error = %q, want it to name KATAMARAN_ALLOWED_NAMESPACES", csv, err)
@@ -57,7 +57,7 @@ func TestNamespaceScope_SetButBlankIsStartupError(t *testing.T) {
 	}
 	// Unset (empty) stays unrestricted: that is the default the dashboard
 	// ships with and the startup warning names.
-	scope, err := newNamespaceScope("")
+	scope, err := newNamespaceScope("", false)
 	if err != nil {
 		t.Fatalf("newNamespaceScope(%q) = %v, want no error", "", err)
 	}
@@ -68,7 +68,7 @@ func TestNamespaceScope_SetButBlankIsStartupError(t *testing.T) {
 
 func TestNamespaceScope_TrimsAndDeduplicates(t *testing.T) {
 	t.Parallel()
-	scope, err := newNamespaceScope(" team-a , team-b ,team-a")
+	scope, err := newNamespaceScope(" team-a , team-b ,team-a", true)
 	if err != nil {
 		t.Fatalf("newNamespaceScope = %v, want no error", err)
 	}
@@ -82,7 +82,7 @@ func TestNamespaceScope_TrimsAndDeduplicates(t *testing.T) {
 // other namespaces exist.
 func TestHandleListPods_HidesDisallowedNamespaces(t *testing.T) {
 	t.Parallel()
-	scope, err := newNamespaceScope("team-a")
+	scope, err := newNamespaceScope("team-a", true)
 	if err != nil {
 		t.Fatalf("newNamespaceScope = %v", err)
 	}
@@ -142,7 +142,7 @@ func TestHandleListPods_EmptyResultIsArray(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			scope, err := newNamespaceScope(tt.allowlist)
+			scope, err := newNamespaceScope(tt.allowlist, tt.allowlist != "")
 			if err != nil {
 				t.Fatalf("newNamespaceScope = %v", err)
 			}
@@ -173,7 +173,7 @@ func TestHandleListPods_EmptyResultIsArray(t *testing.T) {
 // request reaches the orchestrator.
 func TestHandleMigrate_RejectsNamespaceOutsideAllowlist(t *testing.T) {
 	t.Parallel()
-	scope, err := newNamespaceScope("team-a")
+	scope, err := newNamespaceScope("team-a", true)
 	if err != nil {
 		t.Fatalf("newNamespaceScope = %v", err)
 	}
@@ -200,7 +200,7 @@ func TestHandleMigrate_RejectsNamespaceOutsideAllowlist(t *testing.T) {
 
 func TestHandleMigrate_RejectsDestNamespaceOutsideAllowlist(t *testing.T) {
 	t.Parallel()
-	scope, err := newNamespaceScope("team-a")
+	scope, err := newNamespaceScope("team-a", true)
 	if err != nil {
 		t.Fatalf("newNamespaceScope = %v", err)
 	}
@@ -222,7 +222,7 @@ func TestHandleMigrate_RejectsDestNamespaceOutsideAllowlist(t *testing.T) {
 
 func TestHandleMigrate_AllowsNamespaceInAllowlist(t *testing.T) {
 	t.Parallel()
-	scope, err := newNamespaceScope("team-a")
+	scope, err := newNamespaceScope("team-a", true)
 	if err != nil {
 		t.Fatalf("newNamespaceScope = %v", err)
 	}

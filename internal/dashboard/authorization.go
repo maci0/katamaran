@@ -32,8 +32,11 @@ type namespaceScope struct {
 
 // newNamespaceScope parses a comma-separated namespace allowlist. Entries
 // are validated as DNS-1123 labels so a typo fails at startup instead of
-// silently authorizing nothing (or, worse, everything).
-func newNamespaceScope(csv string) (namespaceScope, error) {
+// silently authorizing nothing (or, worse, everything). set reports
+// whether the variable was present at all (os.LookupEnv): unset is the
+// documented cluster-wide default, while set-but-blank (including "") is
+// a startup error, so callers must not collapse the two via Getenv.
+func newNamespaceScope(csv string, set bool) (namespaceScope, error) {
 	scope := namespaceScope{allowed: map[string]struct{}{}}
 	for _, ns := range strings.Split(csv, ",") {
 		ns = strings.TrimSpace(ns)
@@ -49,7 +52,7 @@ func newNamespaceScope(csv string) (namespaceScope, error) {
 	// documented cluster-wide default, the latter means the operator tried
 	// to scope the dashboard and named no namespace, so leaving it
 	// unrestricted would invert their intent.
-	if csv != "" && len(scope.allowed) == 0 {
+	if set && len(scope.allowed) == 0 {
 		return namespaceScope{}, fmt.Errorf("KATAMARAN_ALLOWED_NAMESPACES is set but names no namespace; set it to a comma-separated namespace list or unset it to allow every namespace")
 	}
 	return scope, nil

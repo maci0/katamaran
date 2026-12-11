@@ -197,12 +197,18 @@ func main() {
 	// of refusing to start. Validate here, alongside the other flags,
 	// when the webhook is actually used.
 	if !*disableWebhook {
-		if errs := validation.IsDNS1123Label(strings.TrimSpace(*webhookService)); len(errs) > 0 {
+		// Trim and store trimmed, matching --leader-namespace above: the
+		// values become the webhook cert's TLS SANs, so a padded value
+		// validated trimmed but stored raw mints SANs no Service can
+		// match and admission fails open under failurePolicy=Ignore.
+		*webhookService = strings.TrimSpace(*webhookService)
+		if errs := validation.IsDNS1123Label(*webhookService); len(errs) > 0 {
 			fmt.Fprintf(os.Stderr, "Error: invalid --webhook-service %q: %s\n\n", *webhookService, strings.Join(errs, "; "))
 			printUsage(os.Stderr)
 			exitCLI(2)
 		}
-		if errs := validation.IsDNS1123Label(strings.TrimSpace(*webhookNamespace)); len(errs) > 0 {
+		*webhookNamespace = strings.TrimSpace(*webhookNamespace)
+		if errs := validation.IsDNS1123Label(*webhookNamespace); len(errs) > 0 {
 			fmt.Fprintf(os.Stderr, "Error: invalid --webhook-namespace %q: %s\n\n", *webhookNamespace, strings.Join(errs, "; "))
 			printUsage(os.Stderr)
 			exitCLI(2)
