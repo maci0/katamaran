@@ -30,17 +30,24 @@ func atoiOr0(s string) int {
 // populates the module cache the pinned `go build` then reads, so an
 // ambient GOEXPERIMENT there re-resolves modules outside go.mod's
 // experiment-free defaults (mirrors the build-% rule's GOEXPERIMENT=).
+// Likewise GOROOT=/GO111MODULE=/GOFIPS140= everywhere: an ambient
+// other-Go GOROOT breaks the build (compile: version mismatch), an
+// ambient GO111MODULE=off fails -mod=readonly builds, and an ambient
+// GOFIPS140=latest changes the shipped binary's hash (verified), so
+// only the builder stdlib may decide any of the three.
 func TestBuilderPinsMicroarchAndWorkspace(t *testing.T) {
 	for name := range dockerfiles {
 		body := readDockerfile(t, name)
-		for _, want := range []string{"GOAMD64=v1", "GOARM64=v8.0", "GOWORK=off", "GOENV=off", "GOPROXY=off", "GOSUMDB=off"} {
+		for _, want := range []string{"GOAMD64=v1", "GOARM64=v8.0", "GOWORK=off", "GOENV=off", "GOPROXY=off", "GOSUMDB=off", "GOROOT=", "GO111MODULE=", "GOFIPS140="} {
 			if !strings.Contains(body, want) {
 				t.Errorf("%s: builder stage does not pin %q (mirrors Makefile build-%%)", name, want)
 			}
 		}
 		for _, line := range strings.Split(body, "\n") {
-			if strings.Contains(line, "go mod download") && !strings.Contains(line, "GOEXPERIMENT=") {
-				t.Errorf("%s: go mod download step must pin GOEXPERIMENT= (mirrors Makefile build-%%): %s", name, strings.TrimSpace(line))
+			for _, pin := range []string{"GOEXPERIMENT=", "GOROOT=", "GO111MODULE=", "GOFIPS140="} {
+				if strings.Contains(line, "go mod download") && !strings.Contains(line, pin) {
+					t.Errorf("%s: go mod download step must pin %s (mirrors Makefile build-%%): %s", name, pin, strings.TrimSpace(line))
+				}
 			}
 			if strings.Contains(line, "go mod download") && !strings.Contains(line, "download -mod=") {
 				t.Errorf("%s: go mod download step must pin -mod=readonly so a go.mod/go.sum mismatch fails instead of editing (mirrors Makefile build-%%): %s", name, strings.TrimSpace(line))
@@ -83,6 +90,37 @@ func TestBuilderGoNotOlderThanGoMod(t *testing.T) {
 }
 
 var goPinRe = regexp.MustCompile(`(?m)^GO_PIN (?:\?=|:=) (\d+)\.(\d+)\.(\d+)`)
+
+// TestHostileGoEnvPinnedInMakefileAndCI pins the ambient-host-env defence
+// that TestBuilderPinsMicroarchAndWorkspace pins for the Docker builders,
+// on the other build paths that bypass or precede them: the Makefile's
+// exported empty GOROOT=/GO111MODULE=/GOFIPS140= (inherited by check-go,
+// vet, test, fuzz, and smoke, and re-pinned on build-%) and the CI
+// cross-build job, which invokes go directly. Without the Makefile pin a
+// host shell exporting GOROOT=<other-Go>, GO111MODULE=off, or
+// GOFIPS140=latest breaks the build or silently changes the shipped
+// binary's hash (all three verified locally); without the CI pin the
+// same host state could reach darwin/windows vet/build there.
+func TestHostileGoEnvPinnedInMakefileAndCI(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "Makefile"))
+	if err != nil {
+		t.Fatalf("read Makefile: %v", err)
+	}
+	for _, pin := range []string{"export GOROOT :=", "export GO111MODULE :=", "export GOFIPS140 :="} {
+		if !strings.Contains(string(raw), pin) {
+			t.Errorf("Makefile: does not %q (hostile host-env pin, mirrors Docker builders)", pin)
+		}
+	}
+	ci, err := os.ReadFile(filepath.Join(repoRoot(t), ".github/workflows/ci.yml"))
+	if err != nil {
+		t.Fatalf("read ci.yml: %v", err)
+	}
+	for _, want := range []string{"GOROOT=", "GO111MODULE=", "GOFIPS140="} {
+		if !strings.Contains(string(ci), want) {
+			t.Errorf("ci.yml cross-build: does not pin %q (mirrors Makefile build-%%)", want)
+		}
+	}
+}
 
 // TestGoPinMatchesDockerBuilderTags pins the Makefile exact-compiler check
 // (check-go) to the Docker builders: GO_PIN is what make check and build-%

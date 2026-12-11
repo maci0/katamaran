@@ -16,6 +16,15 @@ export GOTOOLCHAIN := local
 export GOFLAGS :=
 export GOEXPERIMENT :=
 export GOWORK := off
+# GOROOT=/GO111MODULE=/GOFIPS140= exported empty likewise, so the go
+# binary on PATH (pinned by check-go/GO_PIN) finds its own root, resolves
+# modules (ambient GO111MODULE=off fails -mod=readonly builds), and does
+# not silently flip the shipped binary into/out of FIPS mode (ambient
+# GOFIPS140=latest changes the hash verified above): only the Dockerfile
+# builder's stdlib may decide, never the host shell.
+export GOROOT :=
+export GO111MODULE :=
+export GOFIPS140 :=
 
 # go.mod's `go` directive is a floor, not the toolchain: two hosts both
 # satisfying it (1.26.12 vs the Dockerfiles' 1.27.5) produce different
@@ -103,8 +112,11 @@ build: build-katamaran
 # ambient experiment, GOENV=off ignores the host's `go env -w` file, and
 # GOPROXY=off/GOSUMDB=off fail loud instead of fetching a module the
 # readonly build should never need (cache hits stay offline).
+# GOROOT=/GO111MODULE=/GOFIPS140= (exported empty above, re-pinned here)
+# stop an ambient other-Go root, GOPATH-mode module resolution, or FIPS
+# mode from the host shell reaching the shipped binary.
 build-%: check-go
-	@LC_ALL=C TZ=UTC GOFLAGS= GOTOOLCHAIN=local GOENV=off GOWORK=off GOPROXY=off GOSUMDB=off GOEXPERIMENT= GOOS= GOARCH=$(GOARCH) GOAMD64=v1 GOARM64=v8.0 CGO_ENABLED=0 go build -trimpath -buildvcs=false -mod=readonly -ldflags "$(LDFLAGS) -B none -buildid=" -o "bin/$*" "./cmd/$*/" || { \
+	@LC_ALL=C TZ=UTC GOFLAGS= GOTOOLCHAIN=local GOENV=off GOWORK=off GOPROXY=off GOSUMDB=off GOEXPERIMENT= GOROOT= GO111MODULE= GOFIPS140= GOOS= GOARCH=$(GOARCH) GOAMD64=v1 GOARM64=v8.0 CGO_ENABLED=0 go build -trimpath -buildvcs=false -mod=readonly -ldflags "$(LDFLAGS) -B none -buildid=" -o "bin/$*" "./cmd/$*/" || { \
 		printf 'build failed; on a fresh clone the module cache may be empty (GOPROXY=off above never fetches):\n' >&2; \
 		printf '  go mod download   # populate the cache, then re-run make\n' >&2; \
 		printf '  make doctor       # check every pinned tool/toolchain version at once\n' >&2; \
@@ -264,7 +276,7 @@ doctor:
 # (Pacific/Kiritimati, UTC+14), and ambient Go target
 # (GOOS/GOAMD64/GOARM64/GOWORK), because none of them may reach a Go
 # binary: build-% pins LC_ALL=C TZ=UTC GOOS= GOAMD64=v1 GOARM64=v8.0
-# GOWORK=off, so the hostile second pass must still produce the
+# GOWORK=off GOROOT= GO111MODULE= GOFIPS140=, so the hostile second pass must still produce the
 # identical bytes. (Locale/TZ are passed to the sub-make, which build-%
 # overrides per-command, so a future build-% that stops pinning them is
 # caught here instead of passing on two identical environments.) It also
@@ -285,7 +297,7 @@ repro-check:
 	printf 'GOFLAGS=-tags=reproprobe\n' > .repro-goenv; \
 	mkdir .repro-tree-b; \
 	tar --exclude=.git --exclude=bin --exclude=.repro-a --exclude=.repro-b --exclude=.repro-tree-b --exclude=.repro-goenv --exclude='*.tar' --exclude=.repro-tree.tar -cf .repro-tree.tar . && tar -xf .repro-tree.tar -C .repro-tree-b && rm -f .repro-tree.tar; \
-	LC_ALL=en_US.UTF-8 TZ=Pacific/Kiritimati GOOS=darwin GOAMD64=v3 GOARM64=v9.0 GOWORK=$(CURDIR)/.repro-goenv GOENV=$(CURDIR)/.repro-goenv $(MAKE) -s -C .repro-tree-b all; cp -R .repro-tree-b/bin .repro-b; rm -rf bin .repro-tree-b; \
+	LC_ALL=en_US.UTF-8 TZ=Pacific/Kiritimati GOOS=darwin GOAMD64=v3 GOARM64=v9.0 GOROOT=/nonexistent-reprohost GO111MODULE=off GOFIPS140=latest GOWORK=$(CURDIR)/.repro-goenv GOENV=$(CURDIR)/.repro-goenv $(MAKE) -s -C .repro-tree-b all; cp -R .repro-tree-b/bin .repro-b; rm -rf bin .repro-tree-b; \
 	if diff -r .repro-a .repro-b; then \
 		echo "reproducible: $(words $(BINARIES)) binaries byte-identical across two builds (second from a different path)"; \
 	else \
