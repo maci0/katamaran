@@ -79,7 +79,18 @@ func runCmdInNetns(ctx context.Context, netnsPath string, name string, args ...s
 // returns a wrapped error including the full command line and output on failure.
 // If the context was cancelled or expired, the returned error wraps ctx.Err()
 // (context.Canceled or context.DeadlineExceeded) for caller detection.
+//
+// A caller context with no deadline gets a bounded one (cleanupTimeout,
+// the repo's existing 10s knob): every runCmd call site runs a local
+// ip/tc/nsenter subcommand that completes in milliseconds, and an
+// unbounded context would hang the migration until the Job deadline with
+// no error. A caller deadline sooner than that wins unchanged.
 func runCmd(ctx context.Context, name string, args ...string) error {
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, cleanupTimeout)
+		defer cancel()
+	}
 	slog.Debug("Executing command", "command", name, "args", args)
 	start := migrationNow()
 	cmd := exec.CommandContext(ctx, name, args...)

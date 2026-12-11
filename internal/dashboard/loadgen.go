@@ -225,6 +225,10 @@ func (a *App) handlePingStart(w http.ResponseWriter, r *http.Request) {
 		}
 		pingArgs = append(pingArgs, pingTarget)
 		cmd := exec.CommandContext(ctx, "ping", pingArgs...)
+		// Bound Wait after the deferred Kill closes stdout: a grandchild
+		// inheriting the pipe would otherwise stall Wait (and the
+		// loadgen reset) indefinitely on the default.
+		cmd.WaitDelay = 2 * time.Second
 		cmd.Env = cLocaleEnv()
 		stdout, err := cmd.StdoutPipe()
 		if err != nil {

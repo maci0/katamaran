@@ -1491,6 +1491,9 @@ func copyAndClose(dst io.WriteCloser, dstPath, srcPath string, src io.Reader) er
 var setupTapIface = func(ctx context.Context, name string) error {
 	if err := runCmd(ctx, "ip", "tuntap", "add", "dev", name, "mode", "tap"); err != nil {
 		slog.Warn("ip tuntap add failed (probably already exists)", "error", err, "iface", name)
+		// The warn above assumes the tap already exists, but the ip link set up below
+		// succeeds on a pre-existing interface only; if add failed for any other reason
+		// that second call fails too and its error names the whole operation.
 	}
 	if err := runCmd(ctx, "ip", "link", "set", name, "up"); err != nil {
 		return fmt.Errorf("ip link set %s up: %w", name, err)
