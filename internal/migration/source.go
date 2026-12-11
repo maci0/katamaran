@@ -342,8 +342,8 @@ func RunSource(ctx context.Context, cfg SourceConfig) error {
 			if _, err = client.Execute(ctx, "drive-mirror", qmp.DriveMirrorArgs{
 				Device: driveID,
 				Target: targetNBD,
-				Sync:   "full",
-				Mode:   "existing",
+				Sync:   qmp.DriveMirrorSyncFull,
+				Mode:   qmp.DriveMirrorModeExisting,
 				JobID:  jobID,
 			}); err != nil {
 				slog.Error("Drive-mirror failed", "target", targetNBD, "drive_id", driveID, "error", err)
@@ -839,7 +839,7 @@ func waitForStorageSync(ctx context.Context, client *qmp.Client, jobIDs ...strin
 				continue
 			}
 			js.seen = true
-			if job.Status == qmp.BlockJobStatusConcluded || job.Status == qmp.BlockJobStatusNull {
+			if job.Status.IsTerminal() {
 				return fmt.Errorf("block mirror job %q failed (status=%s)", jobID, job.Status)
 			}
 			if job.Ready {
