@@ -35,6 +35,7 @@ func serveDebug(ctx context.Context, addr string, enableDebug bool, ready depend
 		Addr:              addr,
 		Handler:           securityHeaders(debugMux(ctx, enableDebug, ready)),
 		ReadHeaderTimeout: 5 * time.Second,
+		MaxHeaderBytes:    64 << 10, // same cap as the dashboard server; bounds header memory on the long-lived listener
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,
 		IdleTimeout:       60 * time.Second,

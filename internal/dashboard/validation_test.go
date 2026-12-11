@@ -18,21 +18,24 @@ func TestBlockedTargetIP(t *testing.T) {
 		ip      string
 		blocked bool
 	}{
-		{"127.0.0.1", true},       // loopback
-		{"::1", true},             // IPv6 loopback
-		{"0.0.0.0", true},         // unspecified
-		{"::", true},              // IPv6 unspecified
-		{"169.254.169.254", true}, // link-local (cloud metadata v4)
-		{"fe80::1", true},         // IPv6 link-local unicast
-		{"224.0.0.1", true},       // multicast
-		{"ff02::1", true},         // IPv6 link-local multicast
-		{"ff01::1", true},         // IPv6 interface-local multicast
-		{"169.254.1.1", true},     // any link-local, not just metadata
-		{"fd00:ec2::254", true},   // AWS IMDS IPv6 alias
-		{"100.100.100.200", true}, // Alibaba Cloud metadata
-		{"10.244.1.5", false},     // routable unicast must stay allowed
-		{"192.0.2.1", false},      // documentation range, allowed
-		{"2001:db8::1", false},    // documentation range, allowed
+		{"127.0.0.1", true},              // loopback
+		{"::1", true},                    // IPv6 loopback
+		{"0.0.0.0", true},                // unspecified
+		{"::", true},                     // IPv6 unspecified
+		{"169.254.169.254", true},        // link-local (cloud metadata v4)
+		{"fe80::1", true},                // IPv6 link-local unicast
+		{"224.0.0.1", true},              // multicast
+		{"ff02::1", true},                // IPv6 link-local multicast
+		{"ff01::1", true},                // IPv6 interface-local multicast
+		{"169.254.1.1", true},            // any link-local, not just metadata
+		{"fd00:ec2::254", true},          // AWS IMDS IPv6 alias
+		{"100.100.100.200", true},        // Alibaba Cloud metadata
+		{"100.64.0.1", true},             // CGNAT range (metadata-adjacent)
+		{"::ffff:127.0.0.1", true},       // IPv4-mapped loopback
+		{"::ffff:169.254.169.254", true}, // IPv4-mapped metadata
+		{"10.244.1.5", false},            // routable unicast must stay allowed
+		{"192.0.2.1", false},             // documentation range, allowed
+		{"2001:db8::1", false},           // documentation range, allowed
 	}
 	for _, tt := range tests {
 		if got := blockedTargetIP(net.ParseIP(tt.ip)); got != tt.blocked {

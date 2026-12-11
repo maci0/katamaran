@@ -146,19 +146,67 @@ func isAllowedCapturedPath(p string) bool {
 	if p == "" || !filepath.IsAbs(p) || filepath.Clean(p) != p {
 		return false
 	}
-	for _, pref := range capturedPathAllowedPrefixes {
-		if strings.HasPrefix(p, pref) {
-			return true
-		}
+	roots := append([]string{}, capturedPathAllowedPrefixes...)
+	if sandboxRoot != "" {
+		roots = append(roots, sandboxRoot)
 	}
-	if sandboxRoot != "" && hasPathPrefix(p, sandboxRoot) {
-		return true
+	for _, pref := range roots {
+		if strings.HasPrefix(p, pref) || hasPathPrefix(p, pref) {
+			return resolvedWithinRoot(p, pref)
+		}
 	}
 	return false
 }
 
 func isAllowedRAMPath(p string) bool {
-	return hasPathPrefix(p, "/dev/shm") && filepath.Clean(p) == p
+	return hasPathPrefix(p, "/dev/shm") && filepath.Clean(p) == p && resolvedWithinRoot(p, "/dev/shm")
+}
+
+// resolvedWithinRoot reports whether p, after resolving symlinks in its
+// existing ancestors, still lives under root (itself resolved the same
+// way). A lexical allowlist alone is bypassable by a symlink planted
+// under an allowed root pointing outside it (e.g. /opt/kata/link ->
+// /etc, then file=/opt/kata/link/shadow). Nonexistent leaves resolve
+// through their existing ancestor; only those existing ancestors'
+// targets are checked, matching what QEMU's open(2) would traverse.
+func resolvedWithinRoot(p, root string) bool {
+	resolvedP, err := resolveExistingPrefix(p)
+	if err != nil {
+		return false
+	}
+	resolvedRoot, err := resolveExistingPrefix(root)
+	if err != nil {
+		resolvedRoot = filepath.Clean(root)
+	}
+	return hasPathPrefix(resolvedP, resolvedRoot)
+}
+
+func resolveExistingPrefix(p string) (string, error) {
+	p = filepath.Clean(p)
+	var rest []string
+	cur := p
+	for {
+		resolved, err := filepath.EvalSymlinks(cur)
+		if err == nil {
+			for i := len(rest) - 1; i >= 0; i-- {
+				resolved = filepath.Join(resolved, rest[i])
+			}
+			return filepath.Clean(resolved), nil
+		}
+		if !errors.Is(err, os.ErrNotExist) && cur == p {
+			// The path itself exists but cannot be resolved (loop,
+			// dangling link target): fail closed.
+			if _, lerr := os.Lstat(cur); lerr == nil {
+				return "", err
+			}
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return filepath.Clean(p), nil
+		}
+		rest = append(rest, filepath.Base(cur))
+		cur = parent
+	}
 }
 
 // hasPathPrefix reports whether p equals prefix or lives under it
@@ -195,7 +243,27 @@ func sanitizeCapturedOptValue(v string, rw cmdlineRewrite) string {
 		// non-ASCII key spelling (dotted İ, Kelvin sign) cannot fold
 		// into script=/file= here while QEMU ignores it as inert.
 		lower := logging.AsciiLower(strings.TrimSpace(key))
+		// Dotted sub-options (audiodev out.filename=/in.filename=) carry a
+		// host path under a compound key QEMU parses separately.
+		if strings.HasSuffix(lower, ".filename") || strings.HasSuffix(lower, ".path") {
+			lower = "filename"
+		}
 		switch lower {
+		case "driver":
+			// -blockdev driver=host_device,filename=/dev/... opens a raw
+			// host device even when filename= is dropped as unallowlisted
+			// only if it survives; dropping the driver part makes a
+			// driverless -blockdev fail closed in QEMU.
+			if v := logging.AsciiLower(val); v == "host_device" || v == "host_cdrom" || v == "host_floppy" {
+				slog.Warn("Dropped host-device block driver from captured cmdline", "value", val)
+			} else {
+				out = append(out, part)
+			}
+		case "listen":
+			// Socket netdev/chardev listen= binds a capture-chosen
+			// network listener on the dest host. Dropping the key
+			// leaves the backend unconfigured and QEMU fails closed.
+			slog.Warn("Dropped listen= from captured cmdline", "value", val)
 		case "fd", "fds", "vhostfd", "vhostfds":
 			// Inherited-fd transports (kata-shim hands QMP/vsock/tap fds
 			// via SCM_RIGHTS) have no replay analog on the dest node:
@@ -204,7 +272,7 @@ func sanitizeCapturedOptValue(v string, rw cmdlineRewrite) string {
 			// centralizing here covers -chardev and bare tokens too.
 		case "script", "downscript":
 			out = append(out, lower+"=no")
-		case "file", "filename", "path", "socket":
+		case "file", "filename", "path", "socket", "logfile", "gurestrict", "gucmdpath", "image", "snapshotfile":
 			if isAllowedCapturedPath(val) || (rw.dstSandboxDir != "" && strings.HasPrefix(val, rw.dstSandboxDir)) {
 				out = append(out, part)
 			} else {
@@ -337,6 +405,18 @@ func transformCmdline(args []string, rw cmdlineRewrite) (binary string, qemuArgs
 			continue
 		case "-incoming":
 			// -incoming takes one positional argument (e.g. tcp:[::]:4444).
+			// Early-exit forms (migrate, exec, fd:N, "defer" within a
+			// semicolon list) terminate or hand off the replayed QEMU;
+			// deferring again cannot override a captured migrate/exec.
+			if i+1 < len(args) {
+				for _, term := range strings.Split(args[i+1], ";") {
+					t := strings.TrimSpace(term)
+					if t == "migrate" || strings.HasPrefix(t, "exec:") || strings.HasPrefix(t, "fd:") {
+						slog.Warn("Dropped captured -incoming activation term", "arg", t)
+						break
+					}
+				}
+			}
 			i++
 			continue
 		case "-qmp":
@@ -522,6 +602,24 @@ func transformCmdline(args []string, rw cmdlineRewrite) (binary string, qemuArgs
 			// Shorthand for -gdb tcp::1234. No argument.
 			slog.Warn("Dropped captured -s gdb shorthand", "arg", a)
 			continue
+		case "-plugin":
+			// -plugin loads a host shared library into the privileged
+			// QEMU process: arbitrary code execution as root on dest.
+			slog.Warn("Dropped captured -plugin (host library load)", "arg", a)
+			i++
+			continue
+		case "-spice", "-semihosting-config", "-chardev-preload":
+			slog.Warn("Dropped captured remote-display/path option", "option", a)
+			i++
+			continue
+		case "-hda", "-hdb", "-hdc", "-hdd", "-vda", "-vdb", "-vdc", "-vdd",
+			"-sda", "-sdb", "-sdc", "-sdd", "-fda", "-fdb", "-cdrom":
+			// Disk shorthand: next token is a bare host path with no
+			// file= key, so sanitizeCapturedOptValue passes it through.
+			// Kata never uses shorthands; dropping costs nothing real.
+			slog.Warn("Dropped captured disk shorthand", "option", a)
+			i++
+			continue
 		case "-pflash", "-blockdev":
 			// Same host-path class as -drive: -pflash file= is a writable
 			// firmware image, -blockdev filename= is the file driver
@@ -578,6 +676,15 @@ func transformCmdline(args []string, rw cmdlineRewrite) (binary string, qemuArgs
 		// so script=/file=/path= outside the allowlist cannot ride
 		// through a bare token (a disk image positional is a bare path,
 		// left alone: no '=' means no drop in sanitizeCapturedOptValue).
+		// Bare absolute positional (no '='), e.g. a disk image after an
+		// unknown flag: QEMU treats it as a drive image. Keep only
+		// allowlisted host paths; sandbox substitution above already ran.
+		if !strings.Contains(a, "=") && filepath.IsAbs(a) && !isAllowedCapturedPath(a) &&
+			!(rw.dstSandboxDir != "" && hasPathPrefix(a, rw.dstSandboxDir)) &&
+			!(rw.dstNvdimmPath != "" && a == rw.dstNvdimmPath) {
+			slog.Warn("Dropped bare absolute positional path from captured cmdline", "value", a)
+			continue
+		}
 		a = sanitizeCapturedOptValue(a, rw)
 		out = append(out, a)
 	}

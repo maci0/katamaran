@@ -50,9 +50,48 @@ var blockedMetadataIPs = []net.IP{
 	net.ParseIP("169.254.169.254"),
 	net.ParseIP("fd00:ec2::254"),
 	net.ParseIP("100.100.100.200"),
+	// GCP metadata also answers on the hostname form's well-known IP and
+	// on fd00:ec2::254 already above; Azure/GCP link-local IPs are covered
+	// by IsLinkLocalUnicast, but the CGNAT metadata range is pinned via
+	// blockedTargetCIDRs below.
+}
+
+// blockedTargetCIDRs covers ranges SSRF screening must reject that
+// net.IP's IsLoopback/IsLinkLocal do not: RFC 6598 CGNAT 100.64.0.0/10
+// (Alibaba metadata at 100.100.100.200 lives here) and 64:ff9b:1::/48
+// local-use NAT64 (embeds an IPv4 an attacker can point at metadata).
+// RFC1918/ULA targets remain allowed: the loadgen's purpose is pinging
+// cluster-internal dest IPs, and the endpoint is documented as reachable
+// only from the pod network / port-forward (THREAT_MODEL T3 records the
+// residual risk; blocking private space would break the feature without
+// closing unauthenticated access to the migrate API itself).
+var blockedTargetCIDRs = []string{
+	"100.64.0.0/10",  // CGNAT (RFC6598); Alibaba metadata lives here
+	"64:ff9b:1::/48", // local-use NAT64 (embeds private IPv4)
+}
+
+var blockedTargetNets []*net.IPNet
+
+func init() {
+	for _, c := range blockedTargetCIDRs {
+		_, n, err := net.ParseCIDR(c)
+		if err != nil {
+			panic("dashboard: bad blocked CIDR " + c)
+		}
+		blockedTargetNets = append(blockedTargetNets, n)
+	}
 }
 
 func blockedTargetIP(ip net.IP) bool {
+	if ip == nil {
+		return true
+	}
+	// Normalize IPv4-in-IPv6 so ::ffff:127.0.0.1 cannot bypass the v4
+	// checks (IsLoopback handles mapped already in modern Go, but the
+	// CIDR.Contains below uses the 16-byte form; Unmap first).
+	if v4 := ip.To4(); v4 != nil {
+		ip = v4
+	}
 	if ip.IsLoopback() ||
 		ip.IsUnspecified() ||
 		ip.IsLinkLocalUnicast() ||
@@ -62,7 +101,16 @@ func blockedTargetIP(ip net.IP) bool {
 		return true
 	}
 	for _, blocked := range blockedMetadataIPs {
-		if ip.Equal(blocked) {
+		b := blocked
+		if v4 := b.To4(); v4 != nil {
+			b = v4
+		}
+		if ip.Equal(b) {
+			return true
+		}
+	}
+	for _, n := range blockedTargetNets {
+		if n.Contains(ip) {
 			return true
 		}
 	}

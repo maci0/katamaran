@@ -147,6 +147,7 @@ func serveWebhook(ctx context.Context, addr string, cert tls.Certificate, rec *c
 		Addr:              addr,
 		Handler:           securityHeaders(mux),
 		ReadHeaderTimeout: 5 * time.Second,
+		MaxHeaderBytes:    64 << 10, // same cap as the dashboard server; bounds header memory on the long-lived listener
 		// Bound the whole request lifecycle and idle keep-alives. Without
 		// these a stalled apiserver connection holds its goroutine and fd
 		// indefinitely on this long-lived server (same budget as serveDebug).
