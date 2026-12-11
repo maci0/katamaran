@@ -100,7 +100,7 @@ esac
 echo "    Node architecture: ${KARCH} (kernel ARCH=${KERNEL_ARCH}, tuple=${TUPLE})"
 
 # Extract the running kernel's config. Use base64 to avoid PTY binary corruption.
-minikube -p "${PROFILE}" ssh -- "base64 /proc/config.gz" | tr -d '\r' | base64 -d > "${BUILD_DIR}/config.gz"
+minikube -p "${PROFILE}" ssh -- "base64 /proc/config.gz" | tr -d '\r' | base64 --decode > "${BUILD_DIR}/config.gz"
 gunzip -f "${BUILD_DIR}/config.gz"
 
 # Enable kernel config options for each requested module group.

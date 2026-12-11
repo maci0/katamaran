@@ -675,7 +675,7 @@ log "Removing tc mirred redirect on source pod's eth0..."
 # Kata installs a tc filter that redirects ALL ingress on eth0 to tap0_kata.
 # This prevents the QEMU process from making outbound TCP connections (the
 # migration stream). We remove it so QEMU can reach the destination.
-node_exec "${NODE1}" "${SUDO} nsenter --net=/proc/${SRC_QEMU_PID}/ns/net tc filter del dev eth0 ingress" 2>/dev/null || true
+node_exec "${NODE1}" "${SUDO} nsenter -n/proc/${SRC_QEMU_PID}/ns/net tc filter del dev eth0 ingress" 2>/dev/null || true
 success "Source tc redirect removed."
 
 log "Deploying helper pod on Node 2 for destination network namespace..."
@@ -747,8 +747,12 @@ if ! node_exec "${NODE2}" "[ -S ${DST_VM_DIR}/vhost-fs.sock ]" 2>/dev/null; then
 fi
 
 # Create tap interface in the helper pod's network namespace.
-node_exec "${NODE2}" "${SUDO} nsenter --net=/proc/${MIG_HELPER_PID}/ns/net ip tuntap add dev tap0_kata mode tap" 2>/dev/null || true
-node_exec "${NODE2}" "${SUDO} nsenter --net=/proc/${MIG_HELPER_PID}/ns/net ip link set tap0_kata up"
+# Joined short -n<file> form: BusyBox nsenter on kind nodes rejects
+# the --net=<file> long form util-linux accepts (see README
+# prerequisites), and util-linux treats separated -n <file> as a
+# program name; the joined -n<file> parses on both.
+node_exec "${NODE2}" "${SUDO} nsenter -n/proc/${MIG_HELPER_PID}/ns/net ip tuntap add dev tap0_kata mode tap" 2>/dev/null || true
+node_exec "${NODE2}" "${SUDO} nsenter -n/proc/${MIG_HELPER_PID}/ns/net ip link set tap0_kata up"
 
 # Start destination QEMU by replaying the source's command line with path
 # substitutions. This ensures the device topology always matches exactly,
@@ -773,7 +777,7 @@ DST_CMDLINE=$(echo "${SRC_CMDLINE}" \
 # path-based equivalents (fd=N comes from kata-shim and can't be replayed).
 # This mirrors the logic in internal/migration/destspawn.go.
 DST_QEMU_BIN=$(echo "${SRC_CMDLINE}" | head -1)
-DST_QEMU_CMD="nsenter --net=/proc/${MIG_HELPER_PID}/ns/net ${DST_QEMU_BIN}"
+DST_QEMU_CMD="nsenter -n/proc/${MIG_HELPER_PID}/ns/net ${DST_QEMU_BIN}"
 first=true
 skip_next=false
 strip_qmp=false

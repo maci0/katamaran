@@ -396,8 +396,13 @@ if [[ -n "${QMP_SOCK}" ]]; then
     echo ">>> Running katamaran in dest mode against extra QMP socket..."
     # Use --shared-storage to skip NBD (single-node smoke test, no real migration target).
     # Run with output to a file inside the node so log lines survive the
-    # SIGTERM from timeout (Go's buffers are lost on signal kill).
-    minikube -p "${PROFILE}" ssh -- "sudo timeout 10 /tmp/katamaran --mode dest --qmp '${QMP_SOCK}' --shared-storage >/tmp/katamaran-dest.log 2>&1 || true"
+    # kill that ends the run (Go's buffers are lost on signal kill).
+    # Bound it with node-side POSIX sh (background job + sleep + kill)
+    # instead of timeout(1): timeout is coreutils on minikube nodes but
+    # absent on BusyBox-only nodes, and busybox timeout without -k sends
+    # TERM then waits forever on a TERM-ignoring child. sleep/kill are
+    # shell builtins or busybox applets on both.
+    minikube -p "${PROFILE}" ssh -- "sudo sh -c '/tmp/katamaran --mode dest --qmp ${QMP_SOCK} --shared-storage >/tmp/katamaran-dest.log 2>&1 & pid=\$!; sleep 10; kill \$pid 2>/dev/null; sleep 1; kill -9 \$pid 2>/dev/null; true'" || true
     DEST_OUTPUT="$(minikube -p "${PROFILE}" ssh -- 'cat /tmp/katamaran-dest.log')"
     echo "${DEST_OUTPUT}"
 
