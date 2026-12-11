@@ -150,6 +150,21 @@ func (d *nativeDiscoverer) ListKataNodes(ctx context.Context) ([]NodeInfo, error
 	return out, nil
 }
 
+// NodeExists answers the readiness boolean with one bounded page: the
+// apiserver serializes at most one node object instead of the full
+// kata-node list ListKataNodes would page through and project.
+func (d *nativeDiscoverer) NodeExists(ctx context.Context) (bool, error) {
+	list, err := d.client.CoreV1().Nodes().List(ctx, metav1.ListOptions{
+		LabelSelector:   KataNodeLabel,
+		ResourceVersion: "0",
+		Limit:           1,
+	})
+	if err != nil {
+		return false, fmt.Errorf("list nodes: %w", err)
+	}
+	return len(list.Items) > 0, nil
+}
+
 // nfc is the one normalization applied to apiserver object keys: node
 // and pod names are registered NFC, while callers may supply the NFD
 // spelling (macOS client, manual entry). SameNode already compares

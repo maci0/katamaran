@@ -73,6 +73,12 @@ const (
 	// readinessProbe timeoutSeconds (3s) with room for the response
 	// write, mirroring mgr's readinessDependencyTimeout.
 	readinessDependencyTimeout = 2 * time.Second
+	// readyzCacheTTL memoizes the last successful NodeExists probe:
+	// kubelet beats /readyz every periodSeconds (10s in
+	// deploy/dashboard.yaml), and the boolean cannot flip usefully
+	// faster than a probe period. Half a period, so a genuinely
+	// broken apiserver still surfaces within one extra probe.
+	readyzCacheTTL = 5 * time.Second
 
 	// maxBodySize is the maximum request body size (1 MB), used by
 	// MaxBytesReader on form POSTs.
@@ -467,7 +473,7 @@ func (a *App) handleReadyz(w http.ResponseWriter, r *http.Request) {
 	}
 	if a.discoverer != nil {
 		checkCtx, cancel := context.WithTimeout(r.Context(), readinessDependencyTimeout)
-		_, err := a.discoverer.ListKataNodes(checkCtx)
+		_, err := a.nodeExists(checkCtx)
 		cancel()
 		if err != nil {
 			a.readinessFailed(w, r, "apiserver unavailable: "+err.Error())
@@ -508,6 +514,30 @@ func (a *App) readinessFailed(w http.ResponseWriter, r *http.Request, reason str
 
 // counterSnapshot returns the current values of the lifetime migration
 // counters under a single lock acquisition.
+// nodeExists answers the /readyz dependency boolean through a short
+// TTL cache: NodeExists itself is one bounded list page, but kubelet
+// plus a manual curl in the same window need not each pay an
+// apiserver round trip. Only successes are cached, so an outage is
+// reported on the next probe.
+func (a *App) nodeExists(ctx context.Context) (bool, error) {
+	a.readyzStateMu.Lock()
+	cached := !a.readyzOKAt.IsZero() && a.clockOrReal().Sub(a.readyzOKAt) < readyzCacheTTL
+	a.readyzStateMu.Unlock()
+	if cached {
+		return true, nil
+	}
+	ok, err := a.discoverer.NodeExists(ctx)
+	if err != nil {
+		return false, err
+	}
+	if ok {
+		a.readyzStateMu.Lock()
+		a.readyzOKAt = a.clockOrReal()
+		a.readyzStateMu.Unlock()
+	}
+	return ok, nil
+}
+
 func (a *App) counterSnapshot() (started, succeeded, failed int64) {
 	a.migrationMutex.Lock()
 	defer a.migrationMutex.Unlock()

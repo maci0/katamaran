@@ -76,6 +76,12 @@ type Discoverer interface {
 	// LookupNodeInternalIP returns the InternalIP address for the named node.
 	LookupNodeInternalIP(ctx context.Context, name string) (string, error)
 
+	// NodeExists reports whether at least one kata-runtime node exists,
+	// via a single bounded list page. Readiness probes call it on a
+	// timer; a full ListKataNodes would transfer every node's addresses
+	// to answer one boolean.
+	NodeExists(ctx context.Context) (bool, error)
+
 	// LookupSourcePod returns the named pod's node and scheduling constraints
 	// together. Callers that need both should prefer this over calling
 	// LookupPodNode and LookupPodScheduling in sequence, which reads the same

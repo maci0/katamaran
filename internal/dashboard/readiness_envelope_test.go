@@ -7,6 +7,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/maci0/katamaran/internal/orchestrator"
 )
 
 // TestHandleReadyzErrorsUseJSONEnvelope pins that every /readyz failure
@@ -36,6 +39,36 @@ func TestHandleReadyzErrorsUseJSONEnvelope(t *testing.T) {
 			t.Fatalf("error=%q, want substring %q", body["error"], wantSubstr)
 		}
 	}
+
+	// Within readyzCacheTTL a second probe must not pay a second
+	// apiserver round trip; after the TTL it must.
+	t.Run("node probe cached within TTL", func(t *testing.T) {
+		t.Parallel()
+		now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+		disc := &stubDiscoverer{nodes: []orchestrator.NodeInfo{{Name: "n1"}}}
+		app := &App{
+			orch:       dummyOrchestrator(t),
+			discoverer: disc,
+			clock:      func() time.Time { return now },
+		}
+		probe := func() {
+			w := httptest.NewRecorder()
+			app.handleReadyz(w, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+			if w.Code != http.StatusOK {
+				t.Fatalf("readyz = %d (body=%s), want 200", w.Code, w.Body.String())
+			}
+		}
+		probe()
+		probe()
+		if disc.nodeExistsCalls != 1 {
+			t.Fatalf("NodeExists calls within TTL = %d, want 1", disc.nodeExistsCalls)
+		}
+		now = now.Add(readyzCacheTTL + time.Second)
+		probe()
+		if disc.nodeExistsCalls != 2 {
+			t.Fatalf("NodeExists calls after TTL = %d, want 2", disc.nodeExistsCalls)
+		}
+	})
 
 	t.Run("not wired", func(t *testing.T) {
 		t.Parallel()

@@ -334,6 +334,10 @@ func (f *fakeDiscoverer) LookupPodNode(_ context.Context, namespace, name string
 	return f.podNode, f.podNodeErr
 }
 
+func (f *fakeDiscoverer) NodeExists(context.Context) (bool, error) {
+	return f.nodeIP != "" || f.node != "", f.nodeIPErr
+}
+
 func (f *fakeDiscoverer) LookupNodeInternalIP(_ context.Context, name string) (string, error) {
 	f.node = name
 	return f.nodeIP, f.nodeIPErr

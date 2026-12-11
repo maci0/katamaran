@@ -72,6 +72,13 @@ type App struct {
 	// TransientLevel log escalation; reset on the first success.
 	readinessFailures atomic.Int64
 
+	// readyzProbe memoizes the last successful NodeExists result
+	// (readyzCacheTTL). readyzOKAt is zero until the first success;
+	// failures are never cached, so an outage is reported on the
+	// next probe.
+	readyzStateMu sync.Mutex
+	readyzOKAt    time.Time
+
 	// namespaces bounds every namespace-scoped read and migration to the
 	// operator's allowlist. The zero value (empty allowlist) is
 	// unrestricted; see newNamespaceScope.

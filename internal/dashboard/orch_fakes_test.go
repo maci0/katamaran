@@ -165,6 +165,8 @@ type stubDiscoverer struct {
 	nodes    []orchestrator.NodeInfo
 	podsErr  error
 	nodesErr error
+	// nodeExistsCalls counts NodeExists probes (readyz cache test).
+	nodeExistsCalls int
 }
 
 func (s *stubDiscoverer) ListKataPods(_ context.Context) ([]orchestrator.PodInfo, error) {
@@ -186,6 +188,13 @@ func (s *stubDiscoverer) LookupPodNode(_ context.Context, namespace, name string
 		}
 	}
 	return "", fmt.Errorf("pod %s/%s not found: %w", namespace, name, orchestrator.ErrPodNotFound)
+}
+func (s *stubDiscoverer) NodeExists(_ context.Context) (bool, error) {
+	s.nodeExistsCalls++
+	if s.nodesErr != nil {
+		return false, s.nodesErr
+	}
+	return len(s.nodes) > 0, nil
 }
 func (s *stubDiscoverer) LookupNodeInternalIP(_ context.Context, name string) (string, error) {
 	for _, n := range s.nodes {
