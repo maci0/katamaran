@@ -327,7 +327,10 @@ elif [[ "${CNI}" == "flannel" ]]; then
     # Download the pinned release asset and verify its sha256 before
     # applying: a republished asset with different bytes fails here
     # instead of deploying different CNI code.
-    flannel_tmp=$(mktemp)
+    # Explicit template + TMPDIR, like every other mktemp in this script:
+    # bare mktemp relies on the tool defaulting to $TMPDIR//tmp, which BSD
+    # mktemp without -t does not honor the same way (macOS is the TCG host).
+    flannel_tmp=$(mktemp "${TMPDIR:-/tmp}/katamaran-flannel.XXXXXX")
     curl -fsSL -o "${flannel_tmp}" "https://github.com/flannel-io/flannel/releases/download/${FLANNEL_VERSION}/kube-flannel.yml"
     flannel_hash=$(sha256_file "${flannel_tmp}")
     if [[ "${flannel_hash}" != "${FLANNEL_MANIFEST_SHA256}" ]]; then
@@ -414,29 +417,40 @@ if [[ "${TCG}" == "true" ]]; then
     TCG_WRAPPER=$(mktemp "${TMPDIR:-/tmp}/katamaran-tcg.XXXXXX.sh")
     if is_arm64 "${NODE_ARCH}"; then
         # aarch64: rewrite accel, gic-version, and cpu for TCG compatibility.
+        # POSIX sh, not bash: the wrapper runs on the node, and kind nodes
+        # are Alpine (busybox sh, no bash unless kata-deploy adds it) --
+        # see lib.sh node_exec. Rebuild argv with shift/set -- instead of
+        # a bash array, and sed instead of ${arg//...} substitution.
         cat > "${TCG_WRAPPER}" <<'EOF'
-#!/bin/bash
-args=()
+#!/bin/sh
 for arg in "$@"; do
-    arg="${arg//accel=kvm/accel=tcg}"
-    arg="${arg//gic-version=host/gic-version=max}"
+    shift
+    case "$arg" in
+        *accel=kvm*) arg=$(printf '%s' "$arg" | sed 's/accel=kvm/accel=tcg/g') ;;
+    esac
+    case "$arg" in
+        *gic-version=host*) arg=$(printf '%s' "$arg" | sed 's/gic-version=host/gic-version=max/g') ;;
+    esac
     if [ "$arg" = "host," ] || [ "$arg" = "host" ]; then
-        arg="${arg//host/max}"
+        arg=$(printf '%s' "$arg" | sed 's/host/max/g')
     fi
-    args+=("$arg")
+    set -- "$@" "$arg"
 done
-exec "${0}.real" "${args[@]}"
+exec "${0}.real" "$@"
 EOF
     else
         # x86_64: only swap the accelerator; cpu host and other flags work as-is.
+        # POSIX sh for the same node reason as the aarch64 wrapper above.
         cat > "${TCG_WRAPPER}" <<'EOF'
-#!/bin/bash
-args=()
+#!/bin/sh
 for arg in "$@"; do
-    arg="${arg//accel=kvm/accel=tcg}"
-    args+=("$arg")
+    shift
+    case "$arg" in
+        *accel=kvm*) arg=$(printf '%s' "$arg" | sed 's/accel=kvm/accel=tcg/g') ;;
+    esac
+    set -- "$@" "$arg"
 done
-exec "${0}.real" "${args[@]}"
+exec "${0}.real" "$@"
 EOF
     fi
     # macOS (the documented TCG host) ships BSD sed, whose -i requires a

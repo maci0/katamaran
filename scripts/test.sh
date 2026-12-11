@@ -25,7 +25,8 @@
 #  21. migrate.sh fails when the destination job wait fails
 #  22. migrate.sh waits for each job's full activeDeadlineSeconds
 #  23. Shell scripts have valid syntax (bash -n)
-#  24. Required project files exist
+#  24. e2e.sh TCG QEMU wrappers are POSIX sh (node-side, busybox) and rewrite args
+#  25. Required project files exist
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -522,6 +523,34 @@ while IFS= read -r script; do
         fail "${name} has syntax errors"
     fi
 done < <(printf '%s\n' "${SCRIPT_DIR}"/*.sh "${PROJECT_ROOT}/deploy/migrate.sh" | sort)
+
+# The TCG wrappers e2e.sh generates are installed as the QEMU binary on the
+# node and executed there. Kind nodes are Alpine (busybox sh, no bash), so
+# bash arrays/${arg//...} in the wrapper fail at VM boot, not at authoring
+# time -- extract both heredocs and run them under sh against a stub .real.
+echo "--- e2e.sh TCG wrapper (POSIX sh) ---"
+WRAPPER_DIR="$(mktemp -d "${TMPDIR:-/tmp}/katamaran-wrapper.XXXXXX")"
+# shellcheck disable=SC2016
+# (stub body is literal text for the wrapper's sh, not this script)
+printf '#!/bin/sh\ni=1; for a in "$@"; do echo "arg$i=$a"; i=$((i+1)); done\n' > "${WRAPPER_DIR}/qemu.real"
+chmod +x "${WRAPPER_DIR}/qemu.real"
+WRAPPER_COUNT=0
+while IFS= read -r start; do
+    WRAPPER_COUNT=$((WRAPPER_COUNT + 1))
+    sed -n "$((start + 1)),/^EOF$/p" "${SCRIPT_DIR}/e2e.sh" | sed '$d' > "${WRAPPER_DIR}/qemu"
+    chmod +x "${WRAPPER_DIR}/qemu"
+    if sh -n "${WRAPPER_DIR}/qemu" 2>/dev/null \
+        && grep -q '^#!/bin/sh' "${WRAPPER_DIR}/qemu" \
+        && [[ "$(sh "${WRAPPER_DIR}/qemu" -machine virt,accel=kvm,gic-version=host -cpu host 2>/dev/null)" == *"arg2=virt,accel=tcg"* ]]; then
+        pass "e2e.sh TCG wrapper #${WRAPPER_COUNT} runs under sh and rewrites accel=kvm"
+    else
+        fail "e2e.sh TCG wrapper #${WRAPPER_COUNT} is not POSIX sh or does not rewrite accel=kvm"
+    fi
+done < <(grep -n 'TCG_WRAPPER}" <<' "${SCRIPT_DIR}/e2e.sh" | cut -d: -f1)
+if [[ ${WRAPPER_COUNT} -ne 2 ]]; then
+    fail "expected 2 TCG wrappers in e2e.sh (arm64 + x86_64), found ${WRAPPER_COUNT}"
+fi
+rm -rf "${WRAPPER_DIR}"
 
 # --- 4. Required files ---
 echo "--- Required files ---"
