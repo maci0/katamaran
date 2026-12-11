@@ -140,6 +140,15 @@ func sourcePodString(req Request) string {
 	return req.SourcePod.Namespace + "/" + req.SourcePod.Name
 }
 
+// clockOrReal returns the native clock reading, tolerating zero-value
+// natives built without newFromClient.
+func (n *native) clockOrReal() time.Time {
+	if n.clock != nil {
+		return n.clock()
+	}
+	return time.Now()
+}
+
 // inflightForSourcePod reports the ID of a still-running migration for
 // req.SourcePod, if any. Both the name and the namespace label must match:
 // Jobs from every namespace land in the same Job namespace, so a name-only
@@ -181,7 +190,7 @@ func (n *native) inflightForSourcePod(ctx context.Context, req Request) (Migrati
 		// fresh migration ID: that is exactly the duplicate this prevents.
 		return "", false, fmt.Errorf("list jobs for source pod %s/%s: %w", podNamespace, podName, err)
 	}
-	now := time.Now()
+	now := n.clockOrReal()
 	for i := range jobs.Items {
 		job := &jobs.Items[i]
 		if TerminalJobCondition(job) != "" {

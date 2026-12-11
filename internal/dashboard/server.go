@@ -220,7 +220,7 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer, mode s
 		slog.Info("Namespace allowlist active", "namespaces", namespaces.names())
 	}
 
-	app := &App{startTime: time.Now(), allowedImage: allowedImage, namespaces: namespaces}
+	app := &App{startTime: time.Now(), allowedImage: allowedImage, namespaces: namespaces, ids: generateID, clock: time.Now}
 
 	// The dashboard needs a Kubernetes connection: try in-cluster
 	// service-account creds first, then a kubeconfig-loaded client (handy
@@ -248,7 +248,7 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer, mode s
 
 	srv := &http.Server{
 		Addr:              *addr,
-		Handler:           requestLogger(recoverMiddleware(securityHeaders(csrfCheck(mux)))),
+		Handler:           app.requestLogger(recoverMiddleware(securityHeaders(csrfCheck(mux)))),
 		ReadHeaderTimeout: httpReadHeaderTimeout,
 		ReadTimeout:       httpReadTimeout,
 		WriteTimeout:      httpWriteTimeout,
@@ -594,7 +594,7 @@ func (a *App) handleStatus(w http.ResponseWriter, r *http.Request) {
 		// Round, don't truncate: the badge reads "0s" for the whole first
 		// second of a migration and then jumps, and the same truncation
 		// made a process up for 1.9s report one second of uptime.
-		elapsedSeconds = wholeSeconds(time.Since(migrationStart))
+		elapsedSeconds = wholeSeconds(a.clockOrReal().Sub(migrationStart))
 	}
 
 	a.loadgenMutex.Lock()
@@ -607,7 +607,7 @@ func (a *App) handleStatus(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, r, http.StatusOK, StatusResponse{
 		Version:                 buildinfo.Version,
-		UptimeSeconds:           wholeSeconds(time.Since(a.startTime)),
+		UptimeSeconds:           wholeSeconds(a.clockOrReal().Sub(a.startTime)),
 		Migrating:               status,
 		MigrationID:             migrationID,
 		MigrationElapsedSeconds: elapsedSeconds,

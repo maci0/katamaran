@@ -1018,8 +1018,16 @@ func TestShouldPatchStatusUpdate(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := shouldPatchStatusUpdate(tc.u, tc.lastPatched, tc.lastPatchAt); got != tc.want {
+			got := shouldPatchStatusUpdate(tc.u, now, tc.lastPatched, tc.lastPatchAt)
+			if got != tc.want {
 				t.Fatalf("shouldPatchStatusUpdate = %v, want %v", got, tc.want)
+			}
+			// The decision must be a pure function of its inputs: it takes
+			// the caller's clock reading instead of reading the wall clock
+			// itself, so a scheduler stall between two identical calls in a
+			// replayed dispatch cannot flip the coalescing outcome.
+			if again := shouldPatchStatusUpdate(tc.u, now, tc.lastPatched, tc.lastPatchAt); again != got {
+				t.Fatalf("shouldPatchStatusUpdate not deterministic: first %v, repeat %v", got, again)
 			}
 		})
 	}

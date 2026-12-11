@@ -79,6 +79,24 @@ type App struct {
 	// readyz also returns 503 until orch is set.
 	orch orchestrator.Orchestrator
 
+	// ids mints dashboard correlation/migration IDs (request IDs, the
+	// /api/migrate migration ID). Production wiring (main) sets generateID
+	// (crypto/rand: these name cluster-visible work and must not collide
+	// across concurrent migrations). A replay substitutes a scripted
+	// counter so the same request stream produces byte-identical IDs and
+	// log lines instead of depending on OS entropy the simulator cannot
+	// virtualize. Same seam shape as orchestrator.native.ids.
+	ids func() string
+
+	// clock is the wall clock handleMigrate/runOrchestrator timing and
+	// /api/status elapsed fields run on. Production uses time.Now. A
+	// replay substitutes a scripted reading so migrationStart, the
+	// progress-log throttle, history StartedAt/CompletedAt stamps and
+	// MigrationElapsedSeconds are reproducible instead of depending on
+	// real elapsed time. Same seam shape as ids above; monotonicity of
+	// the production clock is preserved (see setMigrationResult).
+	clock func() time.Time
+
 	// discoverer backs pod/node dropdowns and pod-mode request resolution.
 	// Nil means pod-picker endpoints and pod-mode request resolution are unavailable.
 	discoverer orchestrator.Discoverer

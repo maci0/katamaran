@@ -31,6 +31,15 @@ func isAPIPath(path string) bool {
 	return path == "/api" || strings.HasPrefix(path, "/api/")
 }
 
+// newID mints a dashboard ID through the App's injected source,
+// tolerating zero-value Apps built without main's wiring.
+func (a *App) newID() string {
+	if a.ids != nil {
+		return a.ids()
+	}
+	return generateID()
+}
+
 // generateID returns a random 16-character hex string suitable for
 // request and migration correlation IDs.
 func generateID() string {
@@ -41,6 +50,20 @@ func generateID() string {
 		panic("crypto/rand.Read failed: " + err.Error())
 	}
 	return hex.EncodeToString(b[:])
+}
+
+// requestLogger wraps an http.Handler on the production clock; see
+// requestLoggerWithClock for the injectable seam.
+func requestLogger(next http.Handler) http.Handler {
+	return requestLoggerWithClock(next, time.Now, generateID)
+}
+
+// requestLogger is the App-scoped production handler: IDs come from
+// the App's injected source (generateID unless a replay scripts it)
+// and durations from the wall clock. Existing tests keep calling
+// the package-level requestLogger above.
+func (a *App) requestLogger(next http.Handler) http.Handler {
+	return requestLoggerWithClock(next, time.Now, a.newID)
 }
 
 // responseWriter wraps http.ResponseWriter to capture the status code and
@@ -98,16 +121,20 @@ func validRequestID(id string) bool {
 	return true
 }
 
-// requestLogger wraps an http.Handler to log each request at completion.
-// It propagates the X-Request-Id header from the client or generates one,
-// enabling correlation across log entries for the same request.
-func requestLogger(next http.Handler) http.Handler {
+// requestLoggerWithClock is the requestLogger core on injected seams:
+// the per-request duration metric and slow-request decision read from
+// clock instead of the wall clock, and a missing/invalid X-Request-Id is
+// minted by newID instead of crypto/rand directly, so a replayed request
+// stream records identical durations and response headers. Production
+// passes time.Now and generateID. It propagates a valid client-supplied
+// X-Request-Id unchanged.
+func requestLoggerWithClock(next http.Handler, clock func() time.Time, newID func() string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		start := time.Now()
+		start := clock()
 
 		reqID := r.Header.Get("X-Request-Id")
 		if !validRequestID(reqID) {
-			reqID = generateID()
+			reqID = newID()
 		}
 
 		rw := &responseWriter{ResponseWriter: w, status: http.StatusOK}
@@ -119,7 +146,7 @@ func requestLogger(next http.Handler) http.Handler {
 		if isObservabilityPath(r.URL.Path) {
 			return
 		}
-		duration := time.Since(start)
+		duration := clock().Sub(start)
 		recordHTTPRequest(rw.status, duration)
 		slow := duration >= slowRequestThreshold
 		failed := rw.status >= http.StatusInternalServerError

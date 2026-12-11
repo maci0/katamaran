@@ -80,6 +80,16 @@ func formToOrchestratorRequest(r *http.Request, podMode bool, resolvedSrcNode, r
 	return req
 }
 
+// clockOrReal returns the App clock reading (time.Now unless a replay
+// scripts it), preserving the monotonic reading production relies
+// on for DurationMS arithmetic.
+func (a *App) clockOrReal() time.Time {
+	if a.clock != nil {
+		return a.clock()
+	}
+	return time.Now()
+}
+
 // handleMigrate processes a form POST to start a new migration.
 func (a *App) handleMigrate(w http.ResponseWriter, r *http.Request) {
 	// parseFormPOST rejects non-form content types early. Without that check,
@@ -299,9 +309,9 @@ func (a *App) handleMigrate(w http.ResponseWriter, r *http.Request) {
 	a.migrationLogSeq++
 	a.logBufferWrapped = false
 	a.latestProgress = nil
-	migrationID := generateID()
+	migrationID := a.newID()
 	a.migrationID = migrationID
-	a.migrationStart = time.Now()
+	a.migrationStart = a.clockOrReal()
 	a.migrationsStarted++
 	dashboardMigrationsActive.Add(1)
 	// Use context.Background() so the migration process survives after
@@ -333,7 +343,7 @@ func (a *App) runOrchestrator(ctx context.Context, cancel context.CancelFunc, or
 	if requestID != "" {
 		logger = logger.With("request_id", requestID)
 	}
-	start := time.Now()
+	start := a.clockOrReal()
 	defer func() {
 		if cancel != nil {
 			cancel()
@@ -347,7 +357,7 @@ func (a *App) runOrchestrator(ctx context.Context, cancel context.CancelFunc, or
 		outcome := a.lastMigrationResult
 		a.migrationMutex.Unlock()
 		dashboardMigrationsActive.Add(-1)
-		recordMigrationDuration(time.Since(start), outcome)
+		recordMigrationDuration(a.clockOrReal().Sub(start), outcome)
 	}()
 	defer func() {
 		if rec := recover(); rec != nil {
@@ -397,7 +407,7 @@ func (a *App) runOrchestrator(ctx context.Context, cancel context.CancelFunc, or
 		// line per progressLogInterval; the first marker of a phase, a
 		// terminal phase and any error always log.
 		phaseChanged := u.Phase != lastLoggedPhase
-		progressDue := time.Since(lastProgressLog) >= progressLogInterval
+		progressDue := a.clockOrReal().Sub(lastProgressLog) >= progressLogInterval
 		if phaseChanged || u.Phase.IsTerminal() || u.Error != nil || (u.RAMTotal > 0 && progressDue) {
 			attrs := []any{"orchestrator_id", string(id), "phase", u.Phase}
 			if u.Message != "" {
@@ -417,7 +427,7 @@ func (a *App) runOrchestrator(ctx context.Context, cancel context.CancelFunc, or
 			}
 			lastLoggedPhase = u.Phase
 			if u.RAMTotal > 0 && !u.Phase.IsTerminal() {
-				lastProgressLog = time.Now()
+				lastProgressLog = a.clockOrReal()
 			}
 		}
 		if u.RAMTotal > 0 || u.Phase == orchestrator.PhaseSucceeded {
@@ -485,7 +495,7 @@ func (a *App) runOrchestrator(ctx context.Context, cancel context.CancelFunc, or
 			terminalErr = u.Error
 		}
 	}
-	elapsed := time.Since(start).Round(time.Millisecond)
+	elapsed := a.clockOrReal().Sub(start).Round(time.Millisecond)
 	switch terminal {
 	case orchestrator.PhaseSucceeded:
 		a.setMigrationResult("success", "")
@@ -659,7 +669,7 @@ func (a *App) setMigrationResult(result, errMsg string) {
 	// measured: t.UTC() strips it, and a stripped instant makes Sub fall back
 	// to wall-clock arithmetic, so an NTP step or manual change mid-migration
 	// would record a negative or inflated DurationMS in the history.
-	completedAt := time.Now()
+	completedAt := a.clockOrReal()
 	durationMS := completedAt.Sub(a.migrationStart).Milliseconds()
 	entry := MigrationHistoryEntry{
 		MigrationID: a.migrationID,

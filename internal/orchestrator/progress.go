@@ -164,7 +164,7 @@ func (n *native) tailProgress(ctx context.Context, id MigrationID, run *nativeRu
 				if !send(StatusUpdate{
 					ID:                id,
 					Phase:             PhaseTransferring,
-					When:              time.Now(),
+					When:              n.clockOrReal(),
 					Message:           msg,
 					AppliedDowntimeMS: applied,
 					RTTMS:             rttMS,
@@ -185,7 +185,7 @@ func (n *native) tailProgress(ctx context.Context, id MigrationID, run *nativeRu
 				if !send(StatusUpdate{
 					ID:      id,
 					Phase:   ph,
-					When:    time.Now(),
+					When:    n.clockOrReal(),
 					Message: "source reported " + string(ph),
 				}) {
 					done = true
@@ -202,7 +202,7 @@ func (n *native) tailProgress(ctx context.Context, id MigrationID, run *nativeRu
 			if !send(StatusUpdate{
 				ID:             id,
 				Phase:          PhaseTransferring,
-				When:           time.Now(),
+				When:           n.clockOrReal(),
 				Message:        "status=" + fields["status"],
 				RAMTransferred: parseInt64(fields["ram_transferred"]),
 				RAMTotal:       parseInt64(fields["ram_total"]),
@@ -260,7 +260,7 @@ func phaseFromMarker(s string) (StatusPhase, bool) {
 // source pod's log. To close that gap we do one synchronous final scrape
 // here when the result hasn't been captured yet.
 func (n *native) succeededUpdate(ctx context.Context, id MigrationID, run *nativeRun) StatusUpdate {
-	u := StatusUpdate{ID: id, Phase: PhaseSucceeded, When: time.Now()}
+	u := StatusUpdate{ID: id, Phase: PhaseSucceeded, When: n.clockOrReal()}
 	run.resultMu.Lock()
 	captured := run.resultCaptured
 	if captured {

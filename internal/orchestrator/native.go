@@ -58,8 +58,18 @@ type native struct {
 	// podWaitTimeout is atomic: SetPodWaitTimeout (mgr startup) and
 	// waitForJobPod (in-flight Applies) have no ordering guarantee, so a
 	// plain Duration field would race if the setter ever moved later.
-	podWaitTimeout atomic.Int64 // nanoseconds
+	podWaitTimeout atomic.Int64 // nanoseconds; default for firstSourcePod; overridden by Request.PodWaitTimeoutSeconds
 	ids            idSource     // migration ID minting; newID unless a test injects one
+	// clock is the wall clock inflightForSourcePod's deadline expiry and
+	// every StatusUpdate.When stamp (Apply, poll, tailProgress) run on.
+	// Production uses time.Now (virtualized by testing/synctest in
+	// replay_test.go, so no substitution is needed there); a non-synctest
+	// replay with a scripted Job fixture substitutes a fixed reading,
+	// making the expired/not-expired guard decision and every emitted
+	// stamp byte-identical across replays instead of leaking real elapsed
+	// time into persisted CR status. Same seam shape as ids above and
+	// controller.Reconciler.now.
+	clock func() time.Time
 
 	mu       sync.Mutex
 	inflight map[MigrationID]*nativeRun
@@ -161,6 +171,7 @@ func newFromClient(c kubernetes.Interface) *native {
 		client:    c,
 		namespace: DefaultJobNamespace,
 		ids:       newID,
+		clock:     time.Now,
 		inflight:  map[MigrationID]*nativeRun{},
 	}
 	n.podWaitTimeout.Store(int64(defaultPodWaitTimeout))
@@ -236,7 +247,7 @@ func (n *native) Apply(ctx context.Context, req Request) (MigrationID, error) {
 	// no goroutines behind (the phase sequence stays submitted-first).
 	var staged []StatusUpdate
 	emitStarting := func(p StatusPhase) {
-		staged = append(staged, StatusUpdate{ID: id, Phase: p, When: time.Now()})
+		staged = append(staged, StatusUpdate{ID: id, Phase: p, When: n.clockOrReal()})
 	}
 	if req.ReplayCmdline {
 		// Source captures /proc/<qemu>/cmdline locally so it can compute
@@ -357,7 +368,7 @@ func (n *native) startRun(id MigrationID, srcName, destName string, req Request,
 	n.inflight[id] = run
 	n.mu.Unlock()
 
-	run.updates <- StatusUpdate{ID: id, Phase: PhaseSubmitted, When: time.Now()}
+	run.updates <- StatusUpdate{ID: id, Phase: PhaseSubmitted, When: n.clockOrReal()}
 	for _, u := range staged {
 		run.updates <- u
 	}
@@ -386,7 +397,7 @@ func (n *native) stageThenStartDest(ctx context.Context, id MigrationID, run *na
 			slog.Error("Failed to clean up source job after dest staging failure", "migration_id", id, "source_job", run.srcJob, "namespace", n.namespace, "error", cleanupErr)
 			err = errors.Join(err, fmt.Errorf("clean up source job %s: %w", run.srcJob, cleanupErr))
 		}
-		run.send(StatusUpdate{ID: id, Phase: PhaseFailed, When: time.Now(), Error: err})
+		run.send(StatusUpdate{ID: id, Phase: PhaseFailed, When: n.clockOrReal(), Error: err})
 	}
 	defer func() {
 		if rec := recover(); rec != nil {
@@ -419,7 +430,7 @@ func (n *native) stageThenStartDest(ctx context.Context, id MigrationID, run *na
 		// source Job out from under a live migration.
 		slog.Info("Destination job already present, resuming against it", "migration_id", id, "source_pod", srcPod, "dest_job", destJob.Name, "namespace", n.namespace)
 	}
-	run.send(StatusUpdate{ID: id, Phase: PhaseDestStarting, When: time.Now()})
+	run.send(StatusUpdate{ID: id, Phase: PhaseDestStarting, When: n.clockOrReal()})
 	slog.Info("Replay-from-pod wired; destination job created", "migration_id", id, "source_pod", srcPod, "dest_job", destJob.Name, "namespace", n.namespace)
 }
 
@@ -689,7 +700,7 @@ func (n *native) poll(ctx context.Context, id MigrationID, run *nativeRun) {
 		select {
 		case <-ctx.Done():
 			slog.Warn("Migration poll canceled", "migration_id", id, "source_job", run.srcJob, "dest_job", run.destJob, "error", ctx.Err())
-			run.send(StatusUpdate{ID: id, Phase: PhaseFailed, When: time.Now(), Error: ctx.Err()})
+			run.send(StatusUpdate{ID: id, Phase: PhaseFailed, When: n.clockOrReal(), Error: ctx.Err()})
 			return
 		case <-ticker.C:
 			// Both Gets are watch-cache reads of independent objects; issuing
@@ -721,7 +732,7 @@ func (n *native) poll(ctx context.Context, id MigrationID, run *nativeRun) {
 					attrs := []any{"migration_id", id, "source_job", run.srcJob, "dest_job", run.destJob}
 					attrs = append(attrs, jobConditionAttrs(cond)...)
 					slog.Error("Migration destination job failed", attrs...)
-					run.send(StatusUpdate{ID: id, Phase: PhaseFailed, When: time.Now(), Error: jobFailedError("dest job failed", cond)})
+					run.send(StatusUpdate{ID: id, Phase: PhaseFailed, When: n.clockOrReal(), Error: jobFailedError("dest job failed", cond)})
 					return
 				}
 			} else if !apierrors.IsNotFound(destErr) {
@@ -735,7 +746,7 @@ func (n *native) poll(ctx context.Context, id MigrationID, run *nativeRun) {
 			if srcErr != nil {
 				if apierrors.IsNotFound(srcErr) {
 					slog.Error("Migration source job disappeared", "migration_id", id, "source_job", run.srcJob, "dest_job", run.destJob)
-					run.send(StatusUpdate{ID: id, Phase: PhaseFailed, When: time.Now(), Error: errors.New("source job disappeared")})
+					run.send(StatusUpdate{ID: id, Phase: PhaseFailed, When: n.clockOrReal(), Error: errors.New("source job disappeared")})
 					return
 				}
 				srcStatusErrors++
@@ -745,22 +756,22 @@ func (n *native) poll(ctx context.Context, id MigrationID, run *nativeRun) {
 			srcStatusErrors = 0
 			if srcCond, ok := LatestTerminalJobCondition(srcJob); ok && srcCond.Type == batchv1.JobFailed {
 				if sourceFailedAt.IsZero() {
-					sourceFailedAt = time.Now()
+					sourceFailedAt = n.clockOrReal()
 					attrs := []any{"migration_id", id, "source_job", run.srcJob, "dest_job", run.destJob, "grace", sourceFailGrace}
 					attrs = append(attrs, jobConditionAttrs(srcCond)...)
 					slog.Warn("Migration source job failed; waiting for destination grace window", attrs...)
 				}
-				if time.Since(sourceFailedAt) > sourceFailGrace {
+				if n.clockOrReal().Sub(sourceFailedAt) > sourceFailGrace {
 					attrs := []any{"migration_id", id, "source_job", run.srcJob, "dest_job", run.destJob, "grace", sourceFailGrace}
 					attrs = append(attrs, jobConditionAttrs(srcCond)...)
 					slog.Error("Migration source job failed and destination did not complete", attrs...)
-					run.send(StatusUpdate{ID: id, Phase: PhaseFailed, When: time.Now(), Error: jobFailedError("source job failed and dest did not complete within grace window", srcCond)})
+					run.send(StatusUpdate{ID: id, Phase: PhaseFailed, When: n.clockOrReal(), Error: jobFailedError("source job failed and dest did not complete within grace window", srcCond)})
 					return
 				}
 				continue // give dest time to land RESUME and exit 0
 			}
 			if !announcedTransferring && (srcJob.Status.Active > 0 || (srcJob.Status.Ready != nil && *srcJob.Status.Ready > 0)) {
-				run.send(StatusUpdate{ID: id, Phase: PhaseTransferring, When: time.Now()})
+				run.send(StatusUpdate{ID: id, Phase: PhaseTransferring, When: n.clockOrReal()})
 				announcedTransferring = true
 			}
 		}

@@ -217,6 +217,14 @@ type Reconciler struct {
 
 	pending *pendingAdoptionRegistry // ReplicaSet UIDs in source-deleted-adoption-pending window; consulted by webhook
 
+	// now is the wall clock every status stamp and elapsed-duration metric
+	// in dispatch runs on. It defaults to time.Now; a replayed dispatch
+	// script substitutes a scripted clock so coalescing decisions and
+	// persisted startedAt/completedAt are byte-identical across replays
+	// instead of depending on how long the scheduler stalled between
+	// updates. Same seam as pending.now and orchestrator's native.ids.
+	now func() time.Time
+
 	// finalizerErrs counts consecutive addFinalizer failures per Migration.
 	// Entries are pruned every pass (see reconcileAll), so it stays bounded by
 	// the number of Migrations lacking our finalizer.
@@ -230,6 +238,16 @@ type Reconciler struct {
 // Migrations beyond the cap stay untracked and are picked up by a later
 // poll once a slot frees, so the cap delays rather than drops work.
 const maxConcurrentMigrations = 32
+
+// clock returns the reconciler's wall clock, tolerating zero-value
+// Reconcilers built as struct literals (tests, ShouldDenyPodCreate-only
+// webhook receivers) that never passed through NewReconciler.
+func (r *Reconciler) clock() time.Time {
+	if r.now != nil {
+		return r.now()
+	}
+	return time.Now()
+}
 
 type track struct {
 	cancel context.CancelFunc
@@ -252,6 +270,7 @@ func NewReconciler(dyn dynamic.Interface, kube kubernetes.Interface, orch orches
 		tracking:      map[types.NamespacedName]*track{},
 		workers:       make(chan struct{}, maxConcurrentMigrations),
 		pending:       newPendingAdoptionRegistry(),
+		now:           time.Now,
 		finalizerErrs: map[types.NamespacedName]int{},
 	}
 }
@@ -532,7 +551,7 @@ func (r *Reconciler) resolveSourcePodDiscovery(ctx, discoveryCtx context.Context
 }
 
 func (r *Reconciler) dispatch(ctx context.Context, key types.NamespacedName, obj *unstructured.Unstructured) {
-	start := time.Now()
+	start := r.clock()
 	mInflight.Add(1)
 	defer mInflight.Add(-1)
 	defer r.untrack(key)
@@ -629,7 +648,7 @@ func (r *Reconciler) dispatch(ctx context.Context, key types.NamespacedName, obj
 			}
 			loggedPhase = u.Phase
 		}
-		if shouldPatchStatusUpdate(u, lastPatched, lastPatchAt) {
+		if shouldPatchStatusUpdate(u, r.clock(), lastPatched, lastPatchAt) {
 			var patchErr error
 			if u.Phase.IsTerminal() {
 				patchErr = r.patchStatusUpdateRetry(ctx, key, u, errStr)
@@ -638,7 +657,7 @@ func (r *Reconciler) dispatch(ctx context.Context, key types.NamespacedName, obj
 			}
 			if patchErr == nil {
 				lastPatched = u.Phase
-				lastPatchAt = time.Now()
+				lastPatchAt = r.clock()
 			}
 		}
 		lastPhase = string(u.Phase)
@@ -649,10 +668,10 @@ func (r *Reconciler) dispatch(ctx context.Context, key types.NamespacedName, obj
 	switch lastPhase {
 	case string(orchestrator.PhaseSucceeded):
 		mSucceeded.Add(1)
-		recordMigrationOutcome(time.Since(start), "success")
+		recordMigrationOutcome(r.clock().Sub(start), "success")
 	case string(orchestrator.PhaseFailed):
 		mFailed.Add(1)
-		recordMigrationOutcome(time.Since(start), "error")
+		recordMigrationOutcome(r.clock().Sub(start), "error")
 	default:
 		mWatchLost.Add(1)
 		msg := "watch closed without terminal status"
@@ -662,7 +681,7 @@ func (r *Reconciler) dispatch(ctx context.Context, key types.NamespacedName, obj
 		lastError = msg
 		r.patchStatusTerminal(ctx, key, string(id), string(orchestrator.PhaseFailed), msg, "")
 	}
-	attrs := []any{"migration", key.String(), "migration_id", id, "final_phase", lastPhase, "elapsed", time.Since(start).Round(time.Microsecond)}
+	attrs := []any{"migration", key.String(), "migration_id", id, "final_phase", lastPhase, "elapsed", r.clock().Sub(start).Round(time.Microsecond)}
 	if lastMessage != "" {
 		attrs = append(attrs, "message", lastMessage)
 	}
@@ -1340,7 +1359,7 @@ func (r *Reconciler) patchStatusUpdateRetry(ctx context.Context, key types.Names
 	ctx, cancel := context.WithTimeout(ctx, statusPatchTimeout)
 	defer cancel()
 	if u.When.IsZero() {
-		u.When = time.Now()
+		u.When = r.clock()
 	}
 	var err error
 	for attempt := 0; attempt < statusPatchAttempts; attempt++ {
@@ -1374,7 +1393,7 @@ func (r *Reconciler) patchFailedStatus(ctx context.Context, key types.Namespaced
 func (r *Reconciler) patchFailedStatusTimed(ctx context.Context, key types.NamespacedName, migrationID, message, errStr string, start time.Time) {
 	if err := r.patchStatusRetry(ctx, key, migrationID, string(orchestrator.PhaseFailed), message, errStr); err == nil {
 		mFailed.Add(1)
-		recordMigrationOutcome(time.Since(start), "error")
+		recordMigrationOutcome(r.clock().Sub(start), "error")
 	}
 }
 
@@ -1391,14 +1410,17 @@ const progressPatchInterval = 10 * time.Second
 // phase transitions, error-bearing updates, and one-shot downtime facts are
 // always patched; within a phase only RAM-progress refreshes are throttled to
 // one per progressPatchInterval.
-func shouldPatchStatusUpdate(u orchestrator.StatusUpdate, lastPatched orchestrator.StatusPhase, lastPatchAt time.Time) bool {
+// now is the caller's clock reading, passed in rather than read here:
+// the decision is a pure function of (u, now, lastPatched, lastPatchAt),
+// so a replayed update stream coalesces identically every run.
+func shouldPatchStatusUpdate(u orchestrator.StatusUpdate, now time.Time, lastPatched orchestrator.StatusPhase, lastPatchAt time.Time) bool {
 	if u.Phase.IsTerminal() || u.Phase != lastPatched {
 		return true
 	}
 	if u.Error != nil || u.AppliedDowntimeMS > 0 || u.DowntimeMS > 0 {
 		return true // durable one-shot facts, not just RAM counters
 	}
-	return time.Since(lastPatchAt) >= progressPatchInterval
+	return now.Sub(lastPatchAt) >= progressPatchInterval
 }
 
 // patchStatusUpdate issues a JSON merge patch against the Migration's status
@@ -1439,14 +1461,14 @@ func (r *Reconciler) patchStatusUpdate(ctx context.Context, key types.Namespaced
 	if u.Phase == orchestrator.PhaseSubmitted {
 		startedAt := u.When
 		if startedAt.IsZero() {
-			startedAt = time.Now()
+			startedAt = r.clock()
 		}
 		status["startedAt"] = startedAt.UTC().Format(time.RFC3339)
 	}
 	if u.Phase == orchestrator.PhaseSucceeded || u.Phase == orchestrator.PhaseFailed {
 		completedAt := u.When
 		if completedAt.IsZero() {
-			completedAt = time.Now()
+			completedAt = r.clock()
 		}
 		status["completedAt"] = completedAt.UTC().Format(time.RFC3339)
 	}
