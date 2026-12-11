@@ -23,6 +23,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // sandboxUUIDRe restricts sandbox identifiers to characters that cannot have
@@ -580,6 +582,12 @@ func newInClusterAPIClient() (*inClusterAPIClient, error) {
 // as a transient failure and aborts the call immediately (no retry): the
 // retry budget is reserved for the "Pod exists but has no IP yet" race.
 func LookupPodIP(ctx context.Context, ns, name string) (string, error) {
+	// NFC-canonicalize at the wire boundary: the URL path below is
+	// percent-encoded verbatim, so an NFD spelling (e.g. a --pod-name
+	// rendered before the orchestrator's NFC canonicalization existed)
+	// addresses a different byte string than the apiserver's NFC object
+	// name and 404s. Mirrors parsePodRef's return normalization.
+	ns, name = norm.NFC.String(ns), norm.NFC.String(name)
 	host, port, err := resolveAPIServerHostPort()
 	if err != nil {
 		return "", err

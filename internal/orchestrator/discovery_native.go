@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 
+	"golang.org/x/text/unicode/norm"
+
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -87,7 +89,13 @@ func (d *nativeDiscoverer) ListKataNodes(ctx context.Context) ([]NodeInfo, error
 	return out, nil
 }
 
+// NFC-canonicalize lookup keys at this boundary: apiserver object names
+// are NFC, so an NFD spelling from a manual entry (macOS client, CR spec
+// that skipped the controller's own canonicalization) would miss the Get
+// by byte equality. Every caller shares this one implementation, so the
+// normalization lives here rather than in each caller.
 func (d *nativeDiscoverer) LookupPodNode(ctx context.Context, namespace, name string) (string, error) {
+	namespace, name = norm.NFC.String(namespace), norm.NFC.String(name)
 	p, err := d.client.CoreV1().Pods(namespace).Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
 		if apierrors.IsNotFound(err) {
@@ -102,6 +110,7 @@ func (d *nativeDiscoverer) LookupPodNode(ctx context.Context, namespace, name st
 }
 
 func (d *nativeDiscoverer) LookupNodeInternalIP(ctx context.Context, name string) (string, error) {
+	name = norm.NFC.String(name)
 	n, err := d.client.CoreV1().Nodes().Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
 		if apierrors.IsNotFound(err) {
@@ -120,6 +129,7 @@ func (d *nativeDiscoverer) LookupNodeInternalIP(ctx context.Context, name string
 // scheduling constraints, so the auto-select dispatch path does not issue two
 // sequential Gets for the same object.
 func (d *nativeDiscoverer) LookupSourcePod(ctx context.Context, namespace, name string) (SourcePodInfo, error) {
+	namespace, name = norm.NFC.String(namespace), norm.NFC.String(name)
 	p, err := d.client.CoreV1().Pods(namespace).Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
 		return SourcePodInfo{}, fmt.Errorf("get pod %s/%s: %w", namespace, name, err)
@@ -134,6 +144,7 @@ func (d *nativeDiscoverer) LookupSourcePod(ctx context.Context, namespace, name 
 }
 
 func (d *nativeDiscoverer) DeletePod(ctx context.Context, namespace, name string) error {
+	namespace, name = norm.NFC.String(namespace), norm.NFC.String(name)
 	if err := d.client.CoreV1().Pods(namespace).Delete(ctx, name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
 		return err
 	}
@@ -141,6 +152,7 @@ func (d *nativeDiscoverer) DeletePod(ctx context.Context, namespace, name string
 }
 
 func (d *nativeDiscoverer) OrphanAndDeletePod(ctx context.Context, namespace, name string) error {
+	namespace, name = norm.NFC.String(namespace), norm.NFC.String(name)
 	// Remove ownerReferences so the parent controller won't reschedule
 	patch := []byte(`{"metadata":{"ownerReferences":null}}`)
 	if _, err := d.client.CoreV1().Pods(namespace).Patch(ctx, name, types.MergePatchType, patch, metav1.PatchOptions{}); err != nil {

@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -232,5 +233,51 @@ func TestNativeDiscoverer_LookupErrors(t *testing.T) {
 	}
 	if _, err := d.LookupNodeInternalIP(context.Background(), "missing"); err == nil {
 		t.Fatal("expected error for missing node")
+	}
+}
+
+// NFD spellings of NFC apiserver object names must resolve: the
+// discoverer canonicalizes lookup keys, so a caller that skipped the
+// controller-side NFC step still finds the object instead of missing
+// the Get by byte equality.
+func TestNativeDiscoverer_NFDNamesResolve(t *testing.T) {
+	t.Parallel()
+	node := &corev1.Node{
+		ObjectMeta: metav1.ObjectMeta{Name: "caf\u00e9-node"},
+		Status:     corev1.NodeStatus{Addresses: []corev1.NodeAddress{{Type: corev1.NodeInternalIP, Address: "10.0.0.1"}}},
+	}
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "caf\u00e9-ns", Name: "caf\u00e9-pod"},
+		Spec:       corev1.PodSpec{NodeName: "caf\u00e9-node"},
+	}
+	d := &nativeDiscoverer{client: fake.NewSimpleClientset(node, pod)}
+	ip, err := d.LookupNodeInternalIP(context.Background(), "cafe\u0301-node")
+	if err != nil || ip != "10.0.0.1" {
+		t.Fatalf("NFD node lookup = %q, %v; want 10.0.0.1, nil", ip, err)
+	}
+	got, err := d.LookupPodNode(context.Background(), "cafe\u0301-ns", "cafe\u0301-pod")
+	if err != nil || got != "caf\u00e9-node" {
+		t.Fatalf("NFD pod lookup = %q, %v; want NFC node, nil", got, err)
+	}
+	info, err := d.LookupSourcePod(context.Background(), "cafe\u0301-ns", "cafe\u0301-pod")
+	if err != nil || info.Node != "caf\u00e9-node" {
+		t.Fatalf("NFD source-pod lookup = %+v, %v; want NFC node, nil", info, err)
+	}
+	if err := d.DeletePod(context.Background(), "cafe\u0301-ns", "cafe\u0301-pod"); err != nil {
+		t.Fatalf("NFD delete: %v", err)
+	}
+	if _, err := d.LookupPodNode(context.Background(), "caf\u00e9-ns", "caf\u00e9-pod"); err == nil {
+		t.Fatal("pod gone after NFD delete, want error")
+	}
+}
+
+// The byte cap reports its unit: a non-ASCII value over 512 bytes is
+// rejected as a byte overrun, not silently counted in runes.
+func TestValidateSafeArgValueByteCapUnit(t *testing.T) {
+	t.Parallel()
+	v := strings.Repeat("\u00e9", 300) // 300 runes, 600 bytes (NFC)
+	err := ValidateSafeArgValue("field", v)
+	if err == nil || !strings.Contains(err.Error(), "600 bytes") {
+		t.Fatalf("err = %v, want byte-unit overrun", err)
 	}
 }

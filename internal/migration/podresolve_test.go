@@ -516,3 +516,28 @@ func TestResolveAPIServerHostPort(t *testing.T) {
 		})
 	}
 }
+
+// An NFD pod name must address the NFC apiserver object: LookupPodIP
+// canonicalizes ns/name before percent-encoding the URL path, so the
+// wire bytes match the stored name instead of 404ing.
+func TestLookupPodIP_NFDNameCanonicalized(t *testing.T) {
+	// Not t.Parallel(): setupAPIServer mutates package-level vars.
+	var gotPaths []string
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		gotPaths = append(gotPaths, r.URL.EscapedPath())
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":{"podIP":"10.244.0.9"}}`))
+	}
+	setupAPIServer(t, handler)
+	ip, err := LookupPodIP(context.Background(), "cafe\u0301-ns", "cafe\u0301-pod")
+	if err != nil {
+		t.Fatalf("LookupPodIP NFD: %v", err)
+	}
+	if ip != "10.244.0.9" {
+		t.Fatalf("ip = %q, want 10.244.0.9", ip)
+	}
+	want := "/api/v1/namespaces/caf%C3%A9-ns/pods/caf%C3%A9-pod"
+	if len(gotPaths) == 0 || gotPaths[0] != want {
+		t.Fatalf("request path = %v, want first %q (NFC percent-encoded)", gotPaths, want)
+	}
+}

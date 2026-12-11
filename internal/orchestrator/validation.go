@@ -217,7 +217,12 @@ func validateRequestShellArgs(req Request) error {
 	return nil
 }
 
-// MaxSafeArgValueLen caps argument length to prevent buffer bloat.
+// MaxSafeArgValueLen caps argument length in bytes to prevent buffer
+// bloat. Bytes, not runes: the cap guards the rendered Job spec size, and
+// accepted values are ASCII-only (see ValidateSafeArgValue), so for every
+// value that can pass the byte count and the character count coincide; a
+// non-ASCII value over the byte cap reports the byte overrun instead of
+// masquerading as a character-count failure.
 const MaxSafeArgValueLen = 512
 
 func validateRequestArgValues(req Request) error {
@@ -268,7 +273,7 @@ func ValidateSafeArgValue(field, value string) error {
 		return nil
 	}
 	if len(value) > MaxSafeArgValueLen {
-		return fmt.Errorf("%s is too long", field)
+		return fmt.Errorf("%s is too long (%d bytes, max %d)", field, len(value), MaxSafeArgValueLen)
 	}
 	if strings.Contains(value, "..") {
 		return fmt.Errorf("%s contains invalid path traversal", field)
