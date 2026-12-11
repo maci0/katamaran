@@ -355,6 +355,172 @@ type cmdlineRewrite struct {
 	tapIface string
 }
 
+// canonicalCapturedOption returns the QEMU option name a captured token
+// selects, in the single-dash spelling the transform switch matches, plus
+// any glued value ("" when the token is exactly the option). QEMU parses
+// "--opt", "-opt", and "-opt=value" identically, accepts unambiguous
+// abbreviations of long options ("-char" for "-chardev"), and reads a value
+// glued to the option name with no separator ("-chardevfile,..."). The
+// capture is untrusted: matching only the kata-shim's exact "-opt value"
+// spelling lets "--qmp unix:...", "-incoming=migrate" or
+// "-plugin=/tmp/evil.so" sail past the deny/repin rules below into the
+// privileged dest QEMU. Canonicalizing here closes that spelling class;
+// an abbreviation that matches several known options is not canonicalized
+// (QEMU itself rejects ambiguous prefixes) and the caller drops the
+// ambiguous token instead of guessing.
+func canonicalCapturedOption(token string) (name, glued string, isOpt bool) {
+	if len(token) < 2 || token[0] != '-' {
+		return "", "", false
+	}
+	body := token[1:]
+	if strings.HasPrefix(body, "-") {
+		body = body[1:]
+	}
+	if body == "" {
+		return "", "", false
+	}
+	cand, val, hasVal := strings.Cut(body, "=")
+	if !hasVal {
+		cand, val = body, ""
+		for _, known := range capturedOptionNames {
+			if known == cand {
+				return "-" + known, "", true
+			}
+		}
+		// Glued form: "-chardevfile,path=..." — the longest known option
+		// that prefixes the token. Longest-match wins so an exact longer
+		// option listed above (already returned) is never shadowed, and
+		// an unlisted longer option still resolves to its known prefix
+		// rather than falling through verbatim.
+		best := ""
+		for _, known := range capturedOptionNames {
+			if strings.HasPrefix(cand, known) && len(cand) > len(known) && len(known) > len(best) {
+				best = known
+			}
+		}
+		if best != "" {
+			return "-" + best, cand[len(best):], true
+		}
+		// Abbreviated long option: unique prefix of a known option.
+		match := ""
+		for _, known := range capturedOptionNames {
+			if strings.HasPrefix(known, cand) {
+				if match != "" {
+					return "", "", true // ambiguous: caller drops
+				}
+				match = known
+			}
+		}
+		if match != "" {
+			return "-" + match, "", true
+		}
+		return "-" + cand, "", true
+	}
+	// "-opt=value": resolve cand against known names (exact, then unique
+	// prefix, then glued-prefix for "-chardevfile=..." shapes). A unique
+	// prefix match is an abbreviation: QEMU reads "-char=dev" as the
+	// option "-chardev" whose value is the NEXT token ("dev" is part of
+	// the option name, not the value — the capture wrote "-char=dev"
+	// meaning "-chardev <next>"). Returning val="dev" as glued would
+	// splice "dev" in as the value and strand the real value as a bare
+	// positional, so report no glued value for prefix matches and let
+	// the separate-token consumption take the next token.
+	for _, known := range capturedOptionNames {
+		if known == cand {
+			return "-" + known, val, true
+		}
+	}
+	match := ""
+	for _, known := range capturedOptionNames {
+		if strings.HasPrefix(known, cand) {
+			if match != "" {
+				return "", "", true
+			}
+			match = known
+		}
+	}
+	if match != "" {
+		return "-" + match, "", true
+	}
+	best := ""
+	for _, known := range capturedOptionNames {
+		if strings.HasPrefix(cand, known) && len(cand) > len(known) && len(known) > len(best) {
+			best = known
+		}
+	}
+	if best != "" {
+		return "-" + best, cand[len(best):] + "=" + val, true
+	}
+	return "-" + cand, val, true
+}
+
+// capturedOptionNames is every option name the transform switch or deny
+// list matches, plus common value-taking QEMU options whose glued and
+// abbreviated spellings must canonicalize so their values are consumed
+// (not mistaken for positionals). Prefix matching needs the full set:
+// abbreviating "-char" is only safe once every "-char*" option is listed.
+var capturedOptionNames = []string{
+	"daemonize", "incoming", "qmp", "qmp-pretty", "monitor", "netdev", "nic",
+	"device", "chardev", "drive", "object", "fsdev", "virtfs", "kernel",
+	"initrd", "dtb", "bios", "fw_cfg", "append", "pidfile", "D", "trace",
+	"vnc", "display", "gdb", "s", "plugin", "spice", "semihosting-config",
+	"hda", "hdb", "hdc", "hdd", "vda", "vdb", "vdc", "vdd", "sda", "sdb",
+	"sdc", "sdd", "fda", "fdb", "cdrom", "pflash", "blockdev", "serial",
+	"parallel", "tpmdev", "option-rom", "rom", "openfirmware", "prom-env",
+	"ia64-firmware", "audiodev", "tftp", "ftp", "smb", "semihosting",
+	"loadvm", "d", "osk", "S", "nographic", "snapshot", "audio", "net",
+	"chardev-preload",
+	"machine", "cpu", "m", "smp", "name", "boot", "nodefaults", "no-reboot",
+	"no-shutdown", "rtc", "global", "set", "runstate", "action", "watchdog",
+	"sandbox", "r", "icount", "overcommit", "trace-file", "debugcon",
+	"semihosting-cmdline", "semihosting-arg", "smbios", "numa", "realtime",
+	"migration", "balloon", "accel",
+}
+
+// valueTakingCapturedOption reports whether the canonical option consumes
+// the following token as its value in the separate-token spelling. Used to
+// keep an unknown-but-recognized option's value paired after
+// canonicalization: without it "-machine accel=kvm" would emit the value
+// as a bare positional. Options the switch consumes itself never reach
+// the fallthrough, so they need no entry here beyond the deny lists.
+func valueTakingCapturedOption(name string) bool {
+	switch name {
+	case "-machine", "-cpu", "-m", "-smp", "-name", "-boot", "-rtc",
+		"-global", "-set", "-runstate", "-action", "-watchdog", "-sandbox",
+		"-icount", "-overcommit", "-trace-file", "-debugcon",
+		"-semihosting-cmdline", "-semihosting-arg", "-smbios", "-numa",
+		"-realtime", "-migration", "-balloon":
+		return true
+	}
+	return false
+}
+
+// isKnownCapturedOption reports whether the canonical name is a QEMU
+// option this transform explicitly handles or denies. Unknown options
+// keep their original spelling so an unrecognized "-foo=bar" token is
+// sanitized by the belt below instead of being silently respelled.
+func isKnownCapturedOption(name string) bool {
+	for _, known := range capturedOptionNames {
+		if "-"+known == name {
+			return true
+		}
+	}
+	return false
+}
+
+// isNoArgCapturedOption reports whether the canonical option takes no
+// value, so a glued "=value" on it must be discarded rather than spliced
+// in as a stray positional.
+func isNoArgCapturedOption(name string) bool {
+	switch name {
+	case "-S", "-nographic", "-snapshot", "-daemonize", "-qmp-pretty",
+		"-no-reboot", "-no-shutdown", "-nodefaults", "-no-user-config",
+		"-mem-prealloc":
+		return true
+	}
+	return false
+}
+
 // transformCmdline rewrites a captured source QEMU cmdline so it can run on
 // the destination node with -incoming defer.
 //
@@ -400,9 +566,58 @@ func transformCmdline(args []string, rw cmdlineRewrite) (binary string, qemuArgs
 		// load a host library) on the dest host. Fold "--name" to "-name"
 		// at loop entry: emitted argv then carries only the spelling the
 		// switch vetted. A bare "--" (end-of-options marker, no name)
-		// passes through untouched.
+		// passes through untouched. Keep this unconditional fold ahead of
+		// canonicalization below: canonicalCapturedOption leaves unknown
+		// options ("--foo=bar") verbatim, so folding here is what emits
+		// them under the single-dash spelling the belt vetted.
 		if opt, ok := strings.CutPrefix(a, "--"); ok && opt != "" {
 			a = "-" + opt
+		}
+		// Canonicalize the option spelling before any matching: QEMU also
+		// accepts "--opt", "-opt=value", unambiguous abbreviations, and
+		// "-opt<value>" glued forms, none of which the exact-token switch
+		// below would recognize. A glued value is spliced in as the next
+		// token (consumed by the same case that consumes a separate
+		// value), so every deny/repin rule applies regardless of
+		// spelling. An ambiguous abbreviation (name == "") is dropped:
+		// QEMU rejects it too, and guessing could pick the wrong option.
+		optName := a
+		if canon, g, isOpt := canonicalCapturedOption(a); isOpt {
+			if canon == "" {
+				// Ambiguous abbreviation: QEMU rejects it, but its
+				// separate-token value (if any) must not be stranded
+				// as a bare positional the belt would keep. Consume
+				// the following token as the would-be value too.
+				slog.Warn("Dropped captured cmdline token with ambiguous option spelling", "token", a)
+				i++
+				continue
+			}
+			optName = canon
+			switch {
+			case g == "":
+				// Bare canonical spelling ("--opt" / "-abbr"): emit the
+				// canonical name; a separate value token, if any, is
+				// consumed by the matching case exactly as before.
+				a = optName
+			case isNoArgCapturedOption(optName):
+				// "-snapshot=foo" style: QEMU rejects a value on a
+				// no-arg flag, and the deny rules drop the flag
+				// anyway. Discard the glued value instead of splicing
+				// it in as a bare positional.
+				a = optName
+			case !isKnownCapturedOption(optName):
+				// Unknown option with a glued value ("-foo=bar"):
+				// keep the token verbatim; the belt below sanitizes
+				// its key=value pairs like any fallthrough token.
+			default:
+				// Known value-taking option: splice the glued value
+				// in as the next token so the matching case consumes
+				// it via its i+1 logic, exactly like the separate
+				// spelling. The inner append copies first, so
+				// overwriting args[i+1:] in the outer append is safe.
+				args = append(args[:i+1], append([]string{g}, args[i+1:]...)...)
+				a = optName
+			}
 		}
 		switch a {
 		case "-daemonize":
@@ -719,6 +934,30 @@ func transformCmdline(args []string, rw cmdlineRewrite) (binary string, qemuArgs
 		}
 		a = sanitizeCapturedOptValue(a, rw)
 		out = append(out, a)
+		// A canonical value-taking option reached the fallthrough ("--machine"
+		// / "-mach" / "-machine=..." spliced above): its value is the next
+		// token. Emit it through the same substitutions/sanitize (host-path
+		// keys dropped) so option+value pairing survives canonicalization
+		// instead of stranding the value as a bare positional. The glued
+		// case already spliced the value in as args[i+1].
+		if valueTakingCapturedOption(a) && i+1 < len(args) {
+			v := args[i+1]
+			if rw.srcSandboxDir != "" && rw.dstSandboxDir != "" && strings.Contains(v, rw.srcSandboxDir) {
+				v = strings.ReplaceAll(v, rw.srcSandboxDir, rw.dstSandboxDir)
+			}
+			if srcSandboxKey != "" && strings.Contains(v, srcSandboxKey) {
+				v = strings.ReplaceAll(v, srcSandboxKey, dstSandboxKey)
+			}
+			if rw.srcNvdimmPath != "" && rw.dstNvdimmPath != "" && strings.Contains(v, rw.srcNvdimmPath) {
+				v = strings.ReplaceAll(v, rw.srcNvdimmPath, rw.dstNvdimmPath)
+			}
+			if strings.Contains(v, "readonly=") {
+				v = readonlyRegex.ReplaceAllString(v, "")
+			}
+			v = sanitizeCapturedOptValue(v, rw)
+			out = append(out, v)
+			i++
+		}
 	}
 
 	// Append -incoming defer; do NOT add -daemonize. We keep QEMU in the
