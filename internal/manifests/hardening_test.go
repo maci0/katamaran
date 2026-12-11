@@ -179,11 +179,11 @@ func TestLongRunningWorkloadsDeclareProbes(t *testing.T) {
 				if !ok {
 					continue
 				}
-				checked++
 				name, _ := c["name"].(string)
 				if probeExemptContainers[rel][name] {
 					continue
 				}
+				checked++
 				where := fmt.Sprintf("%s: %s %s containers[%d] (%s)", rel, obj.GetKind(), obj.GetName(), i, name)
 				_, hasLive := c["livenessProbe"]
 				_, hasReady := c["readinessProbe"]

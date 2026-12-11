@@ -349,7 +349,9 @@ func writeShimLog(f *os.File, maxBytes int64, record []byte) (err error) {
 	// would make the whole file fail utf8.Valid for any reader. Replace
 	// them with U+FFFD, preserving the valid suffix, then re-apply the
 	// byte bound: U+FFFD is 3 bytes against 1 for a bad byte, so the
-	// cleaned record can exceed maxBytes.
+	// cleaned record can exceed maxBytes. The bound must also be
+	// re-applied after the oversized-record cleanup above, which
+	// already expanded the record the same way.
 	if !utf8.Valid(record) {
 		record = boundLogRecord([]byte(strings.ToValidUTF8(string(record), "�")), maxBytes)
 	}

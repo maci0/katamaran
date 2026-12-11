@@ -8,6 +8,9 @@ spec:
   nodeName: ${NODE_NAME}
   # Pod-level seccomp floor; the privileged nfs-server container ignores
   # it by design (same pattern as the migration Jobs/daemonset).
+  # Privileged containers ignore seccomp, but the pod-level RuntimeDefault
+  # floor keeps internal/manifests' hardening invariant true for any
+  # future non-privileged container and documents the intent.
   securityContext:
     seccompProfile:
       type: RuntimeDefault
