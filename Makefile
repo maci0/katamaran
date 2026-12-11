@@ -113,8 +113,10 @@ build-%: check-go
 # Run go vet and gofmt checks (-s also enforces gofmt simplifications).
 # gofmt covers every tracked .go file so it stays in sync with `./...`
 # even when packages live outside cmd/ and internal/.
+# -stdversion=true is default-on but pinned explicitly so a future vet
+# default change cannot silently narrow the gate; verified clean.
 vet:
-	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go vet -composites.whitelist=false ./...
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go vet -composites.whitelist=false -stdversion=true ./...
 	@set -e; files=$$(git ls-files '*.go'); \
 	if [ -z "$$files" ]; then \
 		printf 'git ls-files returned no .go files; run from a git checkout\n' >&2; exit 1; fi; \
@@ -127,14 +129,13 @@ vet:
 # explicitly (shellcheck's default already reports style and below, but a
 # config-file or alias change must not silently narrow the gate); the
 # optional checks the tree passes are enabled (prefer-local,
-# check-unassigned-catch, avoid-printf verified clean), add-default-case
-# excluded because a missing default is not a defect in these scripts'
-# case uses, require-variable-braces (SC2250) excluded as style-only noise.
+# check-unassigned-catch, avoid-printf, add-default-case verified
+# clean), require-variable-braces (SC2250) excluded as style-only noise.
 lint-shell: check-shellcheck
 	@set -e; files=$$(git ls-files '*.sh'); \
 	if [ -z "$$files" ]; then \
 		printf 'git ls-files returned no .sh files; run from a git checkout\n' >&2; exit 1; fi; \
-	shellcheck -x -S style --enable=avoid-negated-conditions,avoid-nullary-conditions,deprecate-which,quote-safe-variables,require-double-brackets,useless-use-of-cat,prefer-local,check-unassigned-catch,avoid-printf $$files
+	shellcheck -x -S style --enable=avoid-negated-conditions,avoid-nullary-conditions,deprecate-which,quote-safe-variables,require-double-brackets,useless-use-of-cat,prefer-local,check-unassigned-catch,avoid-printf,add-default-case $$files
 
 # shellcheck is pinned to 0.9.0 in CI (checksum-verified tarball, not the
 # runner's package: diagnostics differ across builds). Locally it comes from
@@ -162,7 +163,7 @@ check-shellcheck:
 # predates biome and reformatting it is separate work. `make lint-js
 # WRITE=1` applies the formatter instead of only checking.
 lint-js: check-biome
-	biome lint
+	biome lint --error-on-warnings
 	biome format $(if $(WRITE),--write) internal/dashboard/index.test.cjs
 
 # biome is the one gate tool no manifest governs: the repo ships no

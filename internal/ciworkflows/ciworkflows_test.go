@@ -560,9 +560,11 @@ func TestE2EFetchesArePinned(t *testing.T) {
 func TestAnalyzerPostureIsBlocking(t *testing.T) {
 	makefile := readRepoFile(t, "Makefile")
 	for _, want := range []string{
-		"go vet -composites.whitelist=false ./...",
+		"go vet -composites.whitelist=false -stdversion=true ./...",
 		"shellcheck -x -S style --enable=",
-		"biome lint",
+		"add-default-case",
+		"biome lint --error-on-warnings",
+		"biome format",
 		"yamllint -c .yamllint --strict",
 	} {
 		if !strings.Contains(makefile, want) {
@@ -601,9 +603,15 @@ func TestAnalyzerPostureIsBlocking(t *testing.T) {
 	if strings.Contains(yamllint, "indentation: disable") || strings.Contains(yamllint, "comments: disable") {
 		t.Errorf(".yamllint must not disable indentation/comments rules the tree passes")
 	}
+	lintJS := readRepoFile(t, ".github/actions/lint-js/action.yml")
+	for _, want := range []string{"lint --error-on-warnings", "format internal/dashboard/index.test.cjs"} {
+		if !strings.Contains(lintJS, want) {
+			t.Errorf(".github/actions/lint-js/action.yml must mirror Makefile lint-js (%q missing); CI and local gates must run the same biome set", want)
+		}
+	}
 	smoke := readRepoFile(t, "scripts/test.sh")
-	if !strings.Contains(smoke, "vet -composites.whitelist=false") {
-		t.Errorf("scripts/test.sh: smoke vet must mirror Makefile -composites.whitelist=false")
+	if !strings.Contains(smoke, "vet -composites.whitelist=false -stdversion=true") {
+		t.Errorf("scripts/test.sh: smoke vet must mirror Makefile -composites.whitelist=false -stdversion=true")
 	}
 	// A skipped smoke check must appear in the summary count, or a green
 	// run certifies work that never ran.

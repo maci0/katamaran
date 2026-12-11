@@ -75,7 +75,7 @@ echo "--- Go source ---"
 # the same GOFLAGS=/GOENV=off/GOWORK=off/GOEXPERIMENT= env pins, so a
 # smoke pass cannot certify a tree `make vet` rejects -- or one a hostile
 # host env would vet differently -- when the two gates disagree).
-if (cd "${PROJECT_ROOT}" && GOFLAGS='' GOENV=off GOWORK=off GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local GOEXPERIMENT='' "${GO_CMD}" vet -composites.whitelist=false ./...); then
+if (cd "${PROJECT_ROOT}" && GOFLAGS='' GOENV=off GOWORK=off GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local GOEXPERIMENT='' "${GO_CMD}" vet -composites.whitelist=false -stdversion=true ./...); then
     pass "go vet reports no issues"
 else
     fail "go vet found issues"
