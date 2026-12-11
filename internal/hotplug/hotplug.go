@@ -68,6 +68,7 @@ Options:
 func specDoc() clispec.Doc {
 	return clispec.New("qmp-hotplug-disk", buildinfo.Version, "Attach a virtio-blk data disk to a running QEMU over QMP.", []clispec.Command{{
 		Name:        "attach",
+		Bare:        true,
 		Description: "Attach a disk. Invoked as qmp-hotplug-disk <qmp-socket> <disk-image>; the word attach is accepted as a no-op prefix. Idempotent: a rerun with the same socket and image converges on the already-attached disk.",
 		Effects:     "idempotent",
 		OutputKind:  "opaque",

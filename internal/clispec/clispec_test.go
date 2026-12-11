@@ -12,6 +12,7 @@ import (
 func testDoc() Doc {
 	return New("widget", "v0.8.0", "A test command.", []Command{{
 		Name:        "run",
+		Bare:        true,
 		Description: "Do the thing. A retry is not safe.",
 		Effects:     "non_idempotent",
 		OutputKind:  "opaque",
@@ -268,5 +269,49 @@ func TestGateHelpWord(t *testing.T) {
 	_, _, code, _ = Gate([]string{"schema", "--bogus"}, &stdout, &stderr, "widget", "v0.8.0", testDoc())
 	if code != 2 || !strings.Contains(stderr.String(), "unknown flag: --bogus") {
 		t.Fatalf("schema --bogus code=%d stderr=%s", code, stderr.String())
+	}
+}
+
+// TestGateBadOutputPrintsUsage pins the bad --output path to the same
+// shape as every other usage error: the error line, then the binary's
+// usage on stderr, exit 2, nothing on stdout.
+func TestGateBadOutputPrintsUsage(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	usage := func(w io.Writer) { _, _ = io.WriteString(w, "full help\n") }
+	for _, args := range [][]string{{"-o", "bogus"}, {"--output"}, {"-o", "json", "-o", "bogus"}} {
+		stdout.Reset()
+		stderr.Reset()
+		_, _, code, handled := Gate(args, &stdout, &stderr, "widget", "v0.8.0", testDoc(), usage)
+		if !handled || code != 2 || stdout.Len() != 0 {
+			t.Fatalf("Gate(%v): handled=%v code=%d stdout=%q", args, handled, code, stdout.String())
+		}
+		if !strings.Contains(stderr.String(), "Error: --output requires auto, text, or json") || !strings.Contains(stderr.String(), "full help") {
+			t.Fatalf("Gate(%v): stderr=%q, want error plus usage", args, stderr.String())
+		}
+	}
+}
+
+// TestGateDoesNotStripRealSubcommand pins the Bare contract: only the
+// word-less main command is stripped as a no-op prefix. A real
+// subcommand word must reach the caller untouched.
+func TestGateDoesNotStripRealSubcommand(t *testing.T) {
+	doc := testDoc()
+	doc.Commands = append(doc.Commands, Command{Name: "probe", Description: "Check health.", Effects: "read_only"})
+	var stdout, stderr bytes.Buffer
+	_, rest, code, handled := Gate([]string{"-o", "json", "probe", "--listen", "/tmp/x.sock"}, &stdout, &stderr, "widget", "v0.8.0", doc)
+	if handled || code != 0 || strings.Join(rest, " ") != "probe --listen /tmp/x.sock" {
+		t.Fatalf("probe rest: handled=%v code=%d rest=%v stdout=%q stderr=%q", handled, code, rest, stdout.String(), stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	_, rest, _, handled = Gate([]string{"-o", "json", "run", "--force"}, &stdout, &stderr, "widget", "v0.8.0", doc)
+	if handled || strings.Join(rest, " ") != "--force" {
+		t.Fatalf("bare rest: handled=%v rest=%v", handled, rest)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	_, rest, _, handled = Gate([]string{"probe", "--help"}, &stdout, &stderr, "widget", "v0.8.0", doc)
+	if handled || strings.Join(rest, " ") != "probe --help" {
+		t.Fatalf("probe --help rest: handled=%v rest=%v stdout=%q stderr=%q", handled, rest, stdout.String(), stderr.String())
 	}
 }

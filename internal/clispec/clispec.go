@@ -16,9 +16,14 @@ import (
 
 // Command is one invocable command in the spec.
 type Command struct {
-	Name         string  `json:"name"`
-	Description  string  `json:"description"`
-	Effects      string  `json:"effects"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Effects     string `json:"effects"`
+	// Bare marks the word-less main command: invoked with no subcommand
+	// word, so Gate accepts its schema word as a no-op prefix
+	// ("<bin> serve --help"). Real subcommands (probe, schema, version)
+	// are never Bare. Not serialized: the schema document is unchanged.
+	Bare         bool    `json:"-"`
 	Cardinality  string  `json:"cardinality,omitempty"`
 	OutputKind   string  `json:"output_kind,omitempty"`
 	MediaType    string  `json:"media_type,omitempty"`
@@ -280,7 +285,8 @@ func Gate(args []string, stdout, stderr io.Writer, name, version string, doc Doc
 	}
 	mode, rest, bad := takeOutput(args, doc.ValueFlags)
 	if bad != "" {
-		fmt.Fprintln(stderr, bad)
+		fmt.Fprintf(stderr, "%s\n\n", bad)
+		usageFn(stderr)
 		return mode, nil, 2, true
 	}
 	// The schema names the bare main command (migrate/serve/run/attach),
@@ -361,15 +367,14 @@ func isHelpArg(arg string) bool {
 }
 
 // isBareCommand reports whether name is the schema's word-less main
-// command: every command other than the always-invocable schema and
-// version words. schema and version are real subcommand words, so they
-// never take the no-op prefix path in Gate.
+// command, marked Bare by the caller. Real subcommands are never Bare:
+// stripping one in Gate would route its arguments to the main command
+// (katamaran-factory's probe must probe, not serve).
 func isBareCommand(doc Doc, name string) bool {
 	for _, cmd := range doc.Commands {
-		if cmd.Name != name {
-			continue
+		if cmd.Name == name {
+			return cmd.Bare
 		}
-		return cmd.Name != "schema" && cmd.Name != "version"
 	}
 	return false
 }

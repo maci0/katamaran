@@ -124,6 +124,7 @@ Examples:
 func specDoc() clispec.Doc {
 	return clispec.New("katamaran-factory", buildinfo.Version, "gRPC VM cache server for Kata Containers live migration.", []clispec.Command{{
 		Name:        "serve",
+		Bare:        true,
 		Description: "Serve the VM cache socket. Invoked as katamaran-factory with no subcommand; the word serve is accepted as a no-op prefix. A retry is not safe.",
 		Effects:     "non_idempotent",
 		OutputKind:  "opaque",
@@ -164,48 +165,69 @@ func exitCLI(code int) {
 	os.Exit(code)
 }
 
+func printProbeUsage(w io.Writer) {
+	fmt.Fprint(w, "usage: katamaran-factory probe [--listen PATH]\n\nDial the factory Unix socket and call Status; exit 0 only on a reply, 1 otherwise.\n\nFlags:\n  --listen string   Unix socket path for the gRPC server (default \"/var/run/katamaran/factory.sock\")\n")
+}
+
 // runProbeCLI parses `probe [--listen PATH]`; exit 0 healthy, 1 unhealthy,
 // 2 usage error. Kept separate from runProbe so tests can drive the CLI.
 func runProbeCLI(args []string) int {
-	return runProbeCLIOut(args, io.Discard, io.Discard)
+	return runProbeCLIOut(args, io.Discard, io.Discard, false)
 }
 
-func runProbeCLIOut(args []string, stdout, stderr io.Writer) int {
+func runProbeCLIOut(args []string, stdout, stderr io.Writer, reportFailure bool) int {
+	return runProbeCLIImpl(args, stdout, stderr, reportFailure)
+}
+
+func runProbeCLITo(args []string, stdout, stderr io.Writer) int {
+	return runProbeCLIImpl(args, stdout, stderr, false)
+}
+
+func runProbeCLIImpl(args []string, stdout, stderr io.Writer, reportFailure bool) int {
 	fs := flag.NewFlagSet("katamaran-factory probe", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	listen := fs.String("listen", defaultListen, "Unix socket path for the gRPC server")
-	helpFlag := fs.Bool("help", false, "")
+	helpFlag := fs.Bool("help", false, "Show this help and exit")
 	helpShort := fs.Bool("h", false, "")
-	fs.Usage = func() { printUsage(stderr) }
+	fs.Usage = func() { printProbeUsage(stderr) }
+	listen := fs.String("listen", defaultListen, "Unix socket path for the gRPC server")
 	if err := fs.Parse(args); err != nil {
+		// flag.ErrHelp only fires for an undefined -h/--help; both are
+		// defined above, but keep the path so a future flag change
+		// cannot silently turn `probe --help` back into a bare exit 2
+		// with no output.
 		if errors.Is(err, flag.ErrHelp) {
-			printUsage(stdout)
+			printProbeUsage(stdout)
 			return 0
 		}
 		return 2
 	}
 	if *helpFlag || *helpShort {
-		if fs.NArg() > 0 {
+		if fs.NArg() != 0 {
 			fmt.Fprintf(stderr, "Error: unexpected arguments: %s\n\n", strings.Join(fs.Args(), " "))
-			printUsage(stderr)
+			printProbeUsage(stderr)
 			return 2
 		}
-		printUsage(stdout)
+		printProbeUsage(stdout)
 		return 0
 	}
 	if fs.NArg() != 0 {
 		fmt.Fprintf(stderr, "Error: unexpected arguments: %s\n\n", strings.Join(fs.Args(), " "))
-		printUsage(stderr)
+		printProbeUsage(stderr)
 		return 2
 	}
 	socket := strings.TrimSpace(*listen)
 	if socket == "" {
 		fmt.Fprintf(stderr, "Error: --listen must not be empty\n\n")
-		printUsage(stderr)
+		printProbeUsage(stderr)
 		return 2
 	}
 	if err := runProbe(socket); err != nil {
-		fmt.Fprintf(stderr, "Error: factory probe failed: %v\n", err)
+		// Bare `probe` (pre-Gate) reports the failure itself; the
+		// post-Gate dispatch stays silent here and exitCLI adds the
+		// structured envelope.
+		if reportFailure {
+			fmt.Fprintf(stderr, "Error: factory probe failed: %v\n", err)
+		}
 		return 1
 	}
 	return 0
@@ -244,11 +266,23 @@ func main() {
 	// command, so it must not accept -o/schema plumbing or emit markers.
 	// Everything after `probe` is parsed by the probe FlagSet below.
 	if len(os.Args) > 1 && os.Args[1] == "probe" {
-		os.Exit(runProbeCLIOut(os.Args[2:], os.Stdout, os.Stderr))
+		os.Exit(runProbeCLIOut(os.Args[2:], os.Stdout, os.Stderr, true))
 	}
 	mode, args, code, handled := clispec.Gate(os.Args[1:], os.Stdout, os.Stderr, "katamaran-factory", buildinfo.Version, gateDoc(), printUsage)
 	cliOutputMode = mode
 	if handled {
+		exitCLI(code)
+	}
+	// probe is a real subcommand, not the word-less main command: Gate
+	// leaves it in args (only the Bare serve word is stripped), so it is
+	// dispatched here after -o/schema handling — `-o json probe` probes;
+	// it must never fall through and start the server. A usage error
+	// here still gets the structured error envelope via exitCLI.
+	if len(args) > 0 && args[0] == "probe" {
+		code := runProbeCLITo(args[1:], os.Stdout, os.Stderr)
+		if code == 0 {
+			os.Exit(0)
+		}
 		exitCLI(code)
 	}
 	fs := flag.NewFlagSet("katamaran-factory", flag.ContinueOnError)

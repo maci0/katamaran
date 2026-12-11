@@ -148,6 +148,7 @@ Examples:
 func specDoc() clispec.Doc {
 	return clispec.New("katamaran-dashboard", buildinfo.Version, "Web dashboard for Kata Containers live migration.", []clispec.Command{{
 		Name:        "serve",
+		Bare:        true,
 		Description: "Listen for the web UI. Invoked as katamaran-dashboard with no subcommand; the word serve is accepted as a no-op prefix. A retry is not safe.",
 		Effects:     "non_idempotent",
 		OutputKind:  "opaque",
@@ -237,6 +238,7 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer, mode s
 	}
 	if allowedImage == "" {
 		fmt.Fprintln(stderr, "Error: KATAMARAN_MIGRATION_IMAGE is required; set it to a trusted migration image")
+		printUsage(stderr)
 		return 2
 	}
 

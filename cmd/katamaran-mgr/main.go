@@ -112,6 +112,7 @@ Examples:
 func specDoc() clispec.Doc {
 	return clispec.New("katamaran-mgr", buildinfo.Version, "Kubernetes controller for the Migration CRD.", []clispec.Command{{
 		Name:        "serve",
+		Bare:        true,
 		Description: "Reconcile Migration resources. Invoked as katamaran-mgr with no subcommand; the word serve is accepted as a no-op prefix. A retry is not safe.",
 		Effects:     "non_idempotent",
 		OutputKind:  "opaque",
@@ -267,10 +268,12 @@ func main() {
 	allowedImage := strings.TrimSpace(os.Getenv("KATAMARAN_MIGRATION_IMAGE"))
 	if allowedImage == "" {
 		fmt.Fprintln(os.Stderr, "Error: KATAMARAN_MIGRATION_IMAGE is required; set it to a trusted migration image")
+		printUsage(os.Stderr)
 		exitCLI(2)
 	}
 	if err := orchestrator.ValidateSafeArgValue("KATAMARAN_MIGRATION_IMAGE", allowedImage); err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Error: %v\n\n", err)
+		printUsage(os.Stderr)
 		exitCLI(2)
 	}
 

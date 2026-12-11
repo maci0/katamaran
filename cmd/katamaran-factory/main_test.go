@@ -142,3 +142,57 @@ func TestRunProbeCLIHealthyAndUnhealthy(t *testing.T) {
 		t.Fatalf("live factory: code=%d, want 0", code)
 	}
 }
+
+// TestRunProbeCLIHelpAndUsageOutput pins probe's streams: help goes to
+// stdout with exit 0, usage errors go to stderr with exit 2. The probe
+// previously discarded flag output, so `probe --help` and every usage
+// error exited 2 silently.
+func TestRunProbeCLIHelpAndUsageOutput(t *testing.T) {
+	t.Parallel()
+	for _, args := range [][]string{{"--help"}, {"-h"}} {
+		var stdout, stderr bytes.Buffer
+		if code := runProbeCLITo(args, &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), "usage: katamaran-factory probe") || stderr.Len() != 0 {
+			t.Fatalf("probe %v: code=%d stdout=%q stderr=%q, want help on stdout exit 0", args, code, stdout.String(), stderr.String())
+		}
+	}
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--bogus"}, "flag provided but not defined"},
+		{[]string{"positional"}, "unexpected arguments: positional"},
+		{[]string{"--listen", "  "}, "--listen must not be empty"},
+		{[]string{"--help", "extra"}, "unexpected arguments: extra"},
+	} {
+		var stdout, stderr bytes.Buffer
+		if code := runProbeCLITo(tc.args, &stdout, &stderr); code != 2 || stdout.Len() != 0 || !strings.Contains(stderr.String(), tc.want) || !strings.Contains(stderr.String(), "usage: katamaran-factory probe") {
+			t.Fatalf("probe %v: code=%d stdout=%q stderr=%q, want usage error on stderr exit 2", tc.args, code, stdout.String(), stderr.String())
+		}
+	}
+	// Health flows stay silent on both streams: the HEALTHCHECK relies
+	// on the exit code alone.
+	missing := filepath.Join(t.TempDir(), "nope.sock")
+	var stdout, stderr bytes.Buffer
+	if code := runProbeCLITo([]string{"--listen", missing}, &stdout, &stderr); code != 1 || stdout.Len() != 0 || stderr.Len() != 0 {
+		t.Fatalf("probe missing: code=%d stdout=%q stderr=%q, want silent exit 1", code, stdout.String(), stderr.String())
+	}
+}
+
+// TestFactoryGateLeavesProbeForDispatch pins Gate's contract for the
+// factory: `-o FMT probe` must leave `probe` in the returned args for
+// main to dispatch, never strip it and start the server.
+func TestFactoryGateLeavesProbeForDispatch(t *testing.T) {
+	t.Parallel()
+	var stdout, stderr bytes.Buffer
+	_, rest, code, handled := clispec.Gate([]string{"-o", "json", "probe", "--listen", "/tmp/x.sock"}, &stdout, &stderr, "katamaran-factory", buildinfo.Version, gateDoc(), printUsage)
+	if handled || code != 0 || len(rest) != 3 || rest[0] != "probe" {
+		t.Fatalf("handled=%v code=%d rest=%v stdout=%q stderr=%q", handled, code, rest, stdout.String(), stderr.String())
+	}
+	// The bare serve word still strips.
+	stdout.Reset()
+	stderr.Reset()
+	_, rest, _, handled = clispec.Gate([]string{"serve", "--help"}, &stdout, &stderr, "katamaran-factory", buildinfo.Version, gateDoc(), printUsage)
+	if !handled || strings.Contains(stderr.String(), "unexpected") {
+		t.Fatalf("serve --help: handled=%v rest=%v stdout=%q stderr=%q", handled, rest, stdout.String(), stderr.String())
+	}
+}
