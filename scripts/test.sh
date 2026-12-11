@@ -441,6 +441,13 @@ if [[ -x "${MIGRATE_SCRIPT}" ]]; then
         fail "migrate.sh should reject overflowing --downtime"
     fi
 
+    BAD_MF_ERR=$("${MIGRATE_SCRIPT}" --source-node a --dest-node b --tap tap0 --qmp-source /tmp/sock1 --qmp-dest /tmp/sock2 --dest-ip 10.0.0.2 --vm-ip 10.244.0.9 --image katamaran:dev --multifd-channels 9223372036854775808 2>&1 || true)
+    if grep -q -- "--multifd-channels must be between 0 and 255" <<< "${BAD_MF_ERR}"; then
+        pass "migrate.sh rejects overflowing --multifd-channels"
+    else
+        fail "migrate.sh should reject overflowing --multifd-channels"
+    fi
+
     # A failed destination-job wait after a successful source wait must not
     # surface exit 0: scripts consuming migrate.sh would see a broken
     # migration as success and skip their own failure handling.

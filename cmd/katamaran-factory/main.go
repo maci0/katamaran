@@ -258,6 +258,23 @@ func main() {
 		printUsage(os.Stderr)
 		exitCLI(2)
 	}
+	// Require absolute paths: both values are node-global paths shared
+	// with kata-shim and the destination migration job, which configure
+	// them absolutely (daemonset.yaml, the [factory] endpoint above).
+	// A relative value resolves against this daemon's working
+	// directory, so a typo'd relative --watch-dir starts healthy --
+	// socket probe passes -- yet never sees a migration-meta.json,
+	// and a relative --listen binds a socket no client dials.
+	if !filepath.IsAbs(*listen) {
+		fmt.Fprintf(os.Stderr, "Error: --listen must be an absolute path, got %q\n\n", *listen)
+		printUsage(os.Stderr)
+		exitCLI(2)
+	}
+	if !filepath.IsAbs(*watchDir) {
+		fmt.Fprintf(os.Stderr, "Error: --watch-dir must be an absolute path, got %q\n\n", *watchDir)
+		printUsage(os.Stderr)
+		exitCLI(2)
+	}
 
 	*logFormat = logging.AsciiLower(*logFormat)
 	*logLevel = logging.AsciiLower(*logLevel)

@@ -296,7 +296,7 @@ if [[ ! "$MULTIFD_CHANNELS" =~ ^[0-9]+$ ]]; then
     exit 2
 fi
 
-if [[ "$MULTIFD_CHANNELS" -gt 255 ]]; then
+if ! int_in_range "$MULTIFD_CHANNELS" 255; then
     echo "Error: --multifd-channels must be between 0 and 255, got '$MULTIFD_CHANNELS'" >&2
     exit 2
 fi

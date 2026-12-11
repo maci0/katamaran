@@ -277,7 +277,10 @@ func ValidListenAddr(addr string) bool {
 	// hand net.Listen a host:port it cannot parse. Callers must store
 	// strings.TrimSpace(addr) once this returns true (both daemon
 	// entrypoints do), matching the --leader-namespace trim in
-	// katamaran-mgr.
+	// katamaran-mgr and the callers' other validated flags (leader
+	// namespace, factory socket): a padded value must not validate and
+	// then fail in net.Listen with a lookup error naming neither flag
+	// nor value.
 	addr = strings.TrimSpace(addr)
 	_, port, err := net.SplitHostPort(addr)
 	if err != nil || port == "" {

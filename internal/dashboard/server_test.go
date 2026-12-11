@@ -277,6 +277,23 @@ func TestRun_CaseInsensitiveLogFlags(t *testing.T) {
 	}
 }
 
+// TestRun_PaddedAddrIsTrimmed pins the --addr trim: a padded value must
+// validate AND listen (the trimmed form is what net.Listen dials).
+// Without the trim it passed validation, then failed at listen with a
+// host lookup error (exit 1) instead of serving.
+func TestRun_PaddedAddrIsTrimmed(t *testing.T) {
+	t.Setenv("KATAMARAN_MIGRATION_IMAGE", "katamaran:dev")
+	origLogger := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(origLogger) })
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // Pre-cancel so the server shuts down immediately.
+	var stdout, stderr bytes.Buffer
+	code := Run(ctx, []string{"--addr", " 127.0.0.1:0 "}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("exit code %d, want 0; stderr: %s", code, stderr.String())
+	}
+}
+
 // validMigrateForm returns url.Values with all required fields set to valid
 // values. Tests can modify the returned form to inject specific bad values.
 func validMigrateForm() url.Values {

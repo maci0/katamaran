@@ -181,8 +181,9 @@ func main() {
 	if code, handled := common.Act(fs, "katamaran-mgr", os.Stdout, os.Stderr, printUsage); handled {
 		exitCLI(code)
 	}
-	// Trim and store trimmed, matching --leader-namespace below: the
-	// values become listen addresses, so a padded value validated trimmed
+	// Trim and store trimmed before validating, matching --leader-namespace
+	// below: ValidListenAddr trims too, but the values stored here are the
+	// ones the HTTP servers listen on, so a padded value validated trimmed
 	// but stored raw would make the listener fail on a value startup
 	// appeared to accept.
 	*addr = strings.TrimSpace(*addr)
