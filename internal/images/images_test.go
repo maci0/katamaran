@@ -159,15 +159,17 @@ func TestStopSignalIsSIGTERM(t *testing.T) {
 }
 
 // licenseLabels pins the exact SPDX expression per image. The factory
-// binary (and the node image bundling it) embeds the vendored Apache-2.0
-// cachepb bindings, so those two images are GPL-3.0-or-later AND
-// Apache-2.0; dashboard and mgr ship GPL code plus MIT dashboard assets
-// only in the dashboard binary (see TestLicenseShipsWithBinaries and
-// internal/dashboard/assets/ATTRIBUTION.md) — wait, dashboard embeds MIT
-// bundles, so its expression includes MIT. A wrong SPDX id is worse than
-// a missing label, so pin every value exactly.
+// binary embeds the vendored Apache-2.0 cachepb bindings, so
+// Dockerfile.factory is GPL-3.0-or-later AND Apache-2.0. The node image
+// bundles that factory binary but its entrypoint (katamaran) and the
+// shim do not link cachepb, so its label stays GPL-only and the Apache
+// text ships beside the bundled factory binary without being named in
+// the label. The dashboard embeds MIT bundles (see
+// TestLicenseShipsWithBinaries and internal/dashboard/assets/ATTRIBUTION.md),
+// so its expression includes MIT. A wrong SPDX id is worse than a
+// missing label, so pin every value exactly.
 var licenseLabels = map[string]string{
-	"Dockerfile":           `org.opencontainers.image.licenses="GPL-3.0-or-later AND Apache-2.0"`,
+	"Dockerfile":           `org.opencontainers.image.licenses="GPL-3.0-or-later"`,
 	"Dockerfile.dashboard": `org.opencontainers.image.licenses="GPL-3.0-or-later AND MIT"`,
 	"Dockerfile.factory":   `org.opencontainers.image.licenses="GPL-3.0-or-later AND Apache-2.0"`,
 	"Dockerfile.mgr":       `org.opencontainers.image.licenses="GPL-3.0-or-later"`,

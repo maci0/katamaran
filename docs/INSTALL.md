@@ -25,6 +25,11 @@ This guide covers three install paths:
   with `nsenter --net=<file> ip|tc ...`, and BusyBox `nsenter` cannot
   parse that form. The container images ship the full `nsenter`; a
   local-binary install needs the host package providing it.
+- `modprobe` (`kmod` on Debian/Ubuntu and Alpine): the DaemonSet
+  node-setup init container loads the tunnel modules below via
+  `nsenter --target 1 --mount -- modprobe ...` on the host, and
+  BusyBox `modprobe` does not cover the full module syntax. The node
+  image ships `kmod` pinned; a local install needs the host package.
 - Kernel modules available on migration nodes:
   - `sch_plug`
   - `ipip`
@@ -38,7 +43,11 @@ For Kubernetes install paths:
 
 - Kubernetes cluster
 - Kata Containers runtime installed on target nodes
-- `kubectl`
+- `kubectl`: operator-side only, for applying manifests. The shipped
+  dashboard/mgr images need no `kubectl` (Native client-go orchestrator);
+  `kubectl` + `envsubst` on the operator host are required only for the
+  ad-hoc `deploy/migrate.sh` path, which fails loud naming the missing
+  command.
 - `podman` (or Docker-compatible workflow)
 
 ## Option 1: Build Local Binary
@@ -55,13 +64,23 @@ make
 make build
 ```
 
-Install globally on a host (binary plus the license text it is
+Install globally on a host (binaries plus the license texts they are
 distributed under, matching what the container images ship):
 
 ```bash
 sudo install -m 0755 ./bin/katamaran /usr/local/bin/katamaran
 sudo install -d -m 0755 /usr/share/licenses/katamaran
 sudo install -m 0644 ./LICENSE /usr/share/licenses/katamaran/LICENSE
+```
+
+Install the factory and shim the same way when you use VM-cache
+adoption (`katamaran-factory` embeds the vendored Apache-2.0 cachepb
+bindings, so its license text ships beside it, as in the node image):
+
+```bash
+sudo install -m 0755 ./bin/katamaran-factory /usr/local/bin/katamaran-factory
+sudo install -m 0755 ./bin/containerd-shim-katamaran-adopted-v2 /usr/local/bin/containerd-shim-katamaran-adopted-v2
+sudo install -m 0644 ./internal/factory/cachepb/LICENSE-APACHE-2.0 /usr/share/licenses/katamaran/LICENSE-APACHE-2.0
 ```
 
 The dashboard's ICMP load generator shells out to `ping`
@@ -279,7 +298,8 @@ any other consumer, so no unload step is required.
 ### Remove local binary
 
 ```bash
-sudo rm -f /usr/local/bin/katamaran
+sudo rm -f /usr/local/bin/katamaran /usr/local/bin/katamaran-factory /usr/local/bin/containerd-shim-katamaran-adopted-v2
+sudo rm -rf /usr/share/licenses/katamaran
 rm -rf ./bin
 ```
 
@@ -292,7 +312,10 @@ podman rmi localhost/katamaran:dev
 ## Troubleshooting
 
 - `modprobe: not found` in job init container
-  - Ensure runtime image includes `kmod` and node has required modules.
+  - Ensure the runtime (node) image includes `kmod` (`Dockerfile` pins
+    `kmod==34.2-r1`) and the host has the required modules; the
+    DaemonSet node-setup logs `skipped <mod> (not available)` per module
+    it cannot load.
 - DaemonSet not scheduling
   - Check node label `katacontainers.io/kata-runtime=true`.
 

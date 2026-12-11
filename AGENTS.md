@@ -45,10 +45,12 @@ a C compiler (`-race`).
   exec-form `HEALTHCHECK` where present (required on the three daemons,
   forbidden on the CLI image), `STOPSIGNAL SIGTERM`, pinned
   `SOURCE_DATE_EPOCH`, OCI title/source/documentation/description/version/
-  licenses labels (exact SPDX per image: `Dockerfile` and
-  `Dockerfile.factory` `GPL-3.0-or-later AND Apache-2.0` [vendored
-  cachepb], `Dockerfile.dashboard` `GPL-3.0-or-later AND MIT`,
-  `Dockerfile.mgr` `GPL-3.0-or-later`), numeric
+  licenses labels (exact SPDX per image: `Dockerfile.factory`
+  `GPL-3.0-or-later AND Apache-2.0` [vendored cachepb],
+  `Dockerfile.dashboard` `GPL-3.0-or-later AND MIT`,
+  `Dockerfile` and `Dockerfile.mgr` `GPL-3.0-or-later` — the node
+  image bundles the factory binary and ships the Apache text beside
+  it, but its entrypoint/shim do not link cachepb), numeric
   `USER 1000:1000` (or `No USER:` rationale), exact `apk==` pins,
   license texts shipped beside binaries (Apache-2.0 in `Dockerfile`/
   `Dockerfile.factory`, MIT in `Dockerfile.dashboard`;

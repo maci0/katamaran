@@ -47,7 +47,9 @@ COPY --from=builder /containerd-shim-katamaran-adopted-v2 /usr/local/bin/contain
 COPY LICENSE /usr/share/licenses/katamaran/LICENSE
 # The factory binary bundled above embeds internal/factory/cachepb
 # (vendored Apache-2.0 Kata CacheService bindings), so ship its license
-# text too and name both licenses in the OCI label below.
+# text too. The OCI licenses label below stays GPL-only: it names the
+# entrypoint binary (katamaran), which does not embed cachepb, and the
+# shim does not either (only katamaran-factory links it).
 COPY internal/factory/cachepb/LICENSE-APACHE-2.0 /usr/share/licenses/katamaran/LICENSE-APACHE-2.0
 # No USER: the node-setup init container in deploy/daemonset.yaml runs this
 # image privileged and needs root to write the host binaries under
@@ -73,4 +75,4 @@ LABEL org.opencontainers.image.title="katamaran" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}" \
       org.opencontainers.image.created="${CREATED}" \
-      org.opencontainers.image.licenses="GPL-3.0-or-later AND Apache-2.0"
+      org.opencontainers.image.licenses="GPL-3.0-or-later"
