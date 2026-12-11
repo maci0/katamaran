@@ -61,7 +61,28 @@ func parseFormPOST(w http.ResponseWriter, r *http.Request, logCtx string) bool {
 		}
 		return false
 	}
+	stripFormBOM(r)
 	return true
+}
+
+// stripFormBOM applies stripBOM to every parsed form value. Percent-decoding
+// already happened, so a BOM here is a decoded U+FEFF at a value head.
+func stripFormBOM(r *http.Request) {
+	for key, vals := range r.PostForm {
+		for i, v := range vals {
+			vals[i] = stripBOM(v)
+		}
+		r.PostForm[key] = vals
+	}
+	for key, vals := range r.Form {
+		if _, inBody := r.PostForm[key]; inBody {
+			continue
+		}
+		for i, v := range vals {
+			vals[i] = stripBOM(v)
+		}
+		r.Form[key] = vals
+	}
 }
 
 func formFieldSet(keys ...string) map[string]struct{} {

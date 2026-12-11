@@ -197,3 +197,12 @@ func safeTargetIPs(ctx context.Context, target string) ([]net.IP, bool) {
 func validFormValue(v string) bool {
 	return orchestrator.ValidateSafeArgValue("form field", v) == nil
 }
+
+// stripBOM removes a single leading U+FEFF (UTF-8 BOM) from a form value.
+// Browsers/editors saving UTF-8 with BOM prepend it; ValidateSafeArgValue
+// then rejects the field though the visible value is valid ASCII, and Go
+// TrimSpace does not treat U+FEFF as space (JS trim does), so UI and
+// server disagreed. Strip at ingestion to keep them in agreement.
+func stripBOM(v string) string {
+	return strings.TrimPrefix(v, "\ufeff")
+}

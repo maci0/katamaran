@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -215,6 +216,15 @@ func ServePrometheusMetrics(w http.ResponseWriter, _ *http.Request) {
 	WriteProgressMetrics(w, controller.MigrationProgressSnapshot())
 }
 
+// promLabelValue quotes a Prometheus label value using only the escapes
+// the text parser accepts (\\, \" and \n). Go %q also emits \xNN for
+// control/invalid bytes, which the parser rejects, failing the scrape.
+func promLabelValue(v string) string {
+	v = strings.ToValidUTF8(v, "�")
+	r := strings.NewReplacer("\\", "\\\\", "\"", "\\\"", "\n", "\\n")
+	return "\"" + r.Replace(v) + "\""
+}
+
 // writeLabeledExpvarMap renders one expvar.Map as a labeled Prometheus
 // counter family. Series with no recorded keys emit nothing (an empty
 // family with only HELP/TYPE is still valid exposition).
@@ -227,7 +237,7 @@ func writeLabeledExpvarMap(w io.Writer, name, help, labelName, expvarName string
 	fmt.Fprintf(w, "# HELP %s %s\n", name, help)
 	fmt.Fprintf(w, "# TYPE %s counter\n", name)
 	m.Do(func(kv expvar.KeyValue) {
-		fmt.Fprintf(w, "%s{%s=%q} %s\n", name, labelName, kv.Key, kv.Value.String())
+		fmt.Fprintf(w, "%s{%s=%s} %s\n", name, labelName, promLabelValue(kv.Key), kv.Value.String())
 	})
 }
 
@@ -240,7 +250,7 @@ func WriteProgressMetrics(w io.Writer, snap map[string]controller.MigrationProgr
 		fmt.Fprintf(w, "# HELP %s %s\n", name, help)
 		fmt.Fprintf(w, "# TYPE %s gauge\n", name)
 		for _, id := range ids {
-			fmt.Fprintf(w, "%s{migration_id=%q} %d\n", name, id, get(snap[id]))
+			fmt.Fprintf(w, "%s{migration_id=%s} %d\n", name, promLabelValue(id), get(snap[id]))
 		}
 	}
 	emitIntGauge("katamaran_migration_ram_transferred_bytes", "RAM bytes transferred so far.",
@@ -250,7 +260,7 @@ func WriteProgressMetrics(w io.Writer, snap map[string]controller.MigrationProgr
 	fmt.Fprint(w, "# HELP katamaran_migration_phase Current migration phase.\n")
 	fmt.Fprint(w, "# TYPE katamaran_migration_phase gauge\n")
 	for _, id := range ids {
-		fmt.Fprintf(w, "katamaran_migration_phase{migration_id=%q,phase=%q} 1\n", id, snap[id].Phase)
+		fmt.Fprintf(w, "katamaran_migration_phase{migration_id=%s,phase=%s} 1\n", promLabelValue(id), promLabelValue(snap[id].Phase))
 	}
 	emitIntGauge("katamaran_migration_downtime_ms", "Actual VM pause duration in milliseconds.",
 		func(e controller.MigrationProgressEntry) int64 { return e.DowntimeMS })

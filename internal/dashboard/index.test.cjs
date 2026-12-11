@@ -338,3 +338,13 @@ test('asciiLower folds ASCII case only', () => {
     assert.ok(html.includes("destNode.normalize('NFC')"), 'expected NFC node comparison in index.html');
     assert.equal('cafe\u0301-node'.normalize('NFC'), 'caf\u00e9-node'.normalize('NFC'));
 });
+
+test('node dropdown comparisons normalize NFC', () => {
+    const html = readFileSync(join(__dirname, 'index.html'), 'utf8');
+    assert.ok(!html.includes('dp.node !== selectedNode'), 'strict node compare misses NFD/NFC twins');
+    assert.ok(!html.includes('dOpt.value === o.dataset.node'), 'strict node hide misses NFD/NFC twins');
+    assert.ok(!html.includes('destSel.value === o.dataset.node'), 'strict node check misses NFD/NFC twins');
+    assert.ok(html.includes("nodesByName[n.name.normalize('NFC')]"), 'nodesByName must key by NFC');
+    assert.ok(html.includes("nodesByName[nodeSel.value.normalize('NFC')]"), 'nodesByName lookup must use NFC');
+    assert.equal('cafe\u0301-node'.normalize('NFC'), 'caf\u00e9-node'.normalize('NFC'));
+});

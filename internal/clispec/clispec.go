@@ -355,7 +355,11 @@ func Gate(args []string, stdout, stderr io.Writer, name, version string, doc Doc
 
 func writeVersion(stdout io.Writer, mode, name, version string) {
 	if mode == "json" {
-		fmt.Fprintf(stdout, "{\"version\":%q}\n", version)
+		// encoding/json, not %q: %q emits Go escapes (\xNN, \u00e9) that
+		// are not valid JSON for control/invalid/non-ASCII versions.
+		enc := json.NewEncoder(stdout)
+		enc.SetEscapeHTML(false)
+		_ = enc.Encode(map[string]string{"version": version})
 		return
 	}
 	fmt.Fprintf(stdout, "%s %s\n", name, version)
@@ -460,5 +464,7 @@ func Finish(stderr io.Writer, mode string, code int) {
 	default:
 		return
 	}
-	fmt.Fprintf(stderr, "{\"error\":{\"kind\":%q,\"message\":%q}}\n", kind, message)
+	enc := json.NewEncoder(stderr)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(map[string]map[string]string{"error": {"kind": kind, "message": message}})
 }

@@ -1,6 +1,7 @@
 package buildinfo
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -46,7 +47,11 @@ func (c *CommonFlags) Act(fs *flag.FlagSet, name string, stdout, stderr io.Write
 	}
 	if c.version || c.short {
 		if c.Format == "json" {
-			_, _ = fmt.Fprintf(stdout, "{\"version\":%q}\n", Version)
+			// encoding/json, not %q: %q Go escapes are not valid JSON
+			// for control/invalid/non-ASCII versions.
+			enc := json.NewEncoder(stdout)
+			enc.SetEscapeHTML(false)
+			_ = enc.Encode(map[string]string{"version": Version})
 		} else {
 			_, _ = fmt.Fprintf(stdout, "%s %s\n", name, Version)
 		}

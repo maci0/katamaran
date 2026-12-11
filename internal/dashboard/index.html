@@ -1410,9 +1410,9 @@
                 var destSel = document.getElementById('dest_node_select');
                 for (var j = 0; j < destSel.options.length; j++) {
                     var dOpt = destSel.options[j];
-                    dOpt.hidden = o && dOpt.value === o.dataset.node;
+                    dOpt.hidden = !!(o && o.dataset.node && dOpt.value.normalize('NFC') === o.dataset.node.normalize('NFC'));
                 }
-                if (o && destSel.value === o.dataset.node) {
+                if (o && o.dataset.node && destSel.value && destSel.value.normalize('NFC') === o.dataset.node.normalize('NFC')) {
                     destSel.value = '';
                     document.getElementById('dest_node_manual').value = '';
                     document.getElementById('dest_ip').value = '';
@@ -1426,7 +1426,7 @@
             var destManual = document.getElementById('dest_node_manual');
             for (var k = 0; k < nodes.length; k++) {
                 var n = nodes[k];
-                nodesByName[n.name] = n.internal_ip;
+                nodesByName[n.name.normalize('NFC')] = n.internal_ip;
                 var nOpt = document.createElement('option');
                 nOpt.value = n.name;
                 nOpt.textContent = n.name + ' (' + n.internal_ip + ')';
@@ -1449,7 +1449,7 @@
                 var matches = 0;
                 for (var m = 0; m < pods.length; m++) {
                     var dp = pods[m];
-                    if (dp.node !== selectedNode) continue;
+                    if (!dp.node || dp.node.normalize('NFC') !== selectedNode.normalize('NFC')) continue;
                     matches++;
                     var dpOpt = document.createElement('option');
                     dpOpt.value = dp.namespace + '/' + dp.name;
@@ -1463,10 +1463,10 @@
             nodeSel.addEventListener('change', function() {
                 destManual.dataset.manual = '';
                 destManual.value = nodeSel.value;
-                document.getElementById('dest_ip').value = nodesByName[nodeSel.value] || '';
+                document.getElementById('dest_ip').value = nodesByName[nodeSel.value.normalize('NFC')] || '';
                 if (nodeSel.value) clearFieldState(nodeSel);
                 if (destManual.value) clearFieldState(destManual);
-                if (nodesByName[nodeSel.value]) clearFieldState(document.getElementById('dest_ip'));
+                if (nodesByName[nodeSel.value.normalize('NFC')]) clearFieldState(document.getElementById('dest_ip'));
                 // Reset hidden dest-pod inputs whenever the node changes; the user
                 // must re-pick a pod (or leave it blank) for the new node.
                 document.getElementById('dest_pod_name').value = '';

@@ -227,8 +227,20 @@ func writePromMapMetric(w io.Writer, name, help, labelName string, m *expvar.Map
 	fmt.Fprintf(w, "# HELP %s %s\n", name, help)
 	fmt.Fprintf(w, "# TYPE %s counter\n", name)
 	m.Do(func(kv expvar.KeyValue) {
-		fmt.Fprintf(w, "%s{%s=%q} %s\n", name, labelName, kv.Key, kv.Value.String())
+		fmt.Fprintf(w, "%s{%s=%s} %s\n", name, labelName, promLabelValue(kv.Key), kv.Value.String())
 	})
+}
+
+// promLabelValue quotes a Prometheus label value. Go's %q is not a
+// substitute: it emits \xNN escapes for control and invalid bytes
+// (e.g. a CR-writer-controlled migration id "a\x01b" or invalid
+// UTF-8 "bad\xff"), and the Prometheus text parser accepts only
+// \\, \" and \n, rejecting the whole scrape on such a line. Sanitize
+// invalid UTF-8 to U+FFFD first so the exposition stays valid UTF-8.
+func promLabelValue(v string) string {
+	v = strings.ToValidUTF8(v, "�")
+	r := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`)
+	return `"` + r.Replace(v) + `"`
 }
 
 // expvarApp is the App the published counter gauges read from. The gauges
