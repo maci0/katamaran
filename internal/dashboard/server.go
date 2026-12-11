@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"net/http/pprof"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -762,6 +763,14 @@ func parseStatusCursor(raw string) (int64, bool) {
 		return 0, false
 	}
 	return n, true
+}
+
+// trimToCap drops oldest entries once len(items) exceeds capN, leaving capN-slack entries.
+func trimToCap[S any](items []S, capN, slack int) []S {
+	if len(items) > capN {
+		return slices.Delete(items, 0, len(items)-(capN-slack))
+	}
+	return items
 }
 
 // cursorWindow returns the portion of buf visible to a client resuming from

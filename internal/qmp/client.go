@@ -170,8 +170,7 @@ func (c *Client) readLine() ([]byte, error) {
 // re-anchored at the current wall reading for conn.SetDeadline, whose own
 // kernel timer is monotonic. interruptOnCancel still fires at the real
 // context expiry, so a step cannot extend the wait past cancellation.
-func ioDeadline(ctx context.Context, budget time.Duration) time.Time {
-	now := time.Now()
+func ioDeadlineAt(now time.Time, ctx context.Context, budget time.Duration) time.Time {
 	deadline := now.Add(budget)
 	if d, ok := ctx.Deadline(); ok {
 		if rem := time.Until(d); rem < budget {
@@ -181,19 +180,16 @@ func ioDeadline(ctx context.Context, budget time.Duration) time.Time {
 	return deadline
 }
 
+func ioDeadline(ctx context.Context, budget time.Duration) time.Time {
+	return ioDeadlineAt(time.Now(), ctx, budget)
+}
+
 // ioDeadline returns the earlier of the client-clock reading plus budget
-// and the context deadline, compared as durations from now (see the
-// free ioDeadline). Anchoring at clockOrReal keeps a scripted replay
+// and the context deadline, compared as durations from now (see
+// ioDeadlineAt). Anchoring at clockOrReal keeps a scripted replay
 // clock's socket deadlines real while its elapsed stamps stay scripted.
 func (c *Client) ioDeadline(ctx context.Context, budget time.Duration) time.Time {
-	now := c.clockOrReal()
-	deadline := now.Add(budget)
-	if d, ok := ctx.Deadline(); ok {
-		if rem := time.Until(d); rem < budget {
-			deadline = now.Add(rem)
-		}
-	}
-	return deadline
+	return ioDeadlineAt(c.clockOrReal(), ctx, budget)
 }
 
 // interruptOnCancel returns a release func that unblocks pending IO

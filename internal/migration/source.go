@@ -736,10 +736,7 @@ func autoDowntimeMS(rtt time.Duration, floorMS int) (downtimeMS int, clamped boo
 		return migcontract.MaxDowntimeMS, true
 	}
 	budget := rtt * rttMultiplier
-	budgetMS := budget.Milliseconds()
-	if budget%time.Millisecond != 0 {
-		budgetMS++
-	}
+	budgetMS := logging.DurationMSCeil(budget)
 	total := budgetMS + int64(floorMS)
 	if total < 0 {
 		total = 0

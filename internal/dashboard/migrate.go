@@ -905,7 +905,7 @@ func (a *App) setMigrationResult(result, errMsg string) {
 	if startedAt.IsZero() || completedAt.Sub(startedAt) < 0 {
 		startedAt = completedAt
 	} else {
-		durationMS = completedAt.Sub(startedAt).Milliseconds()
+		durationMS = logging.DurationMS(completedAt.Sub(startedAt))
 	}
 	entry := MigrationHistoryEntry{
 		MigrationID: a.migrationID,
@@ -926,12 +926,9 @@ func (a *App) setMigrationResult(result, errMsg string) {
 	}
 	a.migrationHistory = append(a.migrationHistory, entry)
 	a.historyRev++ // invalidate historyCache (see historySnapshot)
-	if len(a.migrationHistory) > maxHistoryEntries {
-		// slices.Delete zeroes the dropped slot before shrinking, freeing the
-		// dropped entry's MigrationID/Error string headers for GC. A bare
-		// re-slice (`[1:]`) would keep them alive in the underlying array.
-		a.migrationHistory = slices.Delete(a.migrationHistory, 0, len(a.migrationHistory)-(maxHistoryEntries-trimSlackHist))
-	}
+	// trimToCap uses slices.Delete, which zeroes dropped slots before
+	// shrinking, freeing dropped entries' strings for GC.
+	a.migrationHistory = trimToCap(a.migrationHistory, maxHistoryEntries, trimSlackHist)
 }
 
 // stripTerminalEscapes removes ANSI/OSC escape sequences and C0 controls
@@ -1023,7 +1020,7 @@ func (a *App) appendLog(msg string) {
 	a.migrationLogSeq++
 	a.migrationOutput = append(a.migrationOutput, msg)
 	if len(a.migrationOutput) > maxLogLines {
-		a.migrationOutput = slices.Delete(a.migrationOutput, 0, len(a.migrationOutput)-(maxLogLines-trimSlackLog))
+		a.migrationOutput = trimToCap(a.migrationOutput, maxLogLines, trimSlackLog)
 		if !a.logBufferWrapped {
 			a.logBufferWrapped = true
 			wrapped = true

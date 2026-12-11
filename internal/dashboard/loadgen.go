@@ -14,7 +14,6 @@ import (
 	"os/exec"
 	"regexp"
 	"runtime/debug"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -524,9 +523,7 @@ func (a *App) addPingAt(lat float64, errStr string, at time.Time) {
 		Latency: lat,
 		Error:   errStr,
 	})
-	if len(a.pingLog) > maxPingLines {
-		a.pingLog = slices.Delete(a.pingLog, 0, len(a.pingLog)-(maxPingLines-trimSlackPing))
-	}
+	a.pingLog = trimToCap(a.pingLog, maxPingLines, trimSlackPing)
 }
 
 // httpLoadgenSampleError drains and closes resp.Body and returns the
