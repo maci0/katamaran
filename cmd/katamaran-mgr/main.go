@@ -118,6 +118,31 @@ func specDoc() clispec.Doc {
 	}}, clispec.Errors())
 }
 
+// gateDoc is specDoc plus the value-flag names derived from a FlagSet
+// mirroring the flags the binary parses, so Gate's --output scan never
+// mistakes a flag value for the output flag.
+func gateDoc() clispec.Doc {
+	fs := flag.NewFlagSet("katamaran-mgr", flag.ContinueOnError)
+	fs.String("kubeconfig", "", "")
+	fs.String("addr", "", "")
+	fs.Bool("enable-debug", false, "")
+	fs.String("leader-namespace", "", "")
+	fs.String("leader-name", "", "")
+	fs.Bool("disable-leader-election", false, "")
+	fs.Duration("pod-wait-timeout", 0, "")
+	fs.String("webhook-addr", "", "")
+	fs.String("webhook-service", "", "")
+	fs.String("webhook-namespace", "", "")
+	fs.Bool("disable-webhook", false, "")
+	fs.String("log-format", "", "")
+	fs.String("log-level", "", "")
+	var common buildinfo.CommonFlags
+	common.Register(fs)
+	doc := specDoc()
+	doc.ValueFlags = clispec.ValueFlags(fs)
+	return doc
+}
+
 var cliOutputMode = "auto"
 
 func exitCLI(code int) {
@@ -126,7 +151,7 @@ func exitCLI(code int) {
 }
 
 func main() {
-	mode, args, code, handled := clispec.Gate(os.Args[1:], os.Stdout, os.Stderr, "katamaran-mgr", buildinfo.Version, specDoc(), printUsage)
+	mode, args, code, handled := clispec.Gate(os.Args[1:], os.Stdout, os.Stderr, "katamaran-mgr", buildinfo.Version, gateDoc(), printUsage)
 	cliOutputMode = mode
 	if handled {
 		exitCLI(code)

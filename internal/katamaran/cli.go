@@ -165,10 +165,47 @@ func specDoc() clispec.Doc {
 	}}, clispec.ErrorsWithSignal())
 }
 
+// gateDoc is specDoc plus the value-flag names derived from a FlagSet
+// mirroring run's flags, so Gate's --output scan never mistakes a flag
+// value for the output flag. The mirror must gain every flag run gains;
+// TestGateOutputSkipsFlagValues walks run's own FlagSet and fails if a
+// value flag is missing here.
+func gateDoc() clispec.Doc {
+	fs := flag.NewFlagSet("katamaran", flag.ContinueOnError)
+	fs.String("mode", "", "")
+	fs.String("qmp", "", "")
+	fs.String("tap", "", "")
+	fs.String("tap-netns", "", "")
+	fs.String("dest-ip", "", "")
+	fs.String("vm-ip", "", "")
+	fs.String("drive-id", "", "")
+	fs.Bool("shared-storage", false, "")
+	fs.String("tunnel-mode", "", "")
+	fs.Int("downtime", 0, "")
+	fs.Bool("auto-downtime", false, "")
+	fs.Int("auto-downtime-floor-ms", 0, "")
+	fs.Duration("cni-convergence-delay", 0, "")
+	fs.Int("multifd-channels", 0, "")
+	fs.String("log-format", "", "")
+	fs.String("log-level", "", "")
+	fs.String("pod-name", "", "")
+	fs.String("pod-namespace", "", "")
+	fs.String("dest-pod-name", "", "")
+	fs.String("dest-pod-namespace", "", "")
+	fs.String("emit-cmdline-to", "", "")
+	fs.String("replay-cmdline", "", "")
+	fs.String("replay-cmdline-from-pod", "", "")
+	var common buildinfo.CommonFlags
+	common.Register(fs)
+	doc := specDoc()
+	doc.ValueFlags = clispec.ValueFlags(fs)
+	return doc
+}
+
 // Run contains all CLI logic: flag parsing, validation, and migration execution.
 // It is separate from cmd/katamaran so validation paths can be tested without os.Exit.
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	mode, rest, code, handled := clispec.Gate(args, stdout, stderr, "katamaran", buildinfo.Version, specDoc(), printUsage)
+	mode, rest, code, handled := clispec.Gate(args, stdout, stderr, "katamaran", buildinfo.Version, gateDoc(), printUsage)
 	if !handled {
 		code = run(ctx, rest, stdout, stderr, mode)
 	}

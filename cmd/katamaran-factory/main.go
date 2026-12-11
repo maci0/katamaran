@@ -124,6 +124,22 @@ func specDoc() clispec.Doc {
 	}}, clispec.Errors())
 }
 
+// gateDoc is specDoc plus the value-flag names derived from a FlagSet
+// mirroring the flags the binary parses, so Gate's --output scan never
+// mistakes a flag value for the output flag.
+func gateDoc() clispec.Doc {
+	fs := flag.NewFlagSet("katamaran-factory", flag.ContinueOnError)
+	fs.String("listen", "", "")
+	fs.String("watch-dir", "", "")
+	fs.String("log-format", "", "")
+	fs.String("log-level", "", "")
+	var common buildinfo.CommonFlags
+	common.Register(fs)
+	doc := specDoc()
+	doc.ValueFlags = clispec.ValueFlags(fs)
+	return doc
+}
+
 var cliOutputMode = "auto"
 
 func exitCLI(code int) {
@@ -132,7 +148,7 @@ func exitCLI(code int) {
 }
 
 func main() {
-	mode, args, code, handled := clispec.Gate(os.Args[1:], os.Stdout, os.Stderr, "katamaran-factory", buildinfo.Version, specDoc(), printUsage)
+	mode, args, code, handled := clispec.Gate(os.Args[1:], os.Stdout, os.Stderr, "katamaran-factory", buildinfo.Version, gateDoc(), printUsage)
 	cliOutputMode = mode
 	if handled {
 		exitCLI(code)

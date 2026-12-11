@@ -45,6 +45,21 @@ func TestRun_Version(t *testing.T) {
 	}
 }
 
+func TestRun_OutputFlagAsFlagValue(t *testing.T) {
+	t.Parallel()
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(), []string{"--qmp", "-o", "json", "--mode", "dest"}, &stdout, &stderr)
+	if code != 2 {
+		t.Fatalf("exit %d, want 2; stderr: %s", code, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "unexpected arguments: json") {
+		t.Fatalf("stderr: %s", stderr.String())
+	}
+	if strings.Contains(stderr.String(), `"error"`) {
+		t.Fatalf("auto mode must not emit a JSON envelope: %s", stderr.String())
+	}
+}
+
 func TestRun_SchemaAndJSONFailure(t *testing.T) {
 	t.Parallel()
 	var stdout, stderr bytes.Buffer

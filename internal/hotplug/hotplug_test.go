@@ -14,6 +14,32 @@ import (
 	"github.com/maci0/katamaran/internal/qmptest"
 )
 
+func TestRunCancelledContextExits130(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	var stdout, stderr bytes.Buffer
+	code := Run(ctx, []string{"-o", "json", "/nonexistent.sock", "/nonexistent.img"}, &stdout, &stderr)
+	if code != 130 {
+		t.Fatalf("exit %d, want 130; stderr: %s", code, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), `"kind":"interrupted"`) {
+		t.Fatalf("want interrupted envelope; stderr: %s", stderr.String())
+	}
+	if stdout.Len() != 0 {
+		t.Fatalf("stdout: %q", stdout.String())
+	}
+}
+
+func TestSchemaDeclaresInterrupted(t *testing.T) {
+	t.Parallel()
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(), []string{"schema"}, &stdout, &stderr)
+	if code != 0 || !strings.Contains(stdout.String(), `"kind":"interrupted"`) || !strings.Contains(stdout.String(), `"exit_code":130`) {
+		t.Fatalf("schema exit %d stdout: %s stderr: %s", code, stdout.String(), stderr.String())
+	}
+}
+
 func TestRunSchema(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := Run(context.Background(), []string{"schema"}, &stdout, &stderr)

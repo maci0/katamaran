@@ -5,6 +5,7 @@ package clispec
 import (
 	"bytes"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io"
 	"strings"
@@ -54,7 +55,14 @@ type Doc struct {
 	Name        string `json:"name"`
 	Version     string `json:"version"`
 	Description string `json:"description"`
-	Output      struct {
+	// ValueFlags names this binary's flags that take a separate-token
+	// value (for example --mode). Gate's --output scan skips the token
+	// after each, so `-o` or `--output` spelled as a flag value is never
+	// mistaken for the output flag itself. Callers derive it from their
+	// own FlagSet with ValueFlags, so it cannot drift from the flags the
+	// binary accepts. Not serialized: the schema document is unchanged.
+	ValueFlags []string `json:"-"`
+	Output     struct {
 		TTY   string `json:"tty"`
 		Piped string `json:"piped"`
 	} `json:"output"`
@@ -158,11 +166,53 @@ func globalArgs() []Arg {
 	}
 }
 
+// ValueFlags derives the separate-token value flag names of fs: every
+// flag whose value is not boolean. Callers pass the result to Gate so the
+// --output scan and the binary's own parser agree on which token is a
+// flag value, however the flag set grows.
+func ValueFlags(fs *flag.FlagSet) []string {
+	var names []string
+	fs.VisitAll(func(f *flag.Flag) {
+		if _, ok := f.Value.(boolFlag); ok {
+			return
+		}
+		names = append(names, f.Name)
+	})
+	return names
+}
+
+type boolFlag interface{ IsBoolFlag() bool }
+
+// valueFlagAt reports whether args[i] is a flag that takes its value as
+// the next token. The --output scan uses it to skip flag values so a
+// value spelled -o or --output is left for the real parser.
+func valueFlagAt(arg string, valueFlags []string) bool {
+	if len(valueFlags) == 0 || !strings.HasPrefix(arg, "-") {
+		return false
+	}
+	name, _, hasEq := strings.Cut(arg, "=")
+	if hasEq {
+		return false
+	}
+	name = strings.TrimPrefix(name, "-")
+	name = strings.TrimPrefix(name, "-")
+	for _, flagName := range valueFlags {
+		if name == flagName {
+			return true
+		}
+	}
+	return false
+}
+
 // TakeOutput removes -o / --output from args. mode is auto when the flag is
 // absent. bad is set when the value is missing or not auto, text, or json.
 // On a bad value the mode from an earlier valid flag is preserved, so a
 // caller that already asked for json still gets the json error envelope.
 func TakeOutput(args []string) (mode string, rest []string, bad string) {
+	return takeOutput(args, nil)
+}
+
+func takeOutput(args []string, valueFlags []string) (mode string, rest []string, bad string) {
 	mode = "auto"
 	rest = make([]string, 0, len(args))
 	for i := 0; i < len(args); i++ {
@@ -170,6 +220,11 @@ func TakeOutput(args []string) (mode string, rest []string, bad string) {
 		if arg == "--" {
 			rest = append(rest, args[i:]...)
 			break
+		}
+		if valueFlagAt(arg, valueFlags) && i+1 < len(args) {
+			rest = append(rest, arg, args[i+1])
+			i++
+			continue
 		}
 		value, ok, consumed, err := outputValue(arg, args, i)
 		if err != "" {
@@ -220,7 +275,7 @@ func Gate(args []string, stdout, stderr io.Writer, name, version string, doc Doc
 	if len(usage) > 0 && usage[0] != nil {
 		usageFn = usage[0]
 	}
-	mode, rest, bad := TakeOutput(args)
+	mode, rest, bad := takeOutput(args, doc.ValueFlags)
 	if bad != "" {
 		fmt.Fprintln(stderr, bad)
 		return mode, nil, 2, true

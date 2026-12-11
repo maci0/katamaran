@@ -3,6 +3,7 @@ package clispec
 import (
 	"bytes"
 	"encoding/json"
+	"flag"
 	"io"
 	"strings"
 	"testing"
@@ -197,6 +198,42 @@ func TestTakeOutputSpellings(t *testing.T) {
 	mode, _, bad := TakeOutput([]string{"-o", "json", "-o", "bogus"})
 	if bad == "" || mode != "json" {
 		t.Fatalf("bad-after-json mode=%s bad=%q", mode, bad)
+	}
+}
+
+func TestValueFlagsAndGateValueSkip(t *testing.T) {
+	fs := flag.NewFlagSet("widget", flag.ContinueOnError)
+	fs.String("mode", "", "")
+	fs.Bool("force", false, "")
+	fs.Int("retries", 0, "")
+	got := ValueFlags(fs)
+	if strings.Join(got, ",") != "mode,retries" {
+		t.Fatalf("ValueFlags = %v, want [mode retries]", got)
+	}
+	doc := testDoc()
+	doc.ValueFlags = got
+	var stdout, stderr bytes.Buffer
+	mode, rest, code, handled := Gate([]string{"--mode", "-o", "json"}, &stdout, &stderr, "widget", "v0.8.0", doc)
+	if handled || mode != "auto" || code != 0 || strings.Join(rest, " ") != "--mode -o json" {
+		t.Fatalf("Gate value skip: handled=%v mode=%s code=%d rest=%v stderr=%s", handled, mode, code, rest, stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	mode, rest, _, _ = Gate([]string{"--mode", "--output", "-o", "json"}, &stdout, &stderr, "widget", "v0.8.0", doc)
+	if mode != "json" || strings.Join(rest, " ") != "--mode --output" {
+		t.Fatalf("Gate value skip then output: mode=%s rest=%v stderr=%s", mode, rest, stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	mode, rest, _, _ = Gate([]string{"--mode=-o", "-o", "json"}, &stdout, &stderr, "widget", "v0.8.0", doc)
+	if mode != "json" || strings.Join(rest, " ") != "--mode=-o" {
+		t.Fatalf("Gate inline value: mode=%s rest=%v stderr=%s", mode, rest, stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	mode, rest, _, _ = Gate([]string{"--force", "-o", "json"}, &stdout, &stderr, "widget", "v0.8.0", doc)
+	if mode != "json" || strings.Join(rest, " ") != "--force" {
+		t.Fatalf("Gate bool flag: mode=%s rest=%v stderr=%s", mode, rest, stderr.String())
 	}
 }
 

@@ -55,6 +55,7 @@ Exit codes:
   0   Disk attached
   1   Runtime error (QMP socket or attach failure)
   2   Argument error
+  130 Interrupted by SIGINT or SIGTERM
 
 Options:
   -o, --output FMT   Output format: auto, text, or json [default: auto]; also -oFMT and --output=FMT. auto stays text on a pipe
@@ -70,14 +71,28 @@ func specDoc() clispec.Doc {
 		Effects:     "idempotent",
 		OutputKind:  "opaque",
 		MediaType:   "text/plain",
-	}}, clispec.Errors())
+	}}, clispec.ErrorsWithSignal())
+}
+
+// gateDoc is specDoc plus the value-flag names derived from a FlagSet
+// mirroring the flags the binary parses, so Gate's --output scan never
+// mistakes a flag value for the output flag.
+func gateDoc() clispec.Doc {
+	fs := flag.NewFlagSet("qmp-hotplug-disk", flag.ContinueOnError)
+	fs.Bool("help", false, "")
+	fs.Bool("h", false, "")
+	fs.Bool("version", false, "")
+	fs.Bool("v", false, "")
+	doc := specDoc()
+	doc.ValueFlags = clispec.ValueFlags(fs)
+	return doc
 }
 
 // Run contains all CLI logic: flag parsing, validation, and the QMP
 // conversation. Extracted from main() so the argument handling is testable
 // without os.Exit.
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	mode, rest, code, handled := clispec.Gate(args, stdout, stderr, "qmp-hotplug-disk", buildinfo.Version, specDoc(), printUsage)
+	mode, rest, code, handled := clispec.Gate(args, stdout, stderr, "qmp-hotplug-disk", buildinfo.Version, gateDoc(), printUsage)
 	if !handled {
 		code = run(ctx, rest, stdout, stderr, mode)
 	}
@@ -131,6 +146,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, mode stri
 
 	if err := attach(ctx, fs.Arg(0), fs.Arg(1)); err != nil {
 		fmt.Fprintf(stderr, "Error: %v\n", err)
+		if ctx.Err() != nil {
+			return 130
+		}
 		return 1
 	}
 	return 0

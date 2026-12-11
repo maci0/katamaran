@@ -142,10 +142,26 @@ func specDoc() clispec.Doc {
 	}}, clispec.Errors())
 }
 
+// gateDoc is specDoc plus the value-flag names derived from a FlagSet
+// mirroring the flags the binary parses, so Gate's --output scan never
+// mistakes a flag value for the output flag.
+func gateDoc() clispec.Doc {
+	fs := flag.NewFlagSet("katamaran-dashboard", flag.ContinueOnError)
+	fs.String("addr", "", "")
+	fs.Bool("enable-debug", false, "")
+	fs.String("log-level", "", "")
+	fs.String("log-format", "", "")
+	var common buildinfo.CommonFlags
+	common.Register(fs)
+	doc := specDoc()
+	doc.ValueFlags = clispec.ValueFlags(fs)
+	return doc
+}
+
 // Run contains all CLI logic: flag parsing, validation, and server startup.
 // Extracted from main() so the CLI validation paths can be tested without os.Exit.
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	mode, rest, code, handled := clispec.Gate(args, stdout, stderr, "katamaran-dashboard", buildinfo.Version, specDoc(), printUsage)
+	mode, rest, code, handled := clispec.Gate(args, stdout, stderr, "katamaran-dashboard", buildinfo.Version, gateDoc(), printUsage)
 	if !handled {
 		code = runCLI(ctx, rest, stdout, stderr, mode)
 	}
