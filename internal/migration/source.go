@@ -93,14 +93,16 @@ func withMigrationClock(clock func() time.Time) func() {
 var errQueryDecode = errors.New("decode query-migrate response")
 
 // queryMigrateInfo executes query-migrate and decodes the MigrateInfo reply.
+// Typed ExecuteInto: this runs every 1s for the whole migration, so the
+// reply is decoded in the one envelope pass instead of Execute's
+// RawMessage copy plus a second Unmarshal here.
 func queryMigrateInfo(ctx context.Context, client *qmp.Client) (qmp.MigrateInfo, error) {
-	raw, err := client.Execute(ctx, "query-migrate", nil)
-	if err != nil {
-		return qmp.MigrateInfo{}, err
-	}
 	var info qmp.MigrateInfo
-	if err := json.Unmarshal(raw, &info); err != nil {
-		return qmp.MigrateInfo{}, fmt.Errorf("%w: %v", errQueryDecode, err)
+	if err := client.ExecuteInto(ctx, "query-migrate", nil, &info); err != nil {
+		if qmp.IsDecodeError(err) {
+			return qmp.MigrateInfo{}, fmt.Errorf("%w: %v", errQueryDecode, err)
+		}
+		return qmp.MigrateInfo{}, err
 	}
 	return info, nil
 }
@@ -318,17 +320,17 @@ func RunSource(ctx context.Context, cfg SourceConfig) error {
 		// on a device already mirroring, and then fails with QEMU's
 		// duplicate-job error, has no trace of why the probe missed the
 		// running job. Log at Warn with drive ids; fallback unchanged.
-		if raw, qerr := client.Execute(ctx, "query-block-jobs", nil); qerr == nil {
+		{
 			var jobs []qmp.BlockJobInfo
-			if jerr := json.Unmarshal(raw, &jobs); jerr == nil {
+			if qerr := client.ExecuteInto(ctx, "query-block-jobs", nil, &jobs); qerr == nil {
 				for _, job := range jobs {
 					existingMirrors[job.Device] = true
 				}
+			} else if qmp.IsDecodeError(qerr) {
+				slog.Warn("Cannot decode query-block-jobs probe for existing mirrors; will attempt drive-mirror for all drives", "drive_ids", cfg.DriveIDs, "error", qerr)
 			} else {
-				slog.Warn("Cannot decode query-block-jobs probe for existing mirrors; will attempt drive-mirror for all drives", "drive_ids", cfg.DriveIDs, "error", jerr)
+				slog.Warn("query-block-jobs probe for existing mirrors failed; will attempt drive-mirror for all drives", "drive_ids", cfg.DriveIDs, "error", qerr)
 			}
-		} else {
-			slog.Warn("query-block-jobs probe for existing mirrors failed; will attempt drive-mirror for all drives", "drive_ids", cfg.DriveIDs, "error", qerr)
 		}
 		for _, driveID := range cfg.DriveIDs {
 			jobID := "mirror-" + driveID
@@ -836,8 +838,13 @@ func waitForStorageSync(ctx context.Context, client *qmp.Client, jobIDs ...strin
 			return fmt.Errorf("storage sync: %w", ctx.Err())
 		}
 
-		raw, err := client.Execute(ctx, "query-block-jobs", nil)
-		if err != nil {
+		var jobs []qmp.BlockJobInfo
+		if err := client.ExecuteInto(ctx, "query-block-jobs", nil, &jobs); err != nil {
+			if qmp.IsDecodeError(err) {
+				slog.Error("Storage sync aborted: cannot decode query-block-jobs response",
+					"job_ids", jobIDs, "duration_ms", logging.DurationMS(migrationNow().Sub(syncStart)), "error", err)
+				return fmt.Errorf("unmarshaling block jobs: %w", err)
+			}
 			if ctx.Err() != nil {
 				return fmt.Errorf("storage sync: %w", ctx.Err())
 			}
@@ -847,12 +854,6 @@ func waitForStorageSync(ctx context.Context, client *qmp.Client, jobIDs ...strin
 			slog.Error("Storage sync aborted: query-block-jobs failed",
 				"job_ids", jobIDs, "duration_ms", logging.DurationMS(migrationNow().Sub(syncStart)), "error", err)
 			return fmt.Errorf("querying block jobs: %w", err)
-		}
-		var jobs []qmp.BlockJobInfo
-		if err = json.Unmarshal(raw, &jobs); err != nil {
-			slog.Error("Storage sync aborted: cannot decode query-block-jobs response",
-				"job_ids", jobIDs, "duration_ms", logging.DurationMS(migrationNow().Sub(syncStart)), "error", err)
-			return fmt.Errorf("unmarshaling block jobs: %w", err)
 		}
 		jobsByID := make(map[string]*qmp.BlockJobInfo, len(jobs))
 		for i := range jobs {

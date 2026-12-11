@@ -1007,6 +1007,19 @@ func (r *Reconciler) recover(ctx context.Context, key types.NamespacedName, obj 
 	defer cancel()
 
 	selector := orchestrator.MigrationIDLabel + "=" + id
+	// Hoisted out of the tick loop: this List repeats every PollInterval
+	// for up to StatusTimeout (4h), so the selector value, the watch-cache
+	// options, and the quorum options are built once instead of allocating
+	// a fresh selector string and two ListOptions on every tick.
+	cacheOpts := metav1.ListOptions{
+		LabelSelector:   selector,
+		ResourceVersion: "0",
+		Limit:           recoverPageSize,
+	}
+	freshOpts := metav1.ListOptions{
+		LabelSelector: selector,
+		Limit:         recoverPageSize,
+	}
 	// Per-loop failure counters: both retries below repeat every PollInterval
 	// for the whole recovery budget, so they log at the transient level
 	// instead of once per tick.
@@ -1041,11 +1054,7 @@ func (r *Reconciler) recover(ctx context.Context, key types.NamespacedName, obj 
 		// Bounded page: a migration-id selector matches at most the two
 		// Jobs of one migration, but the List repeats every PollInterval
 		// for up to StatusTimeout — cap each response at one page.
-		jobs, err := r.Kube.BatchV1().Jobs(orchestrator.DefaultJobNamespace).List(jobCtx, metav1.ListOptions{
-			LabelSelector:   selector,
-			ResourceVersion: "0",
-			Limit:           recoverPageSize,
-		})
+		jobs, err := r.Kube.BatchV1().Jobs(orchestrator.DefaultJobNamespace).List(jobCtx, cacheOpts)
 		if err != nil {
 			listJobErrs++
 			slog.Log(context.Background(), logging.TransientLevel(listJobErrs),
@@ -1062,10 +1071,7 @@ func (r *Reconciler) recover(ctx context.Context, key types.NamespacedName, obj 
 		// has not actually completed. Non-terminal ticks keep the cheap
 		// read, so the quorum cost is paid once per recovery, not per tick.
 		freshJobs := func() (*batchv1.JobList, error) {
-			return r.Kube.BatchV1().Jobs(orchestrator.DefaultJobNamespace).List(jobCtx, metav1.ListOptions{
-				LabelSelector: selector,
-				Limit:         recoverPageSize,
-			})
+			return r.Kube.BatchV1().Jobs(orchestrator.DefaultJobNamespace).List(jobCtx, freshOpts)
 		}
 		classify := func(list *batchv1.JobList) (src, dest *batchv1.Job) {
 			for i := range list.Items {

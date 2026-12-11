@@ -3,6 +3,7 @@ package logging
 import (
 	"unicode"
 	"unicode/utf8"
+	"unsafe"
 )
 
 // TruncateUTF8Prefix returns the longest prefix of s whose byte length is
@@ -19,35 +20,45 @@ import (
 // regional-indicator pairs. It is not a full segmenter (no Indic
 // conjunct, Hangul jamo, or extended pictographic lookahead rules).
 func TruncateUTF8Prefix(s string, maxBytes int) string {
+	return s[:TruncateUTF8PrefixBytes(unsafe.Slice(unsafe.StringData(s), len(s)), maxBytes)]
+}
+
+// TruncateUTF8PrefixBytes is TruncateUTF8Prefix over raw bytes: it returns
+// the length of the longest prefix of buf (at most maxBytes) that does not
+// split a grapheme cluster. Hot callers holding []byte (the child-output
+// logWriter) stay allocation-free by working on lengths instead of
+// converting buf to a string to learn where to cut. buf must not be
+// mutated concurrently with the call.
+func TruncateUTF8PrefixBytes(buf []byte, maxBytes int) int {
 	if maxBytes < 0 {
 		maxBytes = 0
 	}
-	if len(s) <= maxBytes {
-		return s
+	if len(buf) <= maxBytes {
+		return len(buf)
 	}
 	cut := maxBytes
-	for cut > 0 && !utf8.RuneStart(s[cut]) {
+	for cut > 0 && !utf8.RuneStart(buf[cut]) {
 		cut--
 	}
 	// Walk back over any cluster that straddles cut.
 	for cut > 0 {
-		prev, prevSize := utf8.DecodeLastRuneInString(s[:cut])
+		prev, prevSize := utf8.DecodeLastRune(buf[:cut])
 		if prev == utf8.RuneError && prevSize <= 1 {
 			break
 		}
-		next, _ := utf8.DecodeRuneInString(s[cut:])
-		if !joinsCluster(prev, next, s[:cut], cut) {
+		next, _ := utf8.DecodeRune(buf[cut:])
+		if !joinsClusterBytes(prev, next, buf[:cut], cut) {
 			break
 		}
 		cut -= prevSize
 	}
-	return s[:cut]
+	return cut
 }
 
-// joinsCluster reports whether next continues the grapheme cluster whose
-// last rune is prev (the rune ending at cut). prefix is s[:cut] before
-// prev is dropped, used to count preceding regional indicators.
-func joinsCluster(prev, next rune, prefix string, cut int) bool {
+// joinsClusterBytes is the byte-prefix twin of joinsCluster (see
+// TruncateUTF8PrefixBytes). prefix is buf[:cut] before prev is dropped,
+// used to count preceding regional indicators.
+func joinsClusterBytes(prev, next rune, prefix []byte, cut int) bool {
 	switch {
 	case next == '\u200d':
 		// ZWJ attaches to the preceding cluster.
@@ -68,7 +79,7 @@ func joinsCluster(prev, next rune, prefix string, cut int) bool {
 		// is the first half of a pair continued by next.
 		count := 0
 		for i := cut; i > 0; {
-			r, size := utf8.DecodeLastRuneInString(prefix[:i])
+			r, size := utf8.DecodeLastRune(prefix[:i])
 			if !isRegionalIndicator(r) {
 				break
 			}

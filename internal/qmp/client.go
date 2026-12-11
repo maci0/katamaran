@@ -350,7 +350,45 @@ func (c *Client) Execute(ctx context.Context, cmd string, args Args) (json.RawMe
 	return ret, nil
 }
 
+// ExecuteInto is Execute for poll loops that decode every reply straight
+// into a typed value (query-migrate every 1s, query-block-jobs every 2s):
+// the reply's return payload is unmarshaled into out in the same pass that
+// reads the envelope, instead of Execute copying it into a RawMessage that
+// the caller immediately unmarshals again. A decode failure is returned
+// bare so the caller can wrap it in its own sentinel (errQueryDecode), the
+// distinction Execute's raw path cannot make.
+func (c *Client) ExecuteInto(ctx context.Context, cmd string, args Args, out any) error {
+	if cmd == "" {
+		return errors.New("QMP command is required")
+	}
+	if err := c.executeInto(ctx, cmd, args, out); err != nil {
+		return fmt.Errorf("qmp %s: %w", c.socket, err)
+	}
+	return nil
+}
+
+// errDecodeReply marks a command reply that arrived but could not be
+// decoded into the caller's typed value, distinct from a transport error.
+// ExecuteInto wraps decode failures with it so poll-loop callers can tell a
+// protocol fault (garbage reply) from a handover stall without string
+// matching.
+var errDecodeReply = errors.New("decode QMP reply")
+
+// IsDecodeError reports whether err is a reply-decode failure from
+// ExecuteInto, as opposed to a transport/protocol failure.
+func IsDecodeError(err error) bool { return errors.Is(err, errDecodeReply) }
+
+func (c *Client) executeInto(ctx context.Context, cmd string, args Args, out any) error {
+	_, err := c.executeTyped(ctx, cmd, args, out)
+	return err
+}
+
 func (c *Client) execute(ctx context.Context, cmd string, args Args) (json.RawMessage, error) {
+	ret, err := c.executeTyped(ctx, cmd, args, nil)
+	return ret, err
+}
+
+func (c *Client) executeTyped(ctx context.Context, cmd string, args Args, into any) (json.RawMessage, error) {
 	// Hold ioMu for the whole round-trip so concurrent Execute/WaitForEvent
 	// callers cannot interleave writes and reads on the shared stream or race
 	// on r/buf. Lock order is always ioMu -> mu (bufferEvent/isDesynced); Close
@@ -419,6 +457,32 @@ func (c *Client) execute(ctx context.Context, cmd string, args Args) (json.RawMe
 		}
 
 		var resp response
+		if into != nil {
+			// Typed path: one envelope parse, then decode the payload
+			// into the caller's value — the parse the raw path paid a
+			// second time in the caller (Execute's RawMessage copy plus
+			// the caller's Unmarshal).
+			if err = json.Unmarshal(line, &resp); err != nil {
+				return nil, fmt.Errorf("%w: %v", errDecodeReply, err)
+			}
+			if resp.Event != "" {
+				c.bufferEvent(resp)
+				continue
+			}
+			if resp.Error != nil {
+				return nil, fmt.Errorf("QMP command %q failed: %w", cmd, resp.Error)
+			}
+			if err = json.Unmarshal(resp.Return, into); err != nil {
+				return nil, fmt.Errorf("%w: %v", errDecodeReply, err)
+			}
+			elapsed := c.clockOrReal().Sub(cmdStart)
+			if elapsed >= slowCommandThreshold {
+				slog.Warn("Slow QMP command", "cmd", cmd, "socket", c.socket, "duration_ms", logging.DurationMS(elapsed))
+			} else {
+				slog.Debug("QMP command completed", "cmd", cmd, "socket", c.socket, "duration_ms", logging.DurationMS(elapsed))
+			}
+			return nil, nil
+		}
 		if err = json.Unmarshal(line, &resp); err != nil {
 			return nil, fmt.Errorf("unmarshaling QMP response for %q: %w", cmd, err)
 		}

@@ -1633,13 +1633,22 @@ func (w *logWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.pending = append(w.pending, p...)
+	// Scan once from a mark, then compact the tail with one copy: reslicing
+	// per line would leave pending's start creeping forward, so appends
+	// eventually realloc-copy the live tail on every Write even though the
+	// line buffer never exceeds maxChildProcessLogLine plus one write chunk.
+	consumed := 0
 	for {
-		nl := bytes.IndexByte(w.pending, '\n')
+		nl := bytes.IndexByte(w.pending[consumed:], '\n')
 		if nl < 0 {
 			break
 		}
-		w.emit(w.pending[:nl])
-		w.pending = w.pending[nl+1:]
+		line := w.pending[consumed : consumed+nl]
+		consumed += nl + 1
+		w.emit(line)
+	}
+	if consumed > 0 {
+		w.pending = append(w.pending[:0], w.pending[consumed:]...)
 	}
 	// A child that logs without newlines must not grow pending without bound.
 	// Flush whole lines' worth; the trailing partial line stays buffered.
@@ -1648,10 +1657,14 @@ func (w *logWriter) Write(p []byte) (int, error) {
 	// tail, each sanitized to U+FFFD, corrupting one character into two
 	// replacement characters (e.g. an astral emoji straddling byte 4096),
 	// and a rune-boundary cut can still split a combining/ZWJ cluster.
-	for len(w.pending) > maxChildProcessLogLine {
-		cut := len(logging.TruncateUTF8Prefix(string(w.pending), maxChildProcessLogLine))
-		w.emit(w.pending[:cut])
-		w.pending = w.pending[cut:]
+	cut := 0
+	for len(w.pending)-cut > maxChildProcessLogLine {
+		n := logging.TruncateUTF8PrefixBytes(w.pending[cut:], maxChildProcessLogLine)
+		w.emit(w.pending[cut : cut+n])
+		cut += n
+	}
+	if cut > 0 {
+		w.pending = append(w.pending[:0], w.pending[cut:]...)
 	}
 	return len(p), nil
 }
@@ -1682,7 +1695,7 @@ func (w *logWriter) emit(raw []byte) {
 		if !utf8.Valid(raw) {
 			raw = []byte(sanitizeInvalidUTF8(string(raw)))
 		}
-		raw = []byte(logging.TruncateUTF8Prefix(string(raw), maxChildProcessLogLine))
+		raw = raw[:logging.TruncateUTF8PrefixBytes(raw, maxChildProcessLogLine)]
 		truncated = true
 	}
 	// Child output is arbitrary bytes, not necessarily UTF-8 (provider
