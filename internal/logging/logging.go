@@ -108,7 +108,7 @@ func SetupLogger(w io.Writer, format, level, component string) error {
 	// KATAMARAN_MIGRATION_ID is set by the orchestrator on every source/dest
 	// Job (see internal/orchestrator/native_jobs.go). Attaching it here, once
 	// per binary, stamps every slog line in the Job pod with the same
-	// migration_id the controller/dashboard emit, so the three binaries'
+	// migration_id the controller/dashboard emit, so the binaries'
 	// logs join on one field. Empty or whitespace-only (human-run CLI, or a
 	// padded manifest value) adds nothing: a blank correlation id would
 	// stamp every line with a useless "migration_id" field that joins on

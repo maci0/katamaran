@@ -21,6 +21,8 @@ General form:
 katamaran --mode <source|dest> [flags]
 ```
 
+The word `migrate` is accepted as a no-op prefix: `katamaran migrate --mode source ...` runs the same command, and `katamaran migrate --help` prints the same help. `--output`/`-o` and `schema` still go before it, as with the bare form.
+
 ## Flags
 
 ### Common flags
@@ -300,7 +302,7 @@ set it, and the source and dest binaries only attach it to log entries.
 - `--tunnel-mode` must be `ipip`, `gre`, or `none`
 - `--downtime` must be between 1 and 60000
 - Source-only flags in dest mode (and vice versa) produce warnings
-- Job orchestration requires `--tap` for zero-drop buffering path
+- `--tap` is optional: with no tap, dest skips `sch_plug` buffering during cutover (packets in flight at STOP can drop). `deploy/migrate.sh` requires `--tap` in explicit mode (use `--tap none` to skip) and the dashboard form requires a value; Job templates only pass `--tap` when one is set
 
 ## Operational Notes
 
