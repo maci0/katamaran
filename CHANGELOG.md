@@ -122,7 +122,8 @@ workflow refuses to publish a tag that has no section below.
 - Dashboard `/readyz` failures now return the same JSON
   `{"error": ...}` envelope (`application/json`, `no-store`) as the mgr
   debug listener's `/readyz` and every other dashboard error, instead of
-  a `text/plain` body; the generic `not ready` message also drops the raw
+  a `text/plain` body; the per-cause message (`orchestrator not wired` /
+  `apiserver unavailable`) also drops the raw
   apiserver error text from the wire (it stays in the log). Status codes
   and the plain `200 ok` body are unchanged. Load-generator
   `Idempotency-Key` reuse now answers one `422` message
@@ -139,6 +140,30 @@ workflow refuses to publish a tag that has no section below.
 - A caller deadline on `katamaran migrate` now exits 130 (signal) like an
   interrupt instead of 1; scripts keying on exit 1 for a timed-out run
   must treat 130 as aborted. Interrupts already exited 130.
+- Migration IPs carrying an IPv6 zone (e.g. `fe80::1%eth0`) are now rejected
+  at validation instead of being embedded as `%eth0` into tunnel/route
+  commands and QEMU `tcp:`/`nbd:` URIs that fail deep inside the Job: the
+  `katamaran` CLI (`--dest-ip`/`--vm-ip`), the Native orchestrator
+  (`destIP`/`vmIP`), and the shared tunnel validation all refuse a zoned
+  address. Zones name a host-local interface the remote endpoint cannot
+  honor; pass the plain address. Unzoned addresses are unaffected.
+- A migration whose `sourcePod` and `destPod` name the same pod (NFC-equal
+  namespace and name) is now rejected at validation instead of starting a
+  Job against a pod that is both ends of the transfer. Point `destPod` at
+  a distinct pod.
+- Padded QMP socket and config paths are now rejected instead of passing
+  validation and then failing on a literal path with spaces: `--qmp` and
+  `--replay-cmdline` on the source/destination binaries exit 2 on leading
+  or trailing whitespace (a padded socket path is a different path on
+  disk). `katamaran-factory probe --listen` likewise now rejects a
+  relative path with exit 2 (`--listen must be an absolute path`) instead
+  of reporting unhealthy (exit 1) forever against the absolute socket the
+  server bound; the shipped absolute defaults are unaffected.
+- `katamaran-factory` `Quit` with an already-cancelled or expired caller
+  context now reports `Canceled`/`DeadlineExceeded` and does not shut
+  the factory down, like every sibling RPC, instead of quitting as a side
+  effect the gone caller never learns about. Subsequent `Status`/`Config`
+  still report `Unavailable` after a real shutdown.
 
 - Container-native hardening: adoption pods (pause ships no USER) now carry a
   non-root securityContext and resource requests/limits; the DaemonSet factory
@@ -183,6 +208,39 @@ workflow refuses to publish a tag that has no section below.
   `golang.org/x/term` v0.47.0 -> v0.48.0, `golang.org/x/sys` v0.49.0 ->
   v0.50.0 (indirect), `k8s.io/api`/`apimachinery`/`client-go` v0.37.2 ->
   v0.37.3; GitHub Actions and Docker base-image pins updated.
+- Identity text is canonicalized at the boundaries that compare it: a
+  leading BOM and surrounding whitespace are stripped and the value is
+  NFC-normalized, so an NFD-spelled (macOS) or BOM/space-padded namespace,
+  node, or pod identity matches its NFC twin instead of being rejected as
+  a cross-namespace reference or authorizing nothing. This covers the
+  dashboard `KATAMARAN_ALLOWED_NAMESPACES` allowlist and form values, the
+  Migration CR namespace pin (`spec.sourcePod`/`spec.destPod` namespaces
+  are stored NFC), and factory VM offers. ASCII DNS-1123 values are
+  unaffected.
+- Pod-mode destination now derives its tap from the resolved sandbox
+  (`tap0_kata` in the QEMU PID's netns) when `--tap`/`--tap-netns` are
+  omitted, so the documented sch_plug buffering runs instead of silently
+  skipping with "No TAP interface specified". Explicit flags still win;
+  supplying `--tap-netns` without `--tap` outside pod mode now warns that
+  it is ignored.
+- The dashboard home page no longer carries a fabricated `Last-Modified`
+  (derived from process start): the embedded page has no mtime, so it
+  cannot answer 304 to a future-dated `If-Modified-Since` from a previous
+  pod. Clients revalidate by fetching the page.
+- The adopted shim's log file (`/var/log/katamaran-shim/shim.log`) is now
+  owner-only (`0600`, directory `0750`, pre-existing files re-chmodded on
+  startup) instead of world-readable `0644`: the log carries argv,
+  including QEMU cmdline paths. Node-local unprivileged readers lose
+  access; read it as root or the shim user.
+- Padded `katamaran` CLI flag values are trimmed before validation (tap,
+  IPs, pod name/namespace, emit/replay cmdline paths, and each
+  `--drive-id` list entry), matching the daemons' `--addr` trimming, so a
+  manifest-padded value no longer becomes a literal filename or a drive
+  ID with a leading space. `--qmp` is deliberately not trimmed (see
+  Breaking changes).
+- Paginated Kubernetes lists (controller reconcile, orchestrator pod/job
+  discovery) now fail when the apiserver returns a continue token that
+  repeats, instead of refetching the same page forever.
 - `make check` is green again on a fresh clone: three overlong alert
   descriptions in `deploy/monitoring.yaml` are folded under the
   yamllint 360-column limit (parsed values unchanged). Two CI-only

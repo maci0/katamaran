@@ -177,6 +177,40 @@ func TestUnreleasedLogKeysMatchSetupLogger(t *testing.T) {
 	}
 }
 
+// TestUnreleasedDocumentsStagedValidations pins the remaining staged
+// fail-fast validations to their changelog entries: zoned migration IPs
+// (validateTunnelAddrs, orchestrator destIP checks), the same-pod
+// rejection (samePod in orchestrator.Validate), padded QMP socket and
+// replay-cmdline rejection (validateQMPSocket/validateConfigPath), the
+// factory probe absolute-path requirement, and Quit with a dead caller
+// context. Each shipped without an entry once; the pin keeps the next
+// minor honest until they are released under a numbered heading.
+func TestUnreleasedDocumentsStagedValidations(t *testing.T) {
+	t.Parallel()
+
+	root := repoRoot(t)
+	changelog, err := os.ReadFile(filepath.Join(root, "CHANGELOG.md"))
+	if err != nil {
+		t.Fatalf("read CHANGELOG.md: %v", err)
+	}
+	released := regexp.MustCompile(`(?m)^## \[(\d+\.\d+\.\d+)\]`).FindStringSubmatch(string(changelog))
+	section := sectionAfter(string(changelog), "## [Unreleased]")
+	if released != nil && strings.Contains(sectionAfter(string(changelog), "## ["+released[1]+"]"), "zone") {
+		return
+	}
+	breaking := sectionAfter(section, "### Breaking changes")
+	for _, want := range []string{"zone", "same pod", "--qmp", "probe", "Quit"} {
+		if !strings.Contains(breaking, want) {
+			t.Errorf("[Unreleased] Breaking changes does not mention %q; see validateTunnelAddrs, samePod, validateQMPSocket, runProbeCLI, and factory Quit", want)
+		}
+	}
+	for _, want := range []string{"BOM", "NFC", "tap0_kata", "Last-Modified", "0600", "continue token"} {
+		if !strings.Contains(section, want) {
+			t.Errorf("[Unreleased] does not mention %q; see canonicalNamespace, RunDestination pod mode, serveHome, shim log path, and advanceContinueToken", want)
+		}
+	}
+}
+
 // TestUnreleasedAnnouncesCurrentReleaseSurfaces pins two more entries a
 // consumer needs before the next minor: the new status.sourcePodUID field
 // the closed status schema now declares, and the PrometheusRule the
