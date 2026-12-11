@@ -7,8 +7,17 @@
 .vscode/
 .idea/
 .minikube-build/
+# Only the node-agent Dockerfile is excluded: Dockerfiles are sent
+# out-of-band via -f, so excluding them shrinks context without
+# hiding COPY sources. The other three Dockerfiles must stay in
+# context -- Dockerfile.factory and Dockerfile COPY
+# internal/factory/cachepb/LICENSE-APACHE-2.0 and
+# Dockerfile.dashboard COPYs the dashboard MIT license texts from
+# internal/dashboard/assets/, and `Dockerfile.*` would silently
+# drop those COPY sources from local builds. scripts/ stays
+# excluded: no shipped Dockerfile COPYs from it (the minikube
+# modules builder generates its Dockerfile inline).
 Dockerfile
-Dockerfile.*
 scripts/
 
 docs/

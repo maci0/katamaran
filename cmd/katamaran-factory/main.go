@@ -286,7 +286,11 @@ func main() {
 	}
 
 	socketDir := filepath.Dir(*listen)
-	if err := os.MkdirAll(socketDir, 0o755); err != nil {
+	// 0750, not 0755: the socket is 0600, but a world-traversable
+	// directory still lets every local uid probe its presence. This
+	// mirrors Dockerfile.factory's socket-dir pin for the case where
+	// the binary creates the directory itself (custom --listen).
+	if err := os.MkdirAll(socketDir, 0o750); err != nil {
 		fail(fmt.Errorf("creating socket directory %s: %w", socketDir, err))
 	}
 

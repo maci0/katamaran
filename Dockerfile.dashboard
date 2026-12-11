@@ -36,8 +36,13 @@ RUN addgroup -g 1000 dashboard && \
 WORKDIR /app
 # Root-owned like the other three images' binaries: the runtime user
 # needs execute only, and owning the binary would let a compromised
-# dashboard process rewrite the executable it restarts from.
+# dashboard process rewrite the executable it restarts from. Keep
+# /app itself root-owned too (it would otherwise belong to the
+# runtime user via WORKDIR under USER): a runtime-owned workdir
+# lets a compromised process add/replace files beside the binary
+# even with readOnlyRootFilesystem unset.
 COPY --from=builder /dashboard .
+RUN chown root:root /app && chmod 0755 /app
 # GPL-3.0 license text ships with the binary it covers.
 COPY LICENSE /usr/share/licenses/katamaran/LICENSE
 # The binary embeds the vendored MIT Chart.js/Tailwind bundles

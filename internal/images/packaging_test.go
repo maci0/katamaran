@@ -160,6 +160,90 @@ func TestLicenseShipsWithBinaries(t *testing.T) {
 	}
 }
 
+// TestExposedPortsMatchListenDefaults pins EXPOSE to each binary's
+// default --addr (:8080 dashboard, :8081 + :9443 mgr). A stale EXPOSE
+// misdocuments the shipped artifact: `docker run -P` publishes the
+// wrong port and compose/kubectl tooling reads a port nothing listens
+// on. The factory has no TCP listener (Unix socket only), so it must
+// declare none.
+func TestExposedPortsMatchListenDefaults(t *testing.T) {
+	for name, want := range map[string]string{
+		"Dockerfile.dashboard": "EXPOSE 8080",
+		"Dockerfile.mgr":       "EXPOSE 8081 9443",
+	} {
+		if !strings.Contains(readDockerfile(t, name), want) {
+			t.Errorf("%s: must declare %q (the binary default listen addr)", name, want)
+		}
+	}
+	if body := readDockerfile(t, "Dockerfile.factory"); strings.Contains(body, "EXPOSE ") {
+		t.Errorf("Dockerfile.factory: Unix-socket-only server must not EXPOSE a TCP port")
+	}
+}
+
+// TestHealthcheckPortsMatchListenDefaults pins the busybox-wget
+// HEALTHCHECK URLs to the same defaults EXPOSE documents. A drifted
+// port makes the probe permanently fail a healthy daemon (standalone
+// runtimes restart it forever) or pass a dead one.
+func TestHealthcheckPortsMatchListenDefaults(t *testing.T) {
+	for name, want := range map[string]string{
+		"Dockerfile.dashboard": "http://localhost:8080/healthz",
+		"Dockerfile.mgr":       "http://localhost:8081/healthz",
+	} {
+		if !strings.Contains(readDockerfile(t, name), want) {
+			t.Errorf("%s: HEALTHCHECK must probe %s (binary default --addr)", name, want)
+		}
+	}
+}
+
+// TestDashboardWorkdirIsNotRuntimeOwned pins that the dashboard
+// workdir /app stays root-owned. COPY --from=builder already ships
+// the binary root-owned, but WORKDIR created under USER would hand
+// the directory to the runtime user, letting a compromised process
+// write beside the binary when readOnlyRootFilesystem is unset.
+func TestDashboardWorkdirIsNotRuntimeOwned(t *testing.T) {
+	body := readDockerfile(t, "Dockerfile.dashboard")
+	if !strings.Contains(body, "chown root:root /app") {
+		t.Errorf("Dockerfile.dashboard: /app must stay root-owned (chown root:root /app); " +
+			"a runtime-owned workdir lets a compromised dashboard write beside its binary")
+	}
+}
+
+// TestDockerignoreKeepsCopySourcesInContext pins that .dockerignore
+// cannot hide a file a shipped Dockerfile COPYs. The historical
+// pattern that excluded every suffixed Dockerfile from context only
+// seemed safe because BuildKit reads -f files out-of-band, while the
+// license COPYs named in-context paths. Guard the actual COPY
+// sources: no ignore pattern may exclude a shipped license path or
+// the go.mod the builders COPY.
+func TestDockerignoreKeepsCopySourcesInContext(t *testing.T) {
+	lines := strings.Split(readDockerfile(t, ".dockerignore"), "\n")
+	protected := []string{
+		"internal/factory/cachepb/LICENSE-APACHE-2.0",
+		"internal/dashboard/assets/chart-4.5.1.LICENSE.txt",
+		"internal/dashboard/assets/tailwind-3.4.17.LICENSE.txt",
+		"LICENSE",
+		"go.mod",
+		"go.sum",
+	}
+	for _, line := range lines {
+		pat := strings.TrimSpace(line)
+		if pat == "" || strings.HasPrefix(pat, "#") {
+			continue
+		}
+		for _, src := range protected {
+			if strings.HasSuffix(pat, "/") {
+				if strings.HasPrefix(src, pat) {
+					t.Errorf(".dockerignore: pattern %q excludes shipped COPY source %s", pat, src)
+				}
+				continue
+			}
+			if pat == src {
+				t.Errorf(".dockerignore: pattern %q excludes shipped COPY source %s", pat, src)
+			}
+		}
+	}
+}
+
 // TestVendoredLicenseTextsShip pins that third-party license texts for
 // code compiled into a shipped binary travel in the same image: the
 // Apache-2.0 cachepb bindings in the factory (and node) binary, and the
