@@ -20,7 +20,7 @@ import (
 	"sync/atomic"
 
 	"github.com/maci0/katamaran/internal/factory/cachepb"
-	"github.com/maci0/katamaran/internal/migration"
+	"github.com/maci0/katamaran/internal/migrationmeta"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
@@ -51,9 +51,9 @@ var (
 // MigrationState is the metadata written by the destination katamaran
 // process after a successful incoming live migration (migration-meta.json
 // next to the QMP socket). It is the reader-side name for
-// migration.MigrationMeta, the single definition of that file's format;
+// migrationmeta.MigrationMeta, the single definition of that file's format;
 // the factory translates it into the GrpcVM proto that Kata's shim expects.
-type MigrationState = migration.MigrationMeta
+type MigrationState = migrationmeta.MigrationMeta
 
 // Server implements cachepb.CacheServiceServer, serving migrated VMs
 // to Kata shims that connect over the factory's Unix socket.

@@ -21,6 +21,7 @@ import (
 
 	"github.com/maci0/katamaran/internal/logging"
 	"github.com/maci0/katamaran/internal/qmp"
+	"github.com/maci0/katamaran/internal/sandboxpersist"
 )
 
 // Sentinel errors for migration terminal states.
@@ -932,7 +933,7 @@ func writeMarker(out io.Writer, format string, args ...any) error {
 // multi-KB persist.json files.
 func emitVMConfig(qemuPID int, sandboxID string, out io.Writer) {
 	if sandboxID != "" {
-		persistPath := filepath.Join(kataSBSRoot, sandboxID, "persist.json")
+		persistPath := filepath.Join(sandboxpersist.Root, sandboxID, "persist.json")
 		if raw, err := os.ReadFile(persistPath); err == nil {
 			if emitVMConfigFrom(raw, qemuPID, sandboxID, out) {
 				return
@@ -953,7 +954,7 @@ func emitVMConfigFrom(raw []byte, qemuPID int, sandboxID string, out io.Writer) 
 		HypervisorState struct {
 			Pid int `json:"Pid"`
 		} `json:"HypervisorState"`
-		Config KataPersistConfig `json:"Config"`
+		Config sandboxpersist.KataPersistConfig `json:"Config"`
 	}
 	if err := json.Unmarshal(raw, &persist); err != nil {
 		slog.Warn("Failed to parse Kata persist.json for VMConfig emission", "sandbox", sandboxID, "error", err)
@@ -962,7 +963,7 @@ func emitVMConfigFrom(raw []byte, qemuPID int, sandboxID string, out io.Writer) 
 	if persist.HypervisorState.Pid != qemuPID {
 		return false
 	}
-	vmCfg := MarshalVMConfig(persist.Config.HypervisorType, persist.Config.HypervisorConfig, persist.Config.KataAgentConfig)
+	vmCfg := sandboxpersist.MarshalVMConfig(persist.Config.HypervisorType, persist.Config.HypervisorConfig, persist.Config.KataAgentConfig)
 	if _, err := fmt.Fprintf(out, "%s%s\n", VMConfigB64Marker, base64.StdEncoding.EncodeToString(vmCfg)); err != nil {
 		slog.Warn("Failed to write VMConfig marker", "sandbox", sandboxID, "error", err)
 		return true
@@ -976,19 +977,19 @@ func emitVMConfigFrom(raw []byte, qemuPID int, sandboxID string, out io.Writer) 
 }
 
 // emitVMConfigByScan locates the sandbox owning qemuPID by reading every
-// sandbox's persist.json under kataSBSRoot. Used when the caller's sandbox
+// sandbox's persist.json under sandboxpersist.Root. Used when the caller's sandbox
 // hint is missing or stale.
 func emitVMConfigByScan(qemuPID int, out io.Writer) {
-	entries, err := os.ReadDir(kataSBSRoot)
+	entries, err := os.ReadDir(sandboxpersist.Root)
 	if err != nil {
-		slog.Warn("Cannot read sandbox dir for VMConfig emission; factory VM adoption will fall back to cold start", "dir", kataSBSRoot, "error", err)
+		slog.Warn("Cannot read sandbox dir for VMConfig emission; factory VM adoption will fall back to cold start", "dir", sandboxpersist.Root, "error", err)
 		return
 	}
 	for _, e := range entries {
 		if !e.IsDir() {
 			continue
 		}
-		persistPath := filepath.Join(kataSBSRoot, e.Name(), "persist.json")
+		persistPath := filepath.Join(sandboxpersist.Root, e.Name(), "persist.json")
 		raw, err := os.ReadFile(persistPath)
 		if err != nil {
 			if !os.IsNotExist(err) {

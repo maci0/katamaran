@@ -1,4 +1,4 @@
-package migration
+package migrationmeta
 
 import (
 	"encoding/json"

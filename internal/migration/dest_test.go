@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/maci0/katamaran/internal/migrationmeta"
 	"github.com/maci0/katamaran/internal/qmp"
 	"github.com/maci0/katamaran/internal/qmptest"
 )
@@ -374,7 +375,7 @@ func TestRunDestination_GARPFailureIsNonFatal(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GARP failure must not abort the completed migration, got: %v", err)
 	}
-	metaPath := filepath.Join(filepath.Dir(sock), MigrationMetaFile)
+	metaPath := filepath.Join(filepath.Dir(sock), migrationmeta.MigrationMetaFile)
 	if _, statErr := os.Stat(metaPath); statErr != nil {
 		t.Fatalf("migration meta not written after GARP failure (%s): %v", metaPath, statErr)
 	}

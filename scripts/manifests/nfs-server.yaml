@@ -6,6 +6,11 @@ metadata:
     role: nfs-server
 spec:
   nodeName: ${NODE_NAME}
+  # Privileged, but not unconfined: RuntimeDefault seccomp still applies
+  # on top of the capabilities the NFS export needs.
+  securityContext:
+    seccompProfile:
+      type: RuntimeDefault
   containers:
   - name: nfs-server
     # Pinned (tag :12 digest from Docker Hub; tag 12, linux/amd64 only):

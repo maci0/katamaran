@@ -6,7 +6,7 @@ import (
 	"runtime/debug"
 	"time"
 
-	"github.com/maci0/katamaran/internal/migration"
+	"github.com/maci0/katamaran/internal/sandboxpersist"
 )
 
 // LoadVMConfigFromNode populates the VMConfig the Config RPC returns by
@@ -50,12 +50,12 @@ func tryLoadFromSandboxSafe(srv *Server, sbsDir string) (loaded bool) {
 }
 
 func tryLoadFromSandbox(srv *Server, sbsDir string) bool {
-	persist := migration.FindSandboxPersist(sbsDir)
+	persist := sandboxpersist.FindSandboxPersist(sbsDir)
 	if persist == nil {
 		return false
 	}
 
-	vmCfg := migration.MarshalVMConfig(persist.Config.HypervisorType, persist.Config.HypervisorConfig, persist.Config.KataAgentConfig)
+	vmCfg := sandboxpersist.MarshalVMConfig(persist.Config.HypervisorType, persist.Config.HypervisorConfig, persist.Config.KataAgentConfig)
 	srv.SetConfig(vmCfg, persist.Config.KataAgentConfig)
 	slog.Info("VMConfig loaded from sandbox", "path", persist.Path, "size", len(vmCfg))
 	return true

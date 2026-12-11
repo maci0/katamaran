@@ -1,0 +1,95 @@
+// Package sandboxpersist is the Kata per-sandbox persist.json contract
+// shared by the three components that read or re-emit it:
+//
+//   - internal/migration (source) emits VMConfig from the source sandbox's
+//     persist.json as a KATAMARAN_VMCONFIG_B64 marker,
+//   - internal/migration (dest) enriches migration-meta.json from any
+//     sandbox persist.json on the destination node, and
+//   - internal/factory serves the loaded VMConfig to adopting Kata shims.
+//
+// The types live here, in a leaf package with no katamaran imports, so the
+// factory does not depend on the migration engine merely to read a node
+// file, and the persist.json shape has exactly one definition.
+package sandboxpersist
+
+import (
+	"encoding/json"
+	"log/slog"
+	"os"
+	"path/filepath"
+)
+
+// Root is where Kata stages per-sandbox state directories, each holding a
+// persist.json. Var (not const) so tests can point it at a temp dir instead
+// of the node-wide runtime path.
+var Root = "/run/vc/sbs"
+
+// KataPersistConfig is the subset of Kata's per-sandbox persist.json Config
+// object shared by every reader of that file. Keep field tags identical to
+// Kata's marshalling.
+type KataPersistConfig struct {
+	HypervisorType   string          `json:"HypervisorType"`
+	HypervisorConfig json.RawMessage `json:"HypervisorConfig"`
+	KataAgentConfig  json.RawMessage `json:"KataAgentConfig"`
+}
+
+// SandboxPersist is a parsed Kata per-sandbox persist.json: exactly the
+// fields katamaran reads when enriching migration-meta (dest) or serving
+// VMConfig to adopters.
+type SandboxPersist struct {
+	// Path is the file the struct was parsed from.
+	Path string
+	// HypervisorState is Kata's hypervisor state blob, passed through
+	// uninterpreted into migration-meta.json.
+	HypervisorState json.RawMessage   `json:"HypervisorState"`
+	Config          KataPersistConfig `json:"Config"`
+}
+
+// FindSandboxPersist scans root for any sandbox subdirectory holding a
+// readable persist.json and returns the first one that parses. Sandboxes on
+// one node share VMConfig state (same Kata version + config), so "first" is
+// sufficient for every caller. Unreadable or malformed entries are skipped
+// with a warning. Returns nil when no sandbox has a usable persist.json,
+// including when root itself does not exist.
+func FindSandboxPersist(root string) *SandboxPersist {
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return nil
+	}
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		path := filepath.Join(root, e.Name(), "persist.json")
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			// A sandbox that has not persisted yet is expected; any other
+			// read failure means this sandbox's VMConfig is skipped, so
+			// surface it like the parse failure on the next line.
+			if !os.IsNotExist(err) {
+				slog.Warn("Failed to read Kata persist.json; skipping", "path", path, "error", err)
+			}
+			continue
+		}
+		var p SandboxPersist
+		if err := json.Unmarshal(raw, &p); err != nil {
+			slog.Warn("Failed to parse Kata persist.json; skipping", "path", path, "error", err)
+			continue
+		}
+		p.Path = path
+		return &p
+	}
+	return nil
+}
+
+// MarshalVMConfig builds the JSON blob matching Kata's VMConfig.ToGrpc shape
+// from the pieces stored in a sandbox persist.json. The marshal cannot fail
+// for these string/RawMessage inputs, so the error is dropped.
+func MarshalVMConfig(hypervisorType string, hypervisorConfig, agentConfig json.RawMessage) []byte {
+	b, _ := json.Marshal(map[string]any{
+		"HypervisorType":   hypervisorType,
+		"HypervisorConfig": hypervisorConfig,
+		"AgentConfig":      agentConfig,
+	})
+	return b
+}

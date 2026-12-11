@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/maci0/katamaran/internal/migration"
+	"github.com/maci0/katamaran/internal/migrationmeta"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
@@ -115,7 +115,7 @@ func TestWatcherScanIgnoresInvalidMetadata(t *testing.T) {
 	if err := os.Mkdir(sandboxDir, 0o755); err != nil {
 		t.Fatalf("mkdir sandbox: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(sandboxDir, migration.MigrationMetaFile), []byte(`{"id":`), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(sandboxDir, migrationmeta.MigrationMetaFile), []byte(`{"id":`), 0o600); err != nil {
 		t.Fatalf("write invalid metadata: %v", err)
 	}
 
@@ -169,7 +169,7 @@ func TestWatcherScanThrottlesRepeatedReadFailures(t *testing.T) {
 	// A directory where a file is expected makes os.ReadFile fail with EISDIR
 	// for every user, including root, so the test does not depend on
 	// permission bits being enforced.
-	broken := filepath.Join(dir, "sandbox-broken", migration.MigrationMetaFile)
+	broken := filepath.Join(dir, "sandbox-broken", migrationmeta.MigrationMetaFile)
 	if err := os.MkdirAll(broken, 0o755); err != nil {
 		t.Fatalf("mkdir %s: %v", broken, err)
 	}
@@ -217,7 +217,7 @@ func writeMigrationMeta(t *testing.T, root, sandbox string, state MigrationState
 	if err != nil {
 		t.Fatalf("marshal migration state: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(sandboxDir, migration.MigrationMetaFile), data, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(sandboxDir, migrationmeta.MigrationMetaFile), data, 0o600); err != nil {
 		t.Fatalf("write migration metadata: %v", err)
 	}
 }

@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/maci0/katamaran/internal/logging"
-	"github.com/maci0/katamaran/internal/migration"
+	"github.com/maci0/katamaran/internal/migrationmeta"
 )
 
 const (
@@ -129,7 +129,7 @@ func (w *Watcher) scan() {
 		if !e.IsDir() {
 			continue
 		}
-		metaPath := filepath.Join(w.dir, e.Name(), migration.MigrationMetaFile)
+		metaPath := filepath.Join(w.dir, e.Name(), migrationmeta.MigrationMetaFile)
 		current[metaPath] = struct{}{}
 
 		// Cheap unchanged check first: if (size, mtime) match the entry from

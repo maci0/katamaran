@@ -12,8 +12,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/maci0/katamaran/internal/migrationmeta"
 	"github.com/maci0/katamaran/internal/qmp"
 	"github.com/maci0/katamaran/internal/qmptest"
+	"github.com/maci0/katamaran/internal/sandboxpersist"
 )
 
 func markerLines(t *testing.T, out, marker string) []string {
@@ -28,7 +30,7 @@ func markerLines(t *testing.T, out, marker string) []string {
 	return lines
 }
 
-// writeSandboxPersist seeds kataSBSRoot-rooted sandbox dirs the way Kata
+// writeSandboxPersist seeds sandboxpersist.Root-rooted sandbox dirs the way Kata
 // stages them: <root>/<uuid>/persist.json with HypervisorState.Pid and a
 // Config block. tag distinguishes sandboxes inside HypervisorConfig.
 func writeSandboxPersist(t *testing.T, root, uuid string, pid int, tag string) {
@@ -47,41 +49,13 @@ func writeSandboxPersist(t *testing.T, root, uuid string, pid int, tag string) {
 	}
 }
 
-// withKataSBSRoot points kataSBSRoot at dir for the duration of the test.
+// withKataSBSRoot points sandboxpersist.Root at dir for the duration of the test.
 // Callers must not be parallel (package-level seam).
 func withKataSBSRoot(t *testing.T, dir string) {
 	t.Helper()
-	prev := kataSBSRoot
-	kataSBSRoot = dir
-	t.Cleanup(func() { kataSBSRoot = prev })
-}
-
-// TestMarshalVMConfig pins the JSON contract consumed by the factory's
-// node VMConfig loader (internal/factory tryLoadFromSandbox): three keys,
-// raw passthrough of both config blobs, typed hypervisor field.
-func TestMarshalVMConfig(t *testing.T) {
-	t.Parallel()
-	hypCfg := json.RawMessage(`{"path":"/opt/kata/bin/qemu-system-x86_64"}`)
-	agentCfg := json.RawMessage(`{"debug":true}`)
-
-	got := MarshalVMConfig("qemu", hypCfg, agentCfg)
-
-	var m map[string]json.RawMessage
-	if err := json.Unmarshal(got, &m); err != nil {
-		t.Fatalf("unmarshal MarshalVMConfig output %s: %v", got, err)
-	}
-	if len(m) != 3 {
-		t.Fatalf("MarshalVMConfig keys = %v, want exactly 3 (factory reads these names)", m)
-	}
-	if string(m["HypervisorType"]) != `"qemu"` {
-		t.Fatalf("HypervisorType = %s, want %q", m["HypervisorType"], "qemu")
-	}
-	if compactJSONBytes(t, m["HypervisorConfig"]) != compactJSONBytes(t, hypCfg) {
-		t.Fatalf("HypervisorConfig = %s, want passthrough of %s", m["HypervisorConfig"], hypCfg)
-	}
-	if compactJSONBytes(t, m["AgentConfig"]) != compactJSONBytes(t, agentCfg) {
-		t.Fatalf("AgentConfig = %s, want passthrough of %s", m["AgentConfig"], agentCfg)
-	}
+	prev := sandboxpersist.Root
+	sandboxpersist.Root = dir
+	t.Cleanup(func() { sandboxpersist.Root = prev })
 }
 
 func compactJSONBytes(t *testing.T, data []byte) string {
@@ -101,7 +75,7 @@ func compactJSONBytes(t *testing.T, data []byte) string {
 // the shapes the dest binary and factory consume. A wrong or missing
 // marker here silently degrades every migration to a cold-start VM.
 func TestEmitVMConfig_MatchingPidEmitsMarkers(t *testing.T) {
-	// Not parallel: swaps kataSBSRoot.
+	// Not parallel: swaps sandboxpersist.Root.
 	root := t.TempDir()
 	withKataSBSRoot(t, root)
 
@@ -156,7 +130,7 @@ func TestEmitVMConfig_MatchingPidEmitsMarkers(t *testing.T) {
 // consumers treat the absence of the marker as "no adoption data", but an
 // empty-payload marker would decode to garbage and fail downstream parsing.
 func TestEmitVMConfig_NoMatchingPidEmitsNothing(t *testing.T) {
-	// Not parallel: swaps kataSBSRoot.
+	// Not parallel: swaps sandboxpersist.Root.
 	root := t.TempDir()
 	withKataSBSRoot(t, root)
 
@@ -180,7 +154,7 @@ func TestEmitVMConfig_NoMatchingPidEmitsNothing(t *testing.T) {
 // the scan, so a hint that disagrees with the on-disk state cannot cost the
 // migration its adoption data.
 func TestEmitVMConfig_ResolvedSandboxHint(t *testing.T) {
-	// Not parallel: swaps kataSBSRoot.
+	// Not parallel: swaps sandboxpersist.Root.
 	root := t.TempDir()
 	withKataSBSRoot(t, root)
 
@@ -234,43 +208,6 @@ func decodeMarker(t *testing.T, payload string) string {
 	return string(raw)
 }
 
-// TestFindSandboxPersist covers the sandbox persist.json scanner shared by
-// the dest-side migration-meta enrichment and the factory's node VMConfig
-// loader.
-func TestFindSandboxPersist_PicksFirstReadableSandbox(t *testing.T) {
-	// Not parallel: swaps kataSBSRoot.
-	root := t.TempDir()
-	withKataSBSRoot(t, root)
-
-	if err := os.MkdirAll(filepath.Join(root, "sb-empty"), 0o755); err != nil {
-		t.Fatalf("mkdir empty sandbox: %v", err)
-	}
-	writeSandboxPersist(t, root, "sb-full", 7, "full")
-
-	got := FindSandboxPersist(kataSBSRoot)
-	if got == nil {
-		t.Fatal("FindSandboxPersist returned nil for a readable persist.json")
-	}
-	if want := filepath.Join(root, "sb-full", "persist.json"); got.Path != want {
-		t.Fatalf("path = %q, want %q", got.Path, want)
-	}
-	if !strings.Contains(string(got.HypervisorState), `"Pid":7`) {
-		t.Fatalf("HypervisorState = %s, want persist.json HypervisorState passthrough", got.HypervisorState)
-	}
-	if !strings.Contains(string(got.Config.HypervisorConfig), `qemu-full`) {
-		t.Fatalf("HypervisorConfig = %s, want the seeded payload", got.Config.HypervisorConfig)
-	}
-}
-
-func TestFindSandboxPersist_MissingRootReturnsNil(t *testing.T) {
-	// Not parallel: swaps kataSBSRoot.
-	withKataSBSRoot(t, filepath.Join(t.TempDir(), "no-such-root"))
-
-	if got := FindSandboxPersist(kataSBSRoot); got != nil {
-		t.Fatalf("FindSandboxPersist = %+v, want nil for missing root", got)
-	}
-}
-
 // TestWriteMigrationMeta_EnrichesFromPersistJSON drives the dest-side
 // adoption hand-off end to end: after RESUME, migration-meta.json written
 // next to the QMP socket must carry the QEMU pid read from the sibling pid
@@ -278,7 +215,7 @@ func TestFindSandboxPersist_MissingRootReturnsNil(t *testing.T) {
 // persist.json: the fields the factory Watcher turns into a GetBaseVM
 // offer. Without this enrichment the factory serves adoption-less VMs.
 func TestWriteMigrationMeta_EnrichesFromPersistJSON(t *testing.T) {
-	// Not parallel: swaps kataSBSRoot.
+	// Not parallel: swaps sandboxpersist.Root.
 	root := t.TempDir()
 	withKataSBSRoot(t, root)
 	writeSandboxPersist(t, root, "sb-dest", 12345, "destnode")
@@ -324,11 +261,11 @@ func TestWriteMigrationMeta_EnrichesFromPersistJSON(t *testing.T) {
 
 	writeMigrationMeta(ctx, DestConfig{QMPSocket: sockPath}, client)
 
-	raw, err := os.ReadFile(filepath.Join(qmpDir, MigrationMetaFile))
+	raw, err := os.ReadFile(filepath.Join(qmpDir, migrationmeta.MigrationMetaFile))
 	if err != nil {
 		t.Fatalf("read migration-meta.json: %v", err)
 	}
-	var meta MigrationMeta
+	var meta migrationmeta.MigrationMeta
 	if err := json.Unmarshal(raw, &meta); err != nil {
 		t.Fatalf("unmarshal migration-meta.json %s: %v", raw, err)
 	}
@@ -352,7 +289,7 @@ func TestWriteMigrationMeta_EnrichesFromPersistJSON(t *testing.T) {
 		t.Errorf("hypervisor_state = %s, want persist.json HypervisorState passthrough", meta.HypervisorState)
 	}
 	// No leftover temp file from the atomic write.
-	if _, err := os.Stat(filepath.Join(qmpDir, MigrationMetaFile+".tmp")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(qmpDir, migrationmeta.MigrationMetaFile+".tmp")); !os.IsNotExist(err) {
 		t.Error("atomic-write temp file was left behind next to migration-meta.json")
 	}
 }

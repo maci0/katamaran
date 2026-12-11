@@ -1,9 +1,11 @@
 package migration
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -12,7 +14,9 @@ import (
 	"time"
 
 	"github.com/maci0/katamaran/internal/adopt"
+	"github.com/maci0/katamaran/internal/migrationmeta"
 	"github.com/maci0/katamaran/internal/qmp"
+	"github.com/maci0/katamaran/internal/sandboxpersist"
 )
 
 // RunDestination prepares the destination node for incoming live migration.
@@ -536,7 +540,7 @@ func isCgroupV2Dir(dir string) bool {
 // GetBaseVM. All errors are logged as warnings and never propagated.
 func writeMigrationMeta(ctx context.Context, cfg DestConfig, client *qmp.Client) {
 	sandboxID := filepath.Base(filepath.Dir(cfg.QMPSocket))
-	meta := MigrationMeta{
+	meta := migrationmeta.MigrationMeta{
 		ID:        sandboxID,
 		QMPSocket: cfg.QMPSocket,
 	}
@@ -573,12 +577,12 @@ func writeMigrationMeta(ctx context.Context, cfg DestConfig, client *qmp.Client)
 	// Try to load VMConfig from any sandbox persist.json on this node.
 	// We scan all sandboxes, not just ours: VMConfig is the same across
 	// all Kata pods on the same node (same Kata version + config).
-	if persist := FindSandboxPersist(kataSBSRoot); persist != nil {
+	if persist := sandboxpersist.FindSandboxPersist(sandboxpersist.Root); persist != nil {
 		if len(persist.HypervisorState) > 0 {
 			meta.HypervisorState = persist.HypervisorState
 		}
 		if len(persist.Config.HypervisorConfig) > 0 {
-			meta.VMConfig = MarshalVMConfig(persist.Config.HypervisorType, persist.Config.HypervisorConfig, persist.Config.KataAgentConfig)
+			meta.VMConfig = sandboxpersist.MarshalVMConfig(persist.Config.HypervisorType, persist.Config.HypervisorConfig, persist.Config.KataAgentConfig)
 			meta.AgentConfig = persist.Config.KataAgentConfig
 		}
 		slog.Info("Loaded state from persist.json", "path", persist.Path)
@@ -604,7 +608,7 @@ func writeMigrationMeta(ctx context.Context, cfg DestConfig, client *qmp.Client)
 	// directory fsync) so the factory watcher, which polls this directory from
 	// another process, never reads a half-written file and a node crash cannot
 	// leave an empty one behind.
-	metaPath, err := WriteMigrationMetaFile(filepath.Dir(cfg.QMPSocket), meta)
+	metaPath, err := migrationmeta.WriteMigrationMetaFile(filepath.Dir(cfg.QMPSocket), meta)
 	if metaPath != "" {
 		// A non-nil error alongside a path means the file is published but the
 		// directory fsync failed: the watcher can still adopt it, and a crash
@@ -613,9 +617,44 @@ func writeMigrationMeta(ctx context.Context, cfg DestConfig, client *qmp.Client)
 	}
 	if err != nil {
 		if metaPath == "" {
-			slog.Warn("Failed to write migration metadata", "path", filepath.Join(filepath.Dir(cfg.QMPSocket), MigrationMetaFile), "error", err)
+			slog.Warn("Failed to write migration metadata", "path", filepath.Join(filepath.Dir(cfg.QMPSocket), migrationmeta.MigrationMetaFile), "error", err)
 		} else {
 			slog.Warn("Migration metadata published but not flushed to stable storage", "path", metaPath, "error", err)
 		}
 	}
+}
+
+// kvmHelperPrefix is the start of every KVM helper kernel thread's comm
+// (kvm-nx-lpage-recovery-<pid>, kvm-pit/<pid>, ...).
+var kvmHelperPrefix = []byte("kvm-")
+
+// readProcComm reads a /proc/<pid>/comm file into buf and returns the bytes
+// read. comm is at most TASK_COMM_LEN (16) bytes plus a newline, so a small
+// buf always holds it and the read never allocates. The returned slice aliases
+// buf and is valid only until the next call with the same buf. ok is false
+// when the process vanished between the directory read and the open, the
+// normal case for a short-lived process during a full /proc walk.
+func readProcComm(path string, buf []byte) ([]byte, bool) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, false
+	}
+	defer func() { _ = f.Close() }()
+	n, err := f.Read(buf)
+	if n == 0 || (err != nil && !errors.Is(err, io.EOF)) {
+		return nil, false
+	}
+	return buf[:n], true
+}
+
+// kvmHelperName reports comm with its trailing newline removed when it names a
+// KVM helper thread for suffix, which is "-<qemu pid>". Both comparisons run
+// on the raw bytes so a /proc walk never allocates a string for the processes
+// that do not match.
+func kvmHelperName(comm, suffix []byte) ([]byte, bool) {
+	name := bytes.TrimRight(comm, "\n")
+	if !bytes.HasPrefix(name, kvmHelperPrefix) || !bytes.HasSuffix(name, suffix) {
+		return nil, false
+	}
+	return name, true
 }

@@ -1,4 +1,9 @@
-package migration
+// Package migrationmeta is the migration-meta.json on-disk contract
+// between the destination binary (writer, internal/migration) and the
+// factory server (reader, internal/factory). It lives in its own leaf
+// package so the factory does not depend on the migration engine merely
+// to read a node file, mirroring internal/adopt and internal/sandboxpersist.
+package migrationmeta
 
 import (
 	"encoding/json"
@@ -14,9 +19,9 @@ import (
 const MigrationMetaFile = "migration-meta.json"
 
 // MigrationMeta is the on-disk migration-meta.json contract between the
-// dest binary (writer: writeMigrationMeta) and the factory server
-// (reader: internal/factory Watcher/Server). Both sides must use this one
-// definition so the file format cannot drift.
+// dest binary (writer: internal/migration writeMigrationMeta) and the
+// factory server (reader: internal/factory Watcher/Server). Both sides
+// must use this one definition so the file format cannot drift.
 //
 // The dest binary writes it next to the QMP socket after a successful
 // incoming live migration; the factory's directory watcher picks it up and

@@ -380,14 +380,15 @@ internal/
     qmp_recording_test.go       # QMP command recording helpers for migration tests
     parsers_fuzz_test.go        # Fuzz tests for cmdline and pod-ref parsers
     markers.go                  # KATAMARAN_* stdout marker lines the orchestrator scrapes
-    meta.go                     # migration-meta.json on-disk contract shared with internal/factory
-    meta_test.go                # migration-meta.json contract tests
     validation_test.go          # Tap-interface / netns / drive-id validator tests
     source.go                   # Source-side migration logic and polling
     source_test.go              # Source unit tests
     tunnel.go                   # IP tunnel setup/teardown (IPIP/GRE/ip6ip6/ip6gre)
     tunnel_test.go              # Tunnel unit tests
     vmconfig_test.go            # VMConfig emission + persist.json/migration-meta enrichment tests
+  migrationmeta/
+    migrationmeta.go            # migration-meta.json on-disk contract (dest writer, factory reader)
+    migrationmeta_test.go       # migration-meta.json contract tests
   orchestrator/
     orchestrator.go             # Public orchestrator interface and shared helpers
     orchestrator_test.go        # Interface contract tests
@@ -400,7 +401,7 @@ internal/
     discovery_native.go         # client-go discovery implementation
     discovery_native_test.go    # Discovery implementation tests
     native.go                   # client-go Apply/Watch/Stop that submits migration Jobs
-    native_jobs.go              # Job manifest rendering from the embedded templates
+    native_jobs.go              # Job manifest rendering, source-Job creation, embedded templates
     native_test.go              # Native orchestrator tests
     progress.go                 # Source-pod log tail that scrapes KATAMARAN_* markers
     inflight.go                 # In-flight migration guard (one migration per pod)
@@ -421,6 +422,9 @@ internal/
   qmptest/
     qmptest.go                  # Shared test helpers for faking a QMP server
     qmptest_test.go             # QMP test-helper tests
+  sandboxpersist/
+    sandboxpersist.go           # Kata persist.json contract shared by migration and factory
+    sandboxpersist_test.go      # persist.json scanner and VMConfig marshal tests
 deploy/
   dashboard.yaml                # Dashboard Kubernetes Deployment (defines no Service; see metrics-services.yaml warning)
   daemonset.yaml                # DaemonSet for node setup (binaries, kernel modules, QMP config when present)

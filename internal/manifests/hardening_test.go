@@ -114,11 +114,23 @@ func TestWorkloadsDeclareHardening(t *testing.T) {
 	}
 }
 
+// probeExemptContainers are synthetic placeholder Pods (the pause
+// containers in scripts/manifests/pod-src.yaml and pod-dest.yaml) whose
+// whole job is to hold the kata-qemu runtime slot: pause serves no
+// port and execs nothing, so no probe can ever succeed against it and a
+// liveness probe would only restart a healthy placeholder. Keyed by
+// manifest file like privilegedContainers.
+var probeExemptContainers = map[string]map[string]bool{
+	"scripts/manifests/pod-src.yaml":  {"pause": true},
+	"scripts/manifests/pod-dest.yaml": {"pause": true},
+}
+
 // TestLongRunningWorkloadsDeclareProbes pins the probe floor for every
 // long-running workload: each container carries a liveness and a
 // readiness probe, or a startup probe when it has no HTTP surface (the
 // factory's unix-socket containers). One-shot Jobs are exempt: they are
-// not restarted, so a liveness probe only adds noise.
+// not restarted, so a liveness probe only adds noise. Pause placeholders
+// are exempt (probeExemptContainers).
 func TestLongRunningWorkloadsDeclareProbes(t *testing.T) {
 	checked := 0
 	for _, path := range manifestFiles(t) {
@@ -146,6 +158,9 @@ func TestLongRunningWorkloadsDeclareProbes(t *testing.T) {
 				}
 				checked++
 				name, _ := c["name"].(string)
+				if probeExemptContainers[rel][name] {
+					continue
+				}
 				where := fmt.Sprintf("%s: %s %s containers[%d] (%s)", rel, obj.GetKind(), obj.GetName(), i, name)
 				_, hasLive := c["livenessProbe"]
 				_, hasReady := c["readinessProbe"]
