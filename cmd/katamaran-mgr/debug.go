@@ -33,7 +33,7 @@ const readinessDependencyTimeout = 2 * time.Second
 func serveDebug(ctx context.Context, addr string, enableDebug bool, ready dependencyCheck) {
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           debugMux(ctx, enableDebug, ready),
+		Handler:           securityHeaders(debugMux(ctx, enableDebug, ready)),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,
@@ -47,6 +47,19 @@ func serveDebug(ctx context.Context, addr string, enableDebug bool, ready depend
 // dependencyCheck reports whether a dependency the controller needs is
 // usable right now. A nil check means "no dependency to verify".
 type dependencyCheck func(context.Context) error
+
+// securityHeaders sets headers on handlers that otherwise emit none.
+// The debug listener is plain HTTP on the pod network, so HSTS is
+// omitted (it would be ignored or wrongly pinned if forwarded).
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Cache-Control", "no-store")
+		next.ServeHTTP(w, r)
+	})
+}
 
 func debugMux(ctx context.Context, enableDebug bool, ready dependencyCheck) *http.ServeMux {
 	mux := http.NewServeMux()

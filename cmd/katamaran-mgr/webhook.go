@@ -144,7 +144,7 @@ func serveWebhook(ctx context.Context, addr string, cert tls.Certificate, rec *c
 
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           mux,
+		Handler:           securityHeaders(mux),
 		ReadHeaderTimeout: 5 * time.Second,
 		// Bound the whole request lifecycle and idle keep-alives. Without
 		// these a stalled apiserver connection holds its goroutine and fd

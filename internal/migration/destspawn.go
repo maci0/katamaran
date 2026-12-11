@@ -107,6 +107,78 @@ var nvdimmPathAllowedPrefixes = []string{
 	"/run/kata-containers/",
 }
 
+// capturedPathAllowedPrefixes constrains every other host path in the
+// captured cmdline (-drive file=, socket chardev path=, mem-path=)
+// to Kata roots or the sandbox root. Without it a captured
+// `-drive file=/etc/shadow` or `-chardev socket,path=/tmp/evil.sock`
+// makes the privileged dest QEMU open/write/bind a source-chosen host
+// path. Guest RAM under /dev/shm is the one exception (mem-path only):
+// Kata backs RAM there and dropping it breaks every real replay.
+var capturedPathAllowedPrefixes = []string{
+	"/opt/kata/",
+	"/usr/share/kata-containers/",
+	"/var/lib/kata/",
+	"/run/kata-containers/",
+	"/run/vc/vm/",
+}
+
+func isAllowedCapturedPath(p string) bool {
+	if p == "" || !filepath.IsAbs(p) || filepath.Clean(p) != p {
+		return false
+	}
+	for _, pref := range capturedPathAllowedPrefixes {
+		if strings.HasPrefix(p, pref) {
+			return true
+		}
+	}
+	if sandboxRoot != "" && strings.HasPrefix(p, strings.TrimRight(sandboxRoot, "/")+"/") {
+		return true
+	}
+	return false
+}
+
+func isAllowedRAMPath(p string) bool {
+	return strings.HasPrefix(p, "/dev/shm/") && filepath.Clean(p) == p
+}
+
+// sanitizeCapturedOptValue drops path-bearing key=value pairs (file=,
+// path=, socket=, mem-path=) whose host path is outside the allowlist
+// and forces tap script=/downscript= off (QEMU execs them as shell).
+func sanitizeCapturedOptValue(v string, rw cmdlineRewrite) string {
+	if !strings.Contains(v, "=") {
+		return v
+	}
+	parts := strings.Split(v, ",")
+	out := parts[:0]
+	for _, part := range parts {
+		key, val, hasEq := strings.Cut(part, "=")
+		if !hasEq {
+			out = append(out, part)
+			continue
+		}
+		lower := strings.ToLower(strings.TrimSpace(key))
+		switch lower {
+		case "script", "downscript":
+			out = append(out, lower+"=no")
+		case "file", "path", "socket":
+			if isAllowedCapturedPath(val) || (rw.dstSandboxDir != "" && strings.HasPrefix(val, rw.dstSandboxDir)) {
+				out = append(out, part)
+			} else {
+				slog.Warn("Dropped unsafe host path from captured cmdline", "key", lower, "value", val)
+			}
+		case "mem-path":
+			if isAllowedRAMPath(val) || isAllowedCapturedPath(val) || (rw.dstNvdimmPath != "" && val == rw.dstNvdimmPath) {
+				out = append(out, part)
+			} else {
+				slog.Warn("Dropped unsafe mem-path from captured cmdline", "value", val)
+			}
+		default:
+			out = append(out, part)
+		}
+	}
+	return strings.Join(out, ",")
+}
+
 // readonlyRegex strips `,readonly=on` and `,readonly=true` clauses from a
 // device argument. The source uses readonly=on for the nvdimm image; the
 // destination must accept writes during migration so QEMU can apply the
@@ -230,13 +302,20 @@ func transformCmdline(args []string, rw cmdlineRewrite) (binary string, qemuArgs
 			// chain doesn't carry that fd. The "extra" socket bound to
 			// path=... is the one we want to keep, repinned to the dest
 			// sandbox dir so the capture cannot place the monitor on a
-			// host path of its choosing.
+			// host path of its choosing. Any non-unix transport (tcp:,
+			// vsock:) would bind a network listener on the dest host under
+			// source control, so drop everything that is not unix:path
+			// or unix:<path> after repinning.
 			if i+1 < len(args) && strings.Contains(args[i+1], "fd=") {
 				i++
 				continue
 			}
 			if i+1 < len(args) {
-				out = append(out, a, pinQMPPath(args[i+1], rw.dstSandboxDir))
+				if !strings.HasPrefix(args[i+1], qmpUnixPrefix) {
+					slog.Warn("Dropped captured -qmp non-unix transport", "arg", args[i+1])
+				} else {
+					out = append(out, a, pinQMPPath(args[i+1], rw.dstSandboxDir))
+				}
 				i++
 			}
 			continue
@@ -253,8 +332,10 @@ func transformCmdline(args []string, rw cmdlineRewrite) (binary string, qemuArgs
 			// via SCM_RIGHTS; we cannot replay them). Add script=no/downscript=no
 			// so QEMU doesn't try to run /opt/kata/etc/qemu-ifup. The tap
 			// interface itself must exist beforehand: destspawn creates it.
+			// A captured script=<path> would otherwise be exec'd by QEMU
+			// as root on the dest host; sanitizeCapturedOptValue forces it off.
 			if i+1 < len(args) {
-				next := stripFDKeys(args[i+1])
+				next := sanitizeCapturedOptValue(stripFDKeys(args[i+1]), rw)
 				if strings.HasPrefix(next, "tap,") || next == "tap" {
 					if rw.tapIface != "" && !strings.Contains(next, ",ifname=") {
 						next += ",ifname=" + rw.tapIface
@@ -275,9 +356,11 @@ func transformCmdline(args []string, rw cmdlineRewrite) (binary string, qemuArgs
 			continue
 		case "-device":
 			// vhost-vsock-pci passes vhostfd=N from kata-shim; drop the key
-			// so QEMU opens /dev/vhost-vsock itself.
+			// so QEMU opens /dev/vhost-vsock itself. vhost-user devices
+			// carry socket=/path= to a host unix socket; sanitize drops
+			// any outside the sandbox/Kata roots.
 			if i+1 < len(args) {
-				next := stripFDKeys(args[i+1])
+				next := sanitizeCapturedOptValue(stripFDKeys(args[i+1]), rw)
 				out = append(out, a, next)
 			}
 			i++
@@ -287,12 +370,63 @@ func transformCmdline(args []string, rw cmdlineRewrite) (binary string, qemuArgs
 			// truncate and write a host file at a path the capture chooses.
 			// kata-shim only ever emits socket-backed chardevs, so dropping the
 			// file backend costs a real migration nothing and removes an
-			// arbitrary-host-file-write primitive.
+			// arbitrary-host-file-write primitive. Socket chardevs are
+			// kept only with a sandbox/Kata-root path= (sanitize dot below
+			// handles the generic substitution path too).
 			if i+1 < len(args) && isFileChardev(args[i+1]) {
 				slog.Warn("Dropped captured -chardev file backend", "arg", args[i+1])
 				i++
 				continue
 			}
+			if i+1 < len(args) {
+				v := args[i+1]
+				if rw.srcSandboxDir != "" && rw.dstSandboxDir != "" {
+					v = strings.ReplaceAll(v, rw.srcSandboxDir, rw.dstSandboxDir)
+				}
+				v = sanitizeCapturedOptValue(v, rw)
+				out = append(out, a, v)
+				i++
+				continue
+			}
+		case "-drive", "-object", "-fsdev", "-virtfs":
+			// Host-path bearing: -drive file= opens a block device on the
+			// dest host, -object mem-path= backs RAM/nvdimm, -fsdev path=
+			// shares a host dir. Sanitize after sandbox/nvdimm substitution
+			// so the dest sandbox dir and the writable nvdimm copy pass.
+			if i+1 < len(args) {
+				v := args[i+1]
+				if rw.srcSandboxDir != "" && rw.dstSandboxDir != "" {
+					v = strings.ReplaceAll(v, rw.srcSandboxDir, rw.dstSandboxDir)
+				}
+				if rw.srcNvdimmPath != "" && rw.dstNvdimmPath != "" {
+					v = strings.ReplaceAll(v, rw.srcNvdimmPath, rw.dstNvdimmPath)
+				}
+				if strings.Contains(v, "readonly=") {
+					v = readonlyRegex.ReplaceAllString(v, "")
+				}
+				out = append(out, a, sanitizeCapturedOptValue(v, rw))
+				i++
+			}
+			continue
+		case "-kernel", "-initrd", "-dtb", "-bios", "-fw_cfg", "-append":
+			// These load host files (or fw_cfg file=/string=) into the
+			// guest at privileged QEMU's discretion. Kata's normal QEMU
+			// path loads kernel/initrd via -kernel/-initrd from Kata
+			// roots on some configs, so keep only allowlisted paths;
+			// -append/-fw_cfg string content has no host path and is
+			// dropped for fw_cfg file= via sanitize, kept otherwise.
+			if i+1 < len(args) {
+				v := args[i+1]
+				if a == "-fw_cfg" {
+					out = append(out, a, sanitizeCapturedOptValue(v, rw))
+				} else if isAllowedCapturedPath(v) {
+					out = append(out, a, v)
+				} else {
+					slog.Warn("Dropped captured host-file option outside Kata roots", "option", a, "value", v)
+				}
+				i++
+			}
+			continue
 		case "-pidfile":
 			// Same class: a capture-chosen host path the root QEMU writes.
 			// kata-shim does not pass -pidfile.

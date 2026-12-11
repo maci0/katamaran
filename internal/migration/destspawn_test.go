@@ -481,9 +481,11 @@ func TestTransformCmdline_TapScriptDefaults(t *testing.T) {
 			want: "tap,id=net0,script=no,ifname=tap0_kata,downscript=no",
 		},
 		{
+			// review-loop: keep -- captured script= must never survive to
+			// the privileged dest QEMU, which would exec it as root.
 			name: "both scripts configured",
 			arg:  "tap,id=net0,script=/opt/kata/ifup,downscript=/opt/kata/ifdown",
-			want: "tap,id=net0,script=/opt/kata/ifup,downscript=/opt/kata/ifdown,ifname=tap0_kata",
+			want: "tap,id=net0,script=no,downscript=no,ifname=tap0_kata",
 		},
 		{
 			name: "script text in unrelated value",
