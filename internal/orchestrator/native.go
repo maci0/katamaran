@@ -213,12 +213,16 @@ const finalScrapeTimeout = 5 * time.Second
 const tailProgressSeenCap = 1024
 
 // scrapeTailLines/scrapeLimitBytes bound scrapeResultMarker's one-shot
-// log fetch. Hoisted to package level so the final-scrape path does not
-// allocate fresh option values per call; the client copies them into
-// query parameters and never mutates the pointees.
-var (
+// log fetch. Per-call copies (not shared pointers): concurrent scrapes
+// (one succeededUpdate per terminal migration, run from poll
+// goroutines) must not share *int64 pointees with the client, whose
+// VersionedParams encoding is only documented to copy values out — a
+// future client/fake that retains or writes the option struct would
+// race every other scrape. The allocation is trivial next to the log
+// fetch this backs.
+const (
 	scrapeTailLines  int64 = 200
-	scrapeLimitBytes       = int64(logScannerMaxBuf)
+	scrapeLimitBytes int64 = logScannerMaxBuf
 )
 
 func newFromClient(c kubernetes.Interface) *native {

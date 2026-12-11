@@ -176,9 +176,46 @@ func TestAdoptedTaskServiceWaitConcurrentHandOff(t *testing.T) {
 	}
 }
 
-// TestAdoptedTaskServiceWaitCancelDropsChannel pins the caller-gave-up path:
-// a Wait whose context is cancelled removes its channel from the slice, so a
-// later exit does not close (or retain) a channel nobody is listening on.
+// TestAdoptedTaskServiceDeleteReleasesWaiters: Delete is terminal, so it
+// must release a Wait blocked before it. Previously Delete recorded
+// exited=true, removed the cgroup and returned without closing waiter
+// channels, leaving that Wait parked until ctx expiry (or natural QEMU
+// exit polled by watchExit) while State already reported STOPPED.
+func TestAdoptedTaskServiceDeleteReleasesWaiters(t *testing.T) {
+	t.Parallel()
+
+	svc := newAdoptedTaskService(func(string, ...any) {})
+	svc.mu.Lock()
+	svc.id = "task-del"
+	svc.qemuPid = os.Getpid()
+	svc.mu.Unlock()
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := svc.Wait(context.Background(), &taskAPI.WaitRequest{})
+		done <- err
+	}()
+	waitForWaiters(t, svc, 1)
+
+	if _, err := svc.Delete(context.Background(), &taskAPI.DeleteRequest{}); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Wait released by Delete returned error: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Wait still blocked after Delete recorded the terminal state")
+	}
+	svc.mu.Lock()
+	if n := len(svc.waiters); n != 0 {
+		t.Fatalf("%d waiter channels left registered after Delete", n)
+	}
+	svc.mu.Unlock()
+}
+
+// TestAdoptedTaskServiceWaitCancelDropsChannel pins the caller-gave-up path.
 func TestAdoptedTaskServiceWaitCancelDropsChannel(t *testing.T) {
 	t.Parallel()
 

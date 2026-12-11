@@ -2816,8 +2816,9 @@ func TestHandleReadyz_ApiserverUnreachable(t *testing.T) {
 	// readyz must report 503 (dependency-aware readiness, not just
 	// wiredness), while /healthz stays 200 so kubelet does not restart
 	// the pod for an apiserver outage it cannot fix. The 503 carries
-	// the one generic JSON envelope ("not ready") for every cause,
-	// not the raw apiserver error text (which stays in the log).
+	// the one generic JSON envelope ("not ready", same body as every
+	// other readyz cause; see readiness_envelope_test.go), not the raw
+	// apiserver error text (which stays in the log).
 	app := &App{orch: dummyOrchestrator(t), discoverer: &stubDiscoverer{nodesErr: errors.New("apiserver unreachable")}}
 	w := httptest.NewRecorder()
 	app.handleReadyz(w, httptest.NewRequest(http.MethodGet, "/readyz", nil))

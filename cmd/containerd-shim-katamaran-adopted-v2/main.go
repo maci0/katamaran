@@ -819,7 +819,17 @@ func (s *adoptedTaskService) Delete(_ context.Context, _ *taskAPI.DeleteRequest)
 	}
 	exitedAt := s.exitedAt
 	exitCode := s.exitCode
+	// Delete is terminal: release any Wait blocked before it, or that
+	// waiter hangs until its ctx ends (or the still-alive QEMU exits
+	// and watchExit polls it) despite State already reporting STOPPED.
+	// Swap the slice out under the lock (same hand-off as watchExit)
+	// so a later watchExit finds no waiters and cannot double-close.
+	waiters := s.waiters
+	s.waiters = nil
 	s.mu.Unlock()
+	for _, ch := range waiters {
+		close(ch)
+	}
 	// Try to clean up the surviving cgroup. Best-effort, but a leftover
 	// directory is picked up by the next pid lookup, so record the failure.
 	// removeAdoptedCgroup is itself re-run safe (missing dir is success),
