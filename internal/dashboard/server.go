@@ -397,7 +397,7 @@ func handleHealthz(w http.ResponseWriter, _ *http.Request) {
 // handleReadyz is a readiness probe for Kubernetes. Unlike the lightweight
 // /healthz liveness check, it verifies the dashboard can actually serve
 // migration requests by confirming the orchestrator is wired.
-func (a *App) handleReadyz(w http.ResponseWriter, _ *http.Request) {
+func (a *App) handleReadyz(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	if a.draining.Load() {
@@ -406,12 +406,19 @@ func (a *App) handleReadyz(w http.ResponseWriter, _ *http.Request) {
 		return
 	}
 	if a.orch != nil {
+		a.readinessFailures.Store(0)
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(probeOKBody)
 		return
 	}
 	dashboardReadinessFailuresTotal.Add(1)
-	slog.Debug("Readiness check failed: orchestrator not wired")
+	// The probe beats every 10s, so a permanently unwired orchestrator
+	// must not log at one level forever: Debug for the first failures,
+	// Warn on the 10th and every 30th after (logging.TransientLevel),
+	// matching the mgr debug listener. The counter above advances on
+	// every failure regardless of the log level.
+	n := int(a.readinessFailures.Add(1))
+	slog.Log(r.Context(), logging.TransientLevel(n), "Readiness check failed: orchestrator not wired", "consecutive_failures", n)
 	w.WriteHeader(http.StatusServiceUnavailable)
 	_, _ = w.Write(probeNotReadyBody)
 }

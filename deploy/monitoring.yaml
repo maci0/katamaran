@@ -47,3 +47,130 @@ spec:
   endpoints:
   - port: metrics
     interval: 30s
+---
+# Alert rules for the counters the two workloads export. Kept with the
+# ServiceMonitors because both need the Prometheus Operator; applying this
+# file without it fails the same way. Every expression below names a series
+# the code actually emits (see cmd/katamaran-mgr/debug.go specs and
+# internal/dashboard/metrics.go serveDashboardMetrics): an alert on a
+# misspelled series never fires and never errors, which is worse than no
+# alert. Durations use increase(), not rate(), so a counter that advances
+# in bursts (one migration failure) still crosses the threshold instead of
+# averaging below it.
+#
+# Severity is the only routing signal: critical means migrations or
+# admission are failing now; warning means a dependency or a worker pool
+# is degraded and the next migration/admission pays for it. Annotations
+# name the metric to pivot to first; there is no runbook URL in this repo
+# to link, so the summary states the failure without one.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: katamaran
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/name: katamaran
+    app.kubernetes.io/component: monitoring
+    app.kubernetes.io/part-of: katamaran
+    app.kubernetes.io/managed-by: kubectl
+spec:
+  groups:
+  - name: katamaran-mgr
+    interval: 30s
+    rules:
+    - alert: KatamaranWebhookFailOpen
+      expr: increase(katamaran_webhook_fail_open_total[5m]) > 0
+      for: 1m
+      labels:
+        severity: critical
+        component: webhook
+      annotations:
+        summary: "Admission webhook failing open (allow on internal error)"
+        description: "katamaran_webhook_fail_open_total increased in the last 5m. With failurePolicy=Ignore every affected Pod create is allowed without the adoption-pending check; inspect katamaran-mgr logs for 'Admission webhook failing open'."
+    - alert: KatamaranMigrationFailing
+      expr: increase(katamaran_migrations_results_total{outcome="error"}[15m]) >= 3
+      for: 1m
+      labels:
+        severity: critical
+        component: migration
+      annotations:
+        summary: "Migrations failing repeatedly"
+        description: "3 or more controller migrations ended in error in 15m (katamaran_migrations_results_total{outcome=\"error\"}). Pivot to Migration CR status and katamaran-mgr logs filtered by migration_id."
+    - alert: KatamaranMigrationFailureRateHigh
+      expr: |
+        sum(increase(katamaran_migrations_results_total{outcome="error"}[15m]))
+        / clamp_min(sum(increase(katamaran_migrations_results_total[15m])), 1) > 0.5
+        and sum(increase(katamaran_migrations_results_total[15m])) >= 4
+      for: 5m
+      labels:
+        severity: warning
+        component: migration
+      annotations:
+        summary: "Over half of recent migrations failed"
+        description: "More than 50% of completed controller migrations in 15m ended in error (minimum 4 completions). Check whether one dest node or one source workload dominates via Migration CRs."
+    - alert: KatamaranTerminalStatusPatchLost
+      expr: increase(katamaran_migrations_terminal_status_patch_exhausted_total[10m]) > 0
+      for: 1m
+      labels:
+        severity: critical
+        component: migration
+      annotations:
+        summary: "Terminal migration status could not be persisted"
+        description: "A terminal phase write exhausted its retry budget; the Migration CR stays non-terminal while the migration itself finished. Check apiserver reachability and RBAC for the mgr ServiceAccount."
+    - alert: KatamaranWorkerPoolSaturated
+      expr: increase(katamaran_migrations_worker_saturated_total[10m]) > 0
+      for: 2m
+      labels:
+        severity: warning
+        component: controller
+      annotations:
+        summary: "Migration worker pool saturated"
+        description: "All 32 dispatch/recover slots were occupied, so new Migrations wait for the next reconcile tick. Gauge katamaran_migrations_worker_busy shows current occupancy; saturation persisting across ticks means in-flight migrations are wedged, not just busy."
+    - alert: KatamaranReadinessFailing
+      expr: increase(katamaran_readiness_failures_total[5m]) >= 3
+      for: 1m
+      labels:
+        severity: warning
+        component: mgr
+      annotations:
+        summary: "katamaran-mgr readiness checks failing"
+        description: "The apiserver dependency check behind /readyz failed repeatedly; the pod is out of the webhook Service endpoints. Check apiserver health before restarting the mgr."
+    - alert: KatamaranReconcileErrors
+      expr: increase(katamaran_migrations_reconcile_errors_total[10m]) >= 5
+      for: 1m
+      labels:
+        severity: warning
+        component: controller
+      annotations:
+        summary: "Reconcile loop erroring repeatedly"
+        description: "katamaran_migrations_reconcile_errors_total advanced 5 or more times in 10m. A single list failure is transient; a sustained rate means Migrations are not being observed."
+  - name: katamaran-dashboard
+    interval: 30s
+    rules:
+    - alert: KatamaranDashboardServerErrors
+      expr: increase(dashboard_http_server_errors_total[5m]) >= 3
+      for: 1m
+      labels:
+        severity: critical
+        component: dashboard
+      annotations:
+        summary: "Dashboard returning 5xx repeatedly"
+        description: "dashboard_http_server_errors_total advanced 3 or more times in 5m. Pivot to dashboard logs at WARN/ERROR (request_id correlates each line)."
+    - alert: KatamaranDashboardReadinessFailing
+      expr: increase(dashboard_readiness_failures_total[5m]) >= 3
+      for: 1m
+      labels:
+        severity: warning
+        component: dashboard
+      annotations:
+        summary: "Dashboard readiness checks failing"
+        description: "dashboard_readiness_failures_total advanced repeatedly: the orchestrator is not wired, so /readyz 503s and migration submission fails. Check dashboard startup logs for orchestrator init errors."
+    - alert: KatamaranDashboardMigrationApplyFailing
+      expr: increase(dashboard_migration_apply_errors_total[10m]) >= 3
+      for: 1m
+      labels:
+        severity: warning
+        component: dashboard
+      annotations:
+        summary: "Dashboard migrations rejected at submit"
+        description: "dashboard_migration_apply_errors_total advanced 3 or more times in 10m: the orchestrator Apply call is rejecting submissions. Dashboard logs carry 'Migration apply failed' with migration_id and request_id."

@@ -157,6 +157,34 @@ func TestWatcherScanProcessesRecreatedSandboxPath(t *testing.T) {
 	assertVM(t, got, second)
 }
 
+// TestWatcherScanErrorsAdvanceCounter pins the metrics side of the
+// transient-log throttle: every failing scan must advance fScanErrors
+// even while its log line stays at Debug, so a blind watcher is visible
+// in the shutdown counters before it escalates.
+func TestWatcherScanErrorsAdvanceCounter(t *testing.T) {
+	dir := t.TempDir()
+	srv := NewServer()
+	watcher := NewWatcher(dir, srv)
+
+	broken := filepath.Join(dir, "sandbox-broken", migration.MigrationMetaFile)
+	if err := os.MkdirAll(broken, 0o755); err != nil {
+		t.Fatalf("mkdir %s: %v", broken, err)
+	}
+	before := fScanErrors.Value()
+	watcher.scan()
+	watcher.scan()
+	if got, want := fScanErrors.Value(), before+2; got != want {
+		t.Fatalf("watch scan error counter = %d, want %d after 2 failing scans", got, want)
+	}
+	if err := os.RemoveAll(filepath.Join(dir, "sandbox-broken")); err != nil {
+		t.Fatalf("remove broken sandbox: %v", err)
+	}
+	watcher.scan()
+	if got := fScanErrors.Value(); got != before+2 {
+		t.Fatalf("clean scan advanced the error counter to %d, want %d", got, before+2)
+	}
+}
+
 // A sandbox whose migration-meta.json cannot be read fails on every poll
 // for as long as it stays broken. The scan must not re-log the failure at
 // WARN on every tick (that noise trains operators to ignore warnings), and

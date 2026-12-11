@@ -34,19 +34,32 @@ import (
 // running surviving QEMU than an old one.
 const maxQueuedVMs = 8
 
-// Process-wide factory counters, exposed via debug/vars sampling in the
-// factory daemon's logs. The factory has no metrics HTTP endpoint (it is a
-// node-local gRPC daemon on a Unix socket), so these counters are the
-// adoption-rate signal an operator can correlate with the watcher's logs:
-// offered vs. served vs. dropped vs. empty-queue fallbacks. A factory that
-// offers many VMs but serves few is silently cold-creating every sandbox.
+// Process-wide factory counters. The factory has no metrics HTTP endpoint
+// (it is a node-local gRPC daemon on a Unix socket), so the shutdown log
+// line is the only scrape: main() reads these counters at exit and emits
+// them, so offered vs. served vs. dropped vs. empty-queue fallbacks and
+// watch-scan failures survive process death alongside the logs. A factory
+// that offers many VMs but serves few is silently cold-creating every
+// sandbox; a factory whose scan-error counter advances is blind to
+// migrations on this node.
 var (
 	fOffered      = expvar.NewInt("katamaran_factory_vm_offered_total")
 	fServed       = expvar.NewInt("katamaran_factory_vm_served_total")
 	fDropped      = expvar.NewInt("katamaran_factory_vm_dropped_total")
 	fEmptyQueue   = expvar.NewInt("katamaran_factory_vm_empty_queue_total")
 	fConfigMisses = expvar.NewInt("katamaran_factory_vmconfig_unavailable_total")
+	fScanErrors   = expvar.NewInt("katamaran_factory_watch_scan_errors_total")
+	fScanPanics   = expvar.NewInt("katamaran_factory_watch_scan_panics_total")
 )
+
+// CountersSnapshot returns the live factory counters for the shutdown log
+// line (see cmd/katamaran-factory). The daemon has no metrics endpoint, so
+// these values reaching the log at exit is what lets an operator correlate
+// offered/served/dropped/fallbacks and scan failures with the watcher logs.
+func CountersSnapshot() (offered, served, dropped, emptyQueue, configMisses, scanErrors, scanPanics int64) {
+	return fOffered.Value(), fServed.Value(), fDropped.Value(),
+		fEmptyQueue.Value(), fConfigMisses.Value(), fScanErrors.Value(), fScanPanics.Value()
+}
 
 // MigrationState is the metadata written by the destination katamaran
 // process after a successful incoming live migration (migration-meta.json

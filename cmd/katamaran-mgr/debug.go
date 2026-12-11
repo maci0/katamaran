@@ -61,6 +61,14 @@ func securityHeaders(next http.Handler) http.Handler {
 	})
 }
 
+// readinessFailuresTotal counts /readyz dependency failures on the mgr
+// debug listener. The log line escalates via TransientLevel (Debug until
+// the 10th consecutive failure), so without this counter a long apiserver
+// outage is invisible in /metrics during exactly the window the pod is
+// out of the webhook Service. Named to match the dashboard's
+// dashboard_readiness_failures_total.
+var readinessFailuresTotal = expvar.NewInt("katamaran_readiness_failures_total")
+
 func debugMux(ctx context.Context, enableDebug bool, ready dependencyCheck) *http.ServeMux {
 	mux := http.NewServeMux()
 	// Probes arrive concurrently, so the escalation counter is atomic.
@@ -93,6 +101,7 @@ func debugMux(ctx context.Context, enableDebug bool, ready dependencyCheck) *htt
 				// outage would otherwise log a warning continuously. Escalate
 				// on the consecutive-failure count instead.
 				n := int(consecutiveReadinessFailures.Add(1))
+				readinessFailuresTotal.Add(1)
 				slog.Log(r.Context(), logging.TransientLevel(n),
 					"Readiness check failed: dependency unavailable",
 					"consecutive_failures", n,
@@ -178,9 +187,12 @@ func servePrometheusMetrics(w http.ResponseWriter, _ *http.Request) {
 		"katamaran_migrations_terminal_status_patch_exhausted_total": {"Terminal phase writes that exhausted their retry budget, leaving the Migration CR in a non-terminal phase.", "counter"},
 		"katamaran_migrations_watch_lost_total":                      {"Watch channels that closed before reaching a terminal phase.", "counter"},
 		"katamaran_migrations_worker_panics_total":                   {"Recovered panics in dispatch/recover goroutines.", "counter"},
+		"katamaran_migrations_worker_busy":                           {"Dispatch/recover worker slots currently occupied (capacity 32).", "gauge"},
+		"katamaran_migrations_worker_saturated_total":                {"Reconciles skipped because all dispatch/recover worker slots were occupied.", "counter"},
 		"katamaran_migrations_duration_ms_total":                     {"Sum of completed migration durations in milliseconds (dispatch-timed outcomes).", "counter"},
 		"katamaran_webhook_admissions_total":                         {"Admission webhook requests handled.", "counter"},
 		"katamaran_webhook_denied_total":                             {"Pod creations denied by the admission webhook.", "counter"},
+		"katamaran_readiness_failures_total":                         {"Readiness checks that failed because the apiserver dependency was unavailable.", "counter"},
 		"katamaran_webhook_fail_open_total":                          {"Admission webhook requests that failed internally and fell through to allow (failurePolicy=Ignore).", "counter"},
 	}
 	expvar.Do(func(kv expvar.KeyValue) {

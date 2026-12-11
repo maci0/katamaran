@@ -118,6 +118,32 @@ func TestDebugReadinessDuringShutdown(t *testing.T) {
 	}
 }
 
+// TestDebugReadinessFailureCounter pins the metrics side of the
+// dependency check: every failed /readyz advances
+// katamaran_readiness_failures_total even while its log line stays at
+// Debug, and the counter is published by /metrics.
+func TestDebugReadinessFailureCounter(t *testing.T) {
+	ctx := context.Background()
+	down := errors.New("apiserver unreachable")
+	mux := debugMux(ctx, false, func(context.Context) error { return down })
+	before := readinessFailuresTotal.Value()
+	for i := 0; i < 3; i++ {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+		if w.Code != http.StatusServiceUnavailable {
+			t.Fatalf("/readyz status=%d, want 503", w.Code)
+		}
+	}
+	if got, want := readinessFailuresTotal.Value(), before+3; got != want {
+		t.Fatalf("readiness failure counter = %d, want %d", got, want)
+	}
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if body := w.Body.String(); !strings.Contains(body, "katamaran_readiness_failures_total") {
+		t.Fatalf("/metrics missing readiness counter: %s", body)
+	}
+}
+
 // TestDebugReadinessChecksDependency pins the split between the two probes:
 // /readyz reports 503 while a dependency is down, /healthz keeps returning
 // 200 so a dependency outage removes the pod from the webhook Service's

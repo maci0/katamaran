@@ -237,7 +237,20 @@ func main() {
 		fail(fmt.Errorf("gRPC server: %w", err))
 	}
 
-	slog.Info("katamaran-factory shut down")
+	// The factory has no metrics endpoint (Unix-socket gRPC only), so this
+	// shutdown line is the one place its adoption counters reach an
+	// operator. Without it the expvar counters die with the process and a
+	// factory that dropped every offer or went blind to scan errors looks
+	// identical to a healthy idle one.
+	offered, served, dropped, emptyQueue, configMisses, scanErrors, scanPanics := factory.CountersSnapshot()
+	slog.Info("katamaran-factory shut down",
+		"vm_offered", offered,
+		"vm_served", served,
+		"vm_dropped", dropped,
+		"vm_empty_queue", emptyQueue,
+		"vmconfig_unavailable", configMisses,
+		"watch_scan_errors", scanErrors,
+		"watch_scan_panics", scanPanics)
 }
 
 func fail(err error) {

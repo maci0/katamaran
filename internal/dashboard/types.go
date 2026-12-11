@@ -64,6 +64,10 @@ type App struct {
 	allowedImage string
 	draining     atomic.Bool
 
+	// readinessFailures counts consecutive /readyz failures for the
+	// TransientLevel log escalation; reset on the first success.
+	readinessFailures atomic.Int64
+
 	// namespaces bounds every namespace-scoped read and migration to the
 	// operator's allowlist. The zero value (empty allowlist) is
 	// unrestricted; see newNamespaceScope.

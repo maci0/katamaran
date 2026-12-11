@@ -47,3 +47,38 @@ func TestWorkerSlotNilUnbounded(t *testing.T) {
 	}
 	r.releaseWorker() // must not panic or block
 }
+
+// TestWorkerSaturationCounters pins the observability side of the bound:
+// a refused acquire advances the saturation counter and the busy gauge
+// tracks live slots, so a full pool is visible in /metrics instead of
+// silently delaying Migrations.
+func TestWorkerSaturationCounters(t *testing.T) {
+	r := NewReconciler(nil, nil, nil, nil)
+	busyBefore := mWorkerBusy.Value()
+	satBefore := mWorkerSaturatedTotal.Value()
+	for i := 0; i < maxConcurrentMigrations; i++ {
+		if !r.tryAcquireWorker() {
+			t.Fatalf("slot %d refused before pool was full", i)
+		}
+	}
+	if got, want := mWorkerBusy.Value(), busyBefore+int64(maxConcurrentMigrations); got != want {
+		t.Fatalf("busy gauge = %d, want %d at full pool", got, want)
+	}
+	if r.tryAcquireWorker() {
+		t.Fatal("pool admitted beyond capacity")
+	}
+	if got, want := mWorkerSaturatedTotal.Value(), satBefore+1; got != want {
+		t.Fatalf("saturation counter = %d, want %d after one refusal", got, want)
+	}
+	for i := 0; i < maxConcurrentMigrations; i++ {
+		r.releaseWorker()
+	}
+	if got := mWorkerBusy.Value(); got != busyBefore {
+		t.Fatalf("busy gauge = %d, want %d after draining the pool", got, busyBefore)
+	}
+	// Releasing an empty pool must not drive the gauge negative.
+	r.releaseWorker()
+	if got := mWorkerBusy.Value(); got != busyBefore {
+		t.Fatalf("empty release drove busy gauge to %d, want %d", got, busyBefore)
+	}
+}

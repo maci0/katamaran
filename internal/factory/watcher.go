@@ -89,7 +89,13 @@ func (w *Watcher) Run(ctx context.Context) {
 func (w *Watcher) safeScan() {
 	defer func() {
 		if rec := recover(); rec != nil {
-			slog.Error("Watcher scan panic", "dir", w.dir, "panic", rec, "stack", string(debug.Stack()))
+			fScanPanics.Add(1)
+			// A panic recurs every poll until the malformed entry is
+			// removed, so count it as a scan error too: the counter must
+			// advance for every failure mode, not only typed errors.
+			fScanErrors.Add(1)
+			w.consecutiveErrors++
+			slog.Error("Watcher scan panic", "dir", w.dir, "panic", rec, "stack", string(debug.Stack()), "consecutive_errors", w.consecutiveErrors)
 		}
 	}()
 	w.scan()
@@ -102,6 +108,7 @@ func (w *Watcher) safeScan() {
 // which is exactly the noise that makes operators ignore warnings.
 func (w *Watcher) logTransient(msg string, attrs ...any) {
 	w.consecutiveErrors++
+	fScanErrors.Add(1)
 	slog.Log(context.Background(), logging.TransientLevel(w.consecutiveErrors), msg,
 		append(attrs, "consecutive_errors", w.consecutiveErrors)...)
 }

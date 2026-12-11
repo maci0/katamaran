@@ -76,6 +76,14 @@ var (
 	mDurationMS       = expvar.NewInt("katamaran_migrations_duration_ms_total")
 	mDurationBuckets  = expvar.NewMap("katamaran_migrations_duration_ms_buckets")
 	mResultsByOutcome = expvar.NewMap("katamaran_migrations_results_by_outcome")
+	// Worker saturation: reconcileAll skips a Migration when all slots
+	// are taken (tryAcquireWorker refused). Without a counter that skip
+	// is silent — no log, no metric — so a saturated pool (32
+	// migrations in flight) delays new Migrations invisibly. The gauge
+	// tracks live slots; the counter tracks each refusal, so rate()
+	// over the counter answers "how long was the pool full".
+	mWorkerBusy           = expvar.NewInt("katamaran_migrations_worker_busy")
+	mWorkerSaturatedTotal = expvar.NewInt("katamaran_migrations_worker_saturated_total")
 )
 
 // migrationProgress tracks per-migration progress for Prometheus export.
@@ -384,8 +392,10 @@ func (r *Reconciler) tryAcquireWorker() bool {
 	}
 	select {
 	case r.workers <- struct{}{}:
+		mWorkerBusy.Add(1)
 		return true
 	default:
+		mWorkerSaturatedTotal.Add(1)
 		return false
 	}
 }
@@ -397,6 +407,7 @@ func (r *Reconciler) releaseWorker() {
 	}
 	select {
 	case <-r.workers:
+		mWorkerBusy.Add(-1)
 	default:
 	}
 }
