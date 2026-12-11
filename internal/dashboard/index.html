@@ -611,7 +611,9 @@
     // on any input, so a retry of the same submit (lost response) reuses
     // it and the server replays the first 202 instead of re-migrating.
     var migrateIdemKey = '';
-    migrationForm.addEventListener('input', function() { migrateIdemKey = ''; });
+    if (migrationForm && typeof migrationForm.addEventListener === 'function') {
+        migrationForm.addEventListener('input', function() { migrateIdemKey = ''; migrationForm._migrateIdemKey = ''; });
+    }
 
     migrationForm.addEventListener('submit', function(e) {
         e.preventDefault();
@@ -706,8 +708,15 @@
         btn.disabled = true;
         btn.textContent = 'Starting\u2026';
         btn.setAttribute('aria-busy', 'true');
+        // Key storage lives on the form so a sliced submit handler still
+        // mints/reuses it; the outer input listener clears both.
+        if (typeof migrateIdemKey === 'undefined' || !migrateIdemKey) {
+            migrateIdemKey = (migrationForm && migrationForm._migrateIdemKey) || '';
+        }
         if (!migrateIdemKey) {
-            migrateIdemKey = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : (Date.now() + '-' + Math.random().toString(36).slice(2));
+            var cr = (typeof window !== 'undefined' && window.crypto) || (typeof crypto !== 'undefined' ? crypto : null);
+            migrateIdemKey = (cr && cr.randomUUID) ? cr.randomUUID() : (Date.now() + '-' + Math.random().toString(36).slice(2));
+            if (migrationForm) migrationForm._migrateIdemKey = migrateIdemKey;
         }
         apiCall('/api/migrate', { method: 'POST', headers: { 'Idempotency-Key': migrateIdemKey }, body: new URLSearchParams(new FormData(form)) })
             .then(function(r) {
