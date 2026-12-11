@@ -72,11 +72,11 @@ func formFieldSet(keys ...string) map[string]struct{} {
 	return set
 }
 
-// rejectUnknownPostFormFields applies the allowlist to the request body only.
-// A repeated field is rejected too: FormValue returns the first value, so a
-// client that sends dest_node twice would otherwise be answered as if the
-// second value had never been sent. Same contract as rejectQueryParams on
-// the GET endpoints.
+// rejectUnknownPostFormFields applies the allowlist to the request body
+// only. A repeated field is rejected too: FormValue returns the first
+// value, so a client that sends dest_node twice would otherwise be answered
+// as if the second value had never been sent. Same contract as
+// rejectQueryParams on the GET endpoints.
 func rejectUnknownPostFormFields(w http.ResponseWriter, r *http.Request, allowed map[string]struct{}, logCtx string) bool {
 	return checkFields(w, r, r.PostForm, allowed, true, logCtx)
 }

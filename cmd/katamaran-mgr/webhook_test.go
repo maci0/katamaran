@@ -18,11 +18,20 @@ import (
 )
 
 // postAdmit runs handleAdmit against an in-memory request and returns the
-// decoded AdmissionReview response plus the HTTP status code.
+// decoded AdmissionReview response plus the HTTP status code. It sends no
+// Content-Type, which handleAdmit tolerates; see postAdmitWithContentType.
 func postAdmit(t *testing.T, body []byte) (admissionv1.AdmissionReview, int) {
+	t.Helper()
+	return postAdmitWithContentType(t, body, "")
+}
+
+func postAdmitWithContentType(t *testing.T, body []byte, contentType string) (admissionv1.AdmissionReview, int) {
 	t.Helper()
 	rec := controller.NewReconciler(nil, nil, nil, nil)
 	req := httptest.NewRequest(http.MethodPost, "/admit", strings.NewReader(string(body)))
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
 	rr := httptest.NewRecorder()
 	handleAdmit(rr, req, rec)
 
@@ -197,5 +206,30 @@ func TestHandleAdmit_FailsOpenOnUndecodablePod(t *testing.T) {
 	}
 	if out.Response.UID != types.UID("uid-baspod") {
 		t.Fatalf("response UID = %q, want uid-baspod", out.Response.UID)
+	}
+}
+
+// A non-JSON Content-Type is rejected explicitly (fail-open, like every
+// other malformed AdmissionReview) instead of being decoded as if it were
+// JSON; application/json with parameters, as the apiserver sends, passes.
+func TestHandleAdmit_UnsupportedContentTypeFailsOpen(t *testing.T) {
+	t.Parallel()
+	body := admissionReviewWithPod(t, "ct-1", corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: "p"},
+	})
+	res, code := postAdmitWithContentType(t, body, "text/plain")
+	if code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (webhook must always answer)", code)
+	}
+	if res.Response == nil || !res.Response.Allowed {
+		t.Fatalf("response = %+v, want Allowed=true fail-open", res.Response)
+	}
+	if res.Response.Result == nil || !strings.Contains(res.Response.Result.Message, "content type") {
+		t.Fatalf("result = %+v, want message naming the content type", res.Response.Result)
+	}
+
+	res, code = postAdmitWithContentType(t, body, "application/json; charset=utf-8")
+	if code != http.StatusOK || res.Response == nil || !res.Response.Allowed {
+		t.Fatalf("JSON content type: status=%d response=%+v, want allowed", code, res.Response)
 	}
 }

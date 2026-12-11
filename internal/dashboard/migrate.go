@@ -98,11 +98,19 @@ func (a *App) handleMigrate(w http.ResponseWriter, r *http.Request) {
 	if !parseFormPOST(w, r, "Migration request") {
 		return
 	}
+	// Every migrate field lives in the body. A query parameter must be
+	// rejected rather than ignored: ParseForm merges query and body into
+	// r.Form (query first), so a field sent in both would be shadowed by
+	// the query value and the intended body value silently discarded,
+	// unlike /api/ping and /api/status, which document query parameters.
+	if !rejectQueryParams(w, r, formFieldSet(), "Migration request") {
+		return
+	}
 	if !rejectUnknownPostFormFields(w, r, migrateFormKeySet, "Migration request") {
 		return
 	}
 
-	// Validate all form values against shell metacharacters.
+	// Validate all form values against shell metacharacters before use.
 	for _, key := range migrateFormKeys {
 		if v := r.PostFormValue(key); v != "" && !validFormValue(v) {
 			slog.Warn("Rejected invalid form value", "field", key, "request_id", requestIDFromContext(r.Context()))
@@ -120,7 +128,16 @@ func (a *App) handleMigrate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if a.allowedImage != "" && r.PostFormValue("image") != a.allowedImage {
+	// A missing image is a malformed request (400, like every other
+	// required field below), not a forbidden one: only a supplied image
+	// that differs from the pinned one is the 403 case.
+	image := r.PostFormValue("image")
+	if image == "" {
+		slog.Warn("Migration request rejected: missing required field", "field", "image", "request_id", requestIDFromContext(r.Context()))
+		jsonError(w, r, "Missing required field: image", http.StatusBadRequest)
+		return
+	}
+	if a.allowedImage != "" && image != a.allowedImage {
 		slog.Warn("Rejected disallowed migration image", "request_id", requestIDFromContext(r.Context()))
 		// 403 like the namespace allowlist below: the request is well-formed
 		// but names a target this dashboard is not permitted to use.

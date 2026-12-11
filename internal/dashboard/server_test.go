@@ -2189,16 +2189,58 @@ func TestRejectUnknownPostFormFields_DeterministicResponse(t *testing.T) {
 	}
 }
 
-func TestHandleMigrate_IgnoresQueryParams(t *testing.T) {
+func TestHandleMigrate_RejectsQueryParams(t *testing.T) {
 	t.Parallel()
 	app := &App{}
-	// Send required fields via query string only: PostFormValue should ignore them.
-	req := httptest.NewRequest(http.MethodPost, "/api/migrate?source_node=node1&dest_node=node2&qmp_source=s&qmp_dest=d&dest_ip=10.0.0.2&vm_ip=10.244.1.5&tap=tap0&image=img", nil)
+	// Every migrate field lives in the body: a query parameter is rejected,
+	// not silently ignored or merged. ParseForm puts query values first in
+	// r.Form, so accepting one would shadow the body value of the same name.
+	tests := []struct {
+		name string
+		url  string
+		body string // empty means a valid migrate form body
+	}{
+		{"fields in query only", "/api/migrate?source_node=node1&dest_node=node2&qmp_source=s&qmp_dest=d&dest_ip=10.0.0.2&vm_ip=10.244.1.5&tap=tap0&image=img", ""},
+		{"unknown query param on valid body", "/api/migrate?bogus=1", ""},
+		{"query shadows body image", "/api/migrate?image=evil", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			form := validMigrateForm()
+			if tt.body == "" && strings.Contains(tt.url, "source_node=") {
+				form = url.Values{}
+			}
+			req := httptest.NewRequest(http.MethodPost, tt.url, strings.NewReader(form.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			w := httptest.NewRecorder()
+			app.handleMigrate(w, req)
+			if w.Code != http.StatusBadRequest {
+				t.Fatalf("expected 400 for query-carried migrate field, got %v (body=%s)", w.Code, w.Body.String())
+			}
+			if !strings.Contains(w.Body.String(), "Unknown form field") {
+				t.Fatalf("expected error to name the query field, got %s", w.Body.String())
+			}
+		})
+	}
+}
+
+func TestHandleMigrate_MissingImageIs400Not403(t *testing.T) {
+	t.Parallel()
+	// A missing required field is malformed (400, like every other required
+	// field); only a supplied-but-disallowed image is forbidden (403).
+	app := &App{allowedImage: "localhost/katamaran:dev"}
+	form := validMigrateForm()
+	form.Del("image")
+	req := httptest.NewRequest(http.MethodPost, "/api/migrate", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()
 	app.handleMigrate(w, req)
 	if w.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 when params are in query string only, got %v", w.Code)
+		t.Fatalf("expected 400 for missing image, got %v (body=%s)", w.Code, w.Body.String())
+	}
+	if !strings.Contains(w.Body.String(), "image") {
+		t.Fatalf("expected error to mention image, got %s", w.Body.String())
 	}
 }
 

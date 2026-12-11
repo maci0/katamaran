@@ -16,6 +16,7 @@ import (
 	"io"
 	"log/slog"
 	"math/big"
+	"mime"
 	"net/http"
 	"time"
 
@@ -171,6 +172,20 @@ func serveWebhook(ctx context.Context, addr string, cert tls.Certificate, rec *c
 // so the cluster never wedges on a busted webhook.
 func handleAdmit(w http.ResponseWriter, r *http.Request, rec *controller.Reconciler) {
 	webhookAdmissionsTotal.Add(1)
+	// The apiserver always sends application/json. Reject anything else
+	// explicitly rather than decoding a foreign media type as if it were
+	// an AdmissionReview (the dashboard's form POSTs do the same); a
+	// missing header is tolerated because the body is contractually JSON
+	// and failurePolicy=Ignore keeps the cluster unblocked either way.
+	if ct := r.Header.Get("Content-Type"); ct != "" {
+		mediaType, _, err := mime.ParseMediaType(ct)
+		if err != nil || mediaType != "application/json" {
+			webhookFailOpenTotal.Add(1)
+			slog.Warn("Admission webhook failing open: unsupported content type", "content_type", ct)
+			writeAdmissionAllow(w, types.UID(""), "unsupported content type")
+			return
+		}
+	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, 3<<20))
 	if err != nil {
 		webhookFailOpenTotal.Add(1)
