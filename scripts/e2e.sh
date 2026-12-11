@@ -56,6 +56,14 @@ OVN_KUBERNETES_COMMIT="${OVN_KUBERNETES_COMMIT:-251895cd534fcdc797a9fdbb7f289a95
 # Matches the client-go line in go.mod (k8s.io/* v0.37.x); bump together.
 # Override via env when a newer pin is vetted.
 KUBERNETES_VERSION="${KUBERNETES_VERSION:-v1.37.0}"
+# Pin the host minikube binary too: it bundles the node ISO and the
+# Calico manifests `minikube start --cni=calico` (the minikube default
+# CNI below) applies, so a host upgrade otherwise changes what the
+# cluster runs with no commit saying so. Matches MINIKUBE_BRANCH in
+# build-minikube-iso.sh, whose source pin builds the custom ISO this
+# harness loads when present; bump together. Override via env when a
+# newer pin is vetted. Checked after the presence loop below.
+MINIKUBE_VERSION="${MINIKUBE_VERSION:-v1.38.1}"
 # Index digest for kindest/node:v1.37.0 (multi-arch manifest list, kind
 # v0.33.0 release notes): the tag alone resolves whatever bytes upstream
 # last pushed under it, so the kind path pins tag@digest like every other
@@ -211,6 +219,17 @@ for cmd in $REQS; do
         exit 1
     fi
 done
+
+# The presence loop above proves a minikube binary exists, not which
+# bundled ISO/Calico bytes it carries; fail loud on a version drift
+# instead of starting a different cluster than the pins above name.
+if [[ "${PROVIDER}" == "minikube" ]]; then
+    minikube_actual="$(minikube version | sed -n 's/^minikube version: //p')"
+    if [[ "${minikube_actual}" != "${MINIKUBE_VERSION}" ]]; then
+        error "minikube version mismatch: PATH has ${minikube_actual:-unknown}, this harness pins ${MINIKUBE_VERSION} (matches build-minikube-iso.sh MINIKUBE_BRANCH): install ${MINIKUBE_VERSION} or override MINIKUBE_VERSION when a newer pin is vetted."
+        exit 1
+    fi
+fi
 
 log "Starting 2-node ${PROVIDER} cluster (CNI: ${CNI})..."
 

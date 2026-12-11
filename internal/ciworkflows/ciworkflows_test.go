@@ -642,6 +642,31 @@ func TestE2EFetchesArePinned(t *testing.T) {
 			t.Errorf("scripts/minikube-test.sh must pin the cluster Kubernetes version (missing %q)", want)
 		}
 	}
+	// Host minikube binary pin: one version across both harnesses and
+	// the ISO source pin, checked at runtime in both harnesses. The
+	// binary bundles the node ISO and (e2e minikube path) the Calico
+	// manifests, so a presence-only check lets a host upgrade change
+	// the cluster with no commit.
+	minikubeRe := regexp.MustCompile(`MINIKUBE_VERSION="\$\{MINIKUBE_VERSION:-(v[0-9]+\.[0-9]+\.[0-9]+)\}"`)
+	minikubeVersion := ""
+	for _, body := range []string{e2e, mkt} {
+		m := minikubeRe.FindStringSubmatch(body)
+		if m == nil {
+			t.Errorf("harness must pin MINIKUBE_VERSION with a full vX.Y.Z default")
+			continue
+		}
+		if minikubeVersion == "" {
+			minikubeVersion = m[1]
+		} else if m[1] != minikubeVersion {
+			t.Errorf("MINIKUBE_VERSION drift: %s, want %s (single version across harnesses)", m[1], minikubeVersion)
+		}
+		if !strings.Contains(body, "minikube version") || !strings.Contains(body, "version mismatch") {
+			t.Errorf("harness must fail loud on a minikube version mismatch")
+		}
+	}
+	if minikubeVersion != "" && !strings.Contains(iso, `MINIKUBE_BRANCH="`+minikubeVersion+`"`) {
+		t.Errorf("MINIKUBE_VERSION %s must match MINIKUBE_BRANCH in scripts/build-minikube-iso.sh (bump together)", minikubeVersion)
+	}
 	// Kata chart version is one knob: e2e, minikube-test, and the
 	// README quickstart must not drift apart (3.24 vs 3.27 shipped
 	// different helm --set shapes and different default config paths).

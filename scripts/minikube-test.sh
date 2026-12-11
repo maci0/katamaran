@@ -33,6 +33,13 @@ readonly KATA_CHART_VERSION="3.27.0"
 # silently change the version under test. Override via env when vetted.
 KUBERNETES_VERSION="${KUBERNETES_VERSION:-v1.37.0}"
 readonly KUBERNETES_VERSION
+# Pin the host minikube binary too: it bundles the node ISO this
+# harness boots, so a host upgrade otherwise changes the cluster with
+# no commit saying so. Matches MINIKUBE_BRANCH in
+# build-minikube-iso.sh and MINIKUBE_VERSION in scripts/e2e.sh; bump
+# together. Override via env when a newer pin is vetted.
+MINIKUBE_VERSION="${MINIKUBE_VERSION:-v1.38.1}"
+readonly MINIKUBE_VERSION
 
 cd "${SCRIPT_DIR}"
 
@@ -102,6 +109,17 @@ else
     echo "FATAL: minikube is required. Aborting."
     exit 1
 fi
+
+# Presence is not the pin: the binary bundles the ISO this harness
+# boots, so a drifted host version must fail here, not start a
+# different cluster than the pin above names (mirrors e2e.sh).
+minikube_actual="$(minikube version | sed -n 's/^minikube version: //p')"
+if [[ "${minikube_actual}" != "${MINIKUBE_VERSION}" ]]; then
+    fail "minikube version mismatch: PATH has ${minikube_actual:-unknown}, this harness pins ${MINIKUBE_VERSION} (matches build-minikube-iso.sh MINIKUBE_BRANCH)"
+    echo "FATAL: install minikube ${MINIKUBE_VERSION} or override MINIKUBE_VERSION when a newer pin is vetted. Aborting."
+    exit 1
+fi
+pass "minikube ${MINIKUBE_VERSION} is installed"
 
 if command -v kubectl &>/dev/null; then
     pass "kubectl is installed"
