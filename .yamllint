@@ -9,9 +9,11 @@
 # reason, not because it was noisy once.
 #
 # Must-pass, so deliberately NOT disabled: syntax, key-duplicates,
-# key-ordering, brackets, braces, colons, commas, quoted-strings,
-# trailing-spaces, new-lines, tabs, empty-values, octal-values,
-# float-values, anchors, document-end.
+# brackets, braces, colons, commas, quoted-strings, trailing-spaces,
+# new-lines, tabs, empty-values, octal-values, float-values, anchors,
+# document-end. (key-ordering is off in yamllint's default preset and the
+# tree's key order follows each file's schema, not the alphabet, so it is
+# disabled explicitly below rather than after a tree-wide reorder.)
 #
 # Every tracked .yml/.yaml is a real document, so nothing is ignored:
 # scripts/manifests/kata-pod.yaml used to be the one shell template
@@ -21,6 +23,11 @@
 extends: default
 
 rules:
+  # Key order follows each schema (apiVersion/kind/spec, name/uses/with),
+  # not the alphabet; enabling key-ordering would mean reordering every
+  # manifest for style alone.
+  key-ordering: disable
+
   # Kubernetes manifests, CRDs and Actions workflows all indent block
   # sequences at the parent key's level, and Actions workflows indent
   # continuation lines of a multi-line `run:` block one step deeper than

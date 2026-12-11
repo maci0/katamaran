@@ -392,7 +392,7 @@ func TestAnalyzerPostureIsBlocking(t *testing.T) {
 	makefile := readRepoFile(t, "Makefile")
 	for _, want := range []string{
 		"go vet -composites.whitelist=false ./...",
-		"shellcheck -x --enable=",
+		"shellcheck -x -S style --enable=",
 		"biome lint",
 		"yamllint -c .yamllint --strict",
 	} {

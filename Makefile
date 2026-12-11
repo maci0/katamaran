@@ -85,12 +85,16 @@ vet:
 
 # Lint every tracked shell script. git ls-files keeps this in sync with the
 # tree (same rationale as the gofmt check above) so a script added outside
-# scripts/ cannot silently escape analysis.
+# scripts/ cannot silently escape analysis. -S style pins the severity floor
+# explicitly (shellcheck's default already reports style and below, but a
+# config-file or alias change must not silently narrow the gate); the
+# optional checks the tree passes are enabled, add-default-case excluded
+# because a missing default is not a defect in these scripts' case uses.
 lint-shell: check-shellcheck
 	@set -e; files=$$(git ls-files '*.sh'); \
 	if [ -z "$$files" ]; then \
 		printf 'git ls-files returned no .sh files; run from a git checkout\n' >&2; exit 1; fi; \
-	shellcheck -x --enable=add-default-case,avoid-negated-conditions,avoid-nullary-conditions,deprecate-which,quote-safe-variables,require-double-brackets,useless-use-of-cat $$files
+	shellcheck -x -S style --enable=avoid-negated-conditions,avoid-nullary-conditions,deprecate-which,quote-safe-variables,require-double-brackets,useless-use-of-cat $$files
 
 # shellcheck is pinned to 0.9.0 in CI (checksum-verified tarball, not the
 # runner's package: diagnostics differ across builds). Locally it comes from
@@ -112,10 +116,12 @@ check-shellcheck:
 # the vendored bundles under internal/dashboard/assets). The overrides in
 # biome.json record the downgrades the legacy inline script cannot yet meet
 # (brace-less statements warn there, error in the harness); everything else
-# runs at error severity. The formatter is off in biome.json: the checked-in
-# files predate biome and reformatting them is separate work.
+# runs at error severity. The formatter (biome.json, matched to the harness's
+# existing style) gates index.test.cjs only: the inline script in index.html
+# predates biome and reformatting it is separate work.
 lint-js: check-biome
 	biome lint
+	biome format internal/dashboard/index.test.cjs
 
 # biome is the one gate tool no manifest governs: the repo ships no
 # package.json, so the linter comes from the local toolchain while CI fetches

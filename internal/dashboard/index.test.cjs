@@ -78,14 +78,18 @@ for (const [value, automatic, badInput, allowed] of [
     test(`migration downtime ${JSON.stringify(value)}, automatic=${automatic}, badInput=${badInput}`, () => {
         const html = readFileSync(join(__dirname, 'index.html'), 'utf8');
         const start = html.indexOf("    migrationForm.addEventListener('submit'");
-        const end = html.indexOf("    var loadgenType =", start);
+        const end = html.indexOf('    var loadgenType =', start);
         assert.ok(start >= 0 && end > start);
         const fields = new Map();
-        const getField = id => {
+        const getField = (id) => {
             if (!fields.has(id)) {
                 fields.set(id, {
-                    id, value: '', disabled: false,
-                    focus() {}, setAttribute() {}, removeAttribute() {}
+                    id,
+                    value: '',
+                    disabled: false,
+                    focus() {},
+                    setAttribute() {},
+                    removeAttribute() {}
                 });
             }
             return fields.get(id);
@@ -98,22 +102,44 @@ for (const [value, automatic, badInput, allowed] of [
         const requests = [];
         let submit;
         const form = {
-            addEventListener(event, handler) { assert.equal(event, 'submit'); submit = handler; },
-            querySelectorAll() { return []; },
-            setAttribute() {}, removeAttribute() {}
-        };
-        runInNewContext(html.slice(start, end), {
-            migrationForm: form,
-            document: { getElementById: getField },
-            getField, syncSourcePodFields() {}, syncDestNodeField() { return 'worker-b'; },
-            clearFieldState() {}, markFieldInvalid(field) { invalid.push(field.id); },
-            showToast() {},
-            FormData: class {
-                constructor() { this[Symbol.iterator] = () => [][Symbol.iterator](); }
+            addEventListener(event, handler) {
+                assert.equal(event, 'submit');
+                submit = handler;
             },
-            URLSearchParams,
-            apiCall(url) { requests.push(url); return Promise.resolve({ ok: true }); }
-        }, { timeout: 1000 });
+            querySelectorAll() {
+                return [];
+            },
+            setAttribute() {},
+            removeAttribute() {}
+        };
+        runInNewContext(
+            html.slice(start, end),
+            {
+                migrationForm: form,
+                document: { getElementById: getField },
+                getField,
+                syncSourcePodFields() {},
+                syncDestNodeField() {
+                    return 'worker-b';
+                },
+                clearFieldState() {},
+                markFieldInvalid(field) {
+                    invalid.push(field.id);
+                },
+                showToast() {},
+                FormData: class {
+                    constructor() {
+                        this[Symbol.iterator] = () => [][Symbol.iterator]();
+                    }
+                },
+                URLSearchParams,
+                apiCall(url) {
+                    requests.push(url);
+                    return Promise.resolve({ ok: true });
+                }
+            },
+            { timeout: 1000 }
+        );
         submit({ preventDefault() {}, target: form });
         assert.deepEqual(requests, allowed ? ['/api/migrate'] : []);
         assert.deepEqual(invalid, allowed ? [] : ['downtime']);
@@ -129,11 +155,19 @@ function statusHarness() {
     function element(id) {
         if (!elements.has(id)) {
             elements.set(id, {
-                textContent: '', style: {}, className: '',
+                textContent: '',
+                style: {},
+                className: '',
                 classList: { add() {}, remove() {} },
-                setAttribute() {}, removeAttribute() {}, toggleAttribute() {},
-                querySelector(selector) { return element(id + selector); },
-                get parentElement() { return element(`${id}-parent`); }
+                setAttribute() {},
+                removeAttribute() {},
+                toggleAttribute() {},
+                querySelector(selector) {
+                    return element(id + selector);
+                },
+                get parentElement() {
+                    return element(`${id}-parent`);
+                }
             });
         }
         return elements.get(id);
@@ -141,21 +175,37 @@ function statusHarness() {
     let response;
     const context = {
         document: {
-            hidden: false, getElementById: element,
-            querySelectorAll() { return []; }
+            hidden: false,
+            getElementById: element,
+            querySelectorAll() {
+                return [];
+            }
         },
         window: { addEventListener() {}, removeEventListener() {} },
         migrationForm: element('migration-form'),
         logsDiv: element('logs'),
-        lastLogSeq: 0, lastPingSeq: 0, activeLogMigrationID: '', pingSamples: [],
-        loadgenType: 'ICMP', loadgenTarget: '', wasMigrating: false,
+        lastLogSeq: 0,
+        lastPingSeq: 0,
+        activeLogMigrationID: '',
+        pingSamples: [],
+        loadgenType: 'ICMP',
+        loadgenTarget: '',
+        wasMigrating: false,
         latencyChart: {
-            data: { labels: [], datasets: [{ data: [] }] }, update() {}
+            data: { labels: [], datasets: [{ data: [] }] },
+            update() {}
         },
         URLSearchParams,
         fetch: async () => ({ ok: true, json: async () => response }),
-        ensureChart() {}, renderProgress() {}, syncDowntimeEnabled() {}, showToast() {},
-        console: { error(_message, err) { throw err; } }
+        ensureChart() {},
+        renderProgress() {},
+        syncDowntimeEnabled() {},
+        showToast() {},
+        console: {
+            error(_message, err) {
+                throw err;
+            }
+        }
     };
     runInNewContext(html.slice(start, end), context, { timeout: 1000 });
     return {
@@ -262,7 +312,10 @@ test('IP fields accept every spelling of one IPv6 address', () => {
 test('history table truncates migration id by code point, not UTF-16 unit', () => {
     const html = readFileSync(join(__dirname, 'index.html'), 'utf8');
     assert.ok(!html.includes('fullId.substring(0, 8)'), 'substring(0, 8) can split a surrogate pair');
-    assert.ok(html.includes('Array.from(fullId).slice(0, 8)'), 'expected code-point truncation in index.html');
+    assert.ok(
+        html.includes('Array.from(fullId).slice(0, 8)'),
+        'expected code-point truncation in index.html'
+    );
     const context = {};
     runInNewContext('this.trunc = (s) => Array.from(s).slice(0, 8).join("");', context, { timeout: 1000 });
     assert.equal(context.trunc('\u{1F600}23456789'), '\u{1F600}2345678');

@@ -65,11 +65,24 @@
     }
   },
   "formatter": {
-    "enabled": false
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 4,
+    "lineWidth": 110
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "single",
+      "semicolons": "always",
+      "trailingCommas": "none"
+    }
   },
   "overrides": [
     {
       "includes": ["internal/dashboard/index.html"],
+      "formatter": {
+        "enabled": false
+      },
       "linter": {
         "rules": {
           "a11y": {
