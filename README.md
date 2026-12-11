@@ -75,7 +75,9 @@ cat /sys/module/kvm_amd/parameters/nested            # 1 (AMD)
 ```bash
 git clone https://github.com/maci0/katamaran.git
 cd katamaran
-make
+go mod download   # populate the module cache once: builds are GOPROXY=off and never fetch
+make doctor       # optional preflight: lists every missing/mismatched pinned tool at once
+make              # builds all binaries into bin/ (pinned Go: see GO_PIN in the Makefile)
 ./bin/katamaran --help
 ```
 
@@ -262,7 +264,7 @@ There is no Windows runtime: the adopted shim is `//go:build linux`
 | **Kata Containers** | 3.x | QMP socket must be accessible |
 | **iproute2** | any | `tc` (sch_plug qdisc) + `ip tunnel` (IPIP/GRE/ip6tnl/ip6gre) |
 | **util-linux** (nsenter) | any | `nsenter --net=<file> ip|tc` (BusyBox nsenter rejects the long form; Alpine package is `util-linux-misc`) |
-| **Go** | 1.26+ | Install system-wide |
+| **Go** | 1.27.5 exactly (`GO_PIN` in the Makefile; `go.mod`'s 1.26.12 is only a floor) | `make check-go` fails loud on any other compiler; `make doctor` lists every pinned tool |
 | **Node** | see `.node-version` | Only for `make test`; the dashboard unit tests use the built-in Node test runner |
 
 For CNI compatibility details (OVN-Kubernetes, Cilium, Calico, Flannel, and others), see [Networking: CNI Compatibility](#networking-cni-compatibility) under Kubernetes Integration.

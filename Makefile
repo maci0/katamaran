@@ -156,10 +156,11 @@ check-shellcheck:
 # (brace-less statements warn there, error in the harness); everything else
 # runs at error severity. The formatter (biome.json, matched to the harness's
 # existing style) gates index.test.cjs only: the inline script in index.html
-# predates biome and reformatting it is separate work.
+# predates biome and reformatting it is separate work. `make lint-js
+# WRITE=1` applies the formatter instead of only checking.
 lint-js: check-biome
 	biome lint
-	biome format internal/dashboard/index.test.cjs
+	biome format $(if $(WRITE),--write) internal/dashboard/index.test.cjs
 
 # biome is the one gate tool no manifest governs: the repo ships no
 # package.json, so the linter comes from the local toolchain while CI fetches
@@ -308,7 +309,10 @@ test: check-node check-race
 # Single-package / single-test loop (PKG= required, TEST= optional -run regex):
 #   make test-pkg PKG=./internal/qmp/
 #   make test-pkg PKG=./internal/qmp/ TEST='^TestNewClient_FullHandshake$$'
-test-pkg: check-node check-race
+# Pure-Go by design: no check-node. The dashboard *.test.cjs harness runs
+# only under `make test`; gating test-pkg on Node blocked every Go-only
+# edit on a machine without the pinned Node.
+test-pkg: check-race
 	@test -n "$(PKG)" || { printf 'usage: make test-pkg PKG=./internal/<pkg>/ [TEST=<regex>]\n' >&2; exit 1; }
 	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test $(PKG) $(if $(TEST),-run '$(TEST)') -race -count=1 -timeout 120s -v
 
@@ -542,7 +546,7 @@ help:
 	@echo "  fuzz-long           Run actual fuzzing for 30s per target"
 	@echo "  vet                 Run go vet and gofmt checks"
 	@echo "  lint-shell          Run shellcheck over every tracked .sh file"
-	@echo "  lint-js             Run biome over the hand-written dashboard JS"
+	@echo "  lint-js             Run biome over the hand-written dashboard JS (WRITE=1 formats in place)"
 	@echo "  lint-yaml           Run yamllint over every tracked .yml/.yaml file"
 	@echo "  image               Build katamaran container image"
 	@echo "  dashboard           Build dashboard container image"
