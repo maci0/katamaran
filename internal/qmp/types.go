@@ -12,20 +12,17 @@ type Args interface {
 	qmpArgs() // unexported method seals the interface to this package
 }
 
-// request represents a QMP command envelope.
 type request struct {
 	Execute   string `json:"execute"`
 	Arguments Args   `json:"arguments,omitempty"`
 }
 
-// response represents a QMP command response or asynchronous event.
 type response struct {
 	Return json.RawMessage `json:"return,omitempty"`
 	Error  *Error          `json:"error,omitempty"`
 	Event  string          `json:"event,omitempty"`
 }
 
-// Error represents a QMP protocol-level error.
 type Error struct {
 	Class string `json:"class"`
 	Desc  string `json:"desc"`
@@ -81,7 +78,7 @@ type BlockJobInfo struct {
 	Error  string         `json:"error,omitempty"`
 }
 
-// MigrateStatus represents the status of a migration.
+// MigrateStatus is a query-migrate status.
 type MigrateStatus string
 
 const (
@@ -217,7 +214,6 @@ type BlockdevAddArgs struct {
 	File     BlockdevFileSpec `json:"file"`
 }
 
-// BlockdevFileSpec is the file backend a blockdev-add node is layered on.
 type BlockdevFileSpec struct {
 	Driver   string `json:"driver"`
 	Filename string `json:"filename"`

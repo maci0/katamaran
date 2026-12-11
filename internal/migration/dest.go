@@ -167,7 +167,6 @@ func RunDestination(ctx context.Context, cfg DestConfig) (retErr error) {
 	if tapIface != "" {
 		slog.Info("Preparing network queue", "tap_iface", tapIface)
 
-		// Check interface exists (in netns if specified, else locally).
 		ifaceErr := runCmdInNetns(ctx, tapNetns, "ip", "link", "show", tapIface)
 		if ifaceErr != nil {
 			slog.Warn("TAP interface not found, skipping network queue setup", "tap_iface", tapIface, "error", ifaceErr)
@@ -248,7 +247,6 @@ func RunDestination(ctx context.Context, cfg DestConfig) (retErr error) {
 
 	nbdStarted := false
 	if !cfg.SharedStorage {
-		// Start NBD server to receive storage mirroring from the source.
 		slog.Info("Starting NBD server for storage migration", "drives", len(cfg.DriveIDs))
 		if _, err := client.Execute(ctx, "nbd-server-stop", nil); err != nil {
 			slog.Debug("Pre-clearing NBD server (expected if none exists)", "error", err)
@@ -293,10 +291,6 @@ func RunDestination(ctx context.Context, cfg DestConfig) (retErr error) {
 
 	// Plug before waiting for RESUME so in-flight packets are buffered
 	// rather than dropped while the VM is stopped at the source.
-	//
-	// In a production orchestrator, this would be triggered via an RPC callback
-	// when the source emits its STOP event. In this standalone tool, we plug
-	// proactively before waiting for RESUME.
 	if qdiscInstalled {
 		if err := runCmdInNetns(ctx, tapNetns, "tc", "qdisc", "change", "dev", tapIface, "root", "plug", "block"); err != nil {
 			return fmt.Errorf("failed to plug network queue on %s: %w", tapIface, err)
@@ -333,7 +327,6 @@ func RunDestination(ctx context.Context, cfg DestConfig) (retErr error) {
 	}
 
 	if !cfg.SharedStorage {
-		// Stop the NBD server (storage migration is complete).
 		// Disarm the deferred cleanup only if the explicit stop succeeds;
 		// on failure the deferred nbd-server-stop below retries against
 		// the still-armed guard so a writable NBD export is not left

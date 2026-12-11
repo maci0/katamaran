@@ -22,7 +22,6 @@ type CommonFlags struct {
 	Format string
 }
 
-// Register adds the shared flags to fs.
 func (c *CommonFlags) Register(fs *flag.FlagSet) {
 	fs.BoolVar(&c.version, "version", false, "Show version and exit")
 	fs.BoolVar(&c.short, "v", false, "")

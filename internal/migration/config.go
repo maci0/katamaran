@@ -42,8 +42,8 @@ const (
 	// spawned QEMU always target the same device.
 	DefaultTapIface = "tap0_kata"
 
-	// maxBandwidth is the maximum migration bandwidth in bytes/second (10 GB/s).
-	// Set high to ensure the final dirty page flush completes as fast as possible.
+	// maxBandwidth caps migration bandwidth (bytes/second); high so the
+	// final dirty page flush is not throttled.
 	maxBandwidth = 10_000_000_000
 
 	// storagePollInterval is how often to check drive-mirror sync progress.

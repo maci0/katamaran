@@ -118,7 +118,6 @@ func setupTunnel(ctx context.Context, dest, vm netip.Addr, tunnelMode TunnelMode
 		slog.Info("Removed stale tunnel from previous run", "tunnel", tunnelName)
 	}
 
-	// Create tunnel with the selected encapsulation mode.
 	// ipip: ipip (v4) / ip6ip6 (v6): minimal overhead, may be blocked by cloud VPCs.
 	// gre:  gre  (v4) / ip6gre  (v6): +4 bytes overhead, widely supported by middleboxes.
 	var mode string
@@ -166,7 +165,6 @@ func setupTunnel(ctx context.Context, dest, vm netip.Addr, tunnelMode TunnelMode
 }
 
 // rollbackTunnel deletes the tunnel interface on partial setup failure.
-// Returns the error (if any) for callers to combine with errors.Join.
 func rollbackTunnel(ctx context.Context, tunnelName string) error {
 	cctx, ccancel := cleanupCtx(ctx)
 	defer ccancel()

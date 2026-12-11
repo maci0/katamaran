@@ -2956,7 +2956,6 @@ func TestRequestIDFromContext(t *testing.T) {
 func TestHandleMigrate_BodyTooLarge(t *testing.T) {
 	t.Parallel()
 	app := &App{}
-	// Create a body larger than maxBodySize (1 MB).
 	largeBody := strings.Repeat("x="+strings.Repeat("y", 1024)+"&", 1100)
 	req := httptest.NewRequest(http.MethodPost, "/api/migrate", strings.NewReader(largeBody))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")

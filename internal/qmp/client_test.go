@@ -1120,8 +1120,6 @@ func TestReadLine_MaxLineSizeGuard(t *testing.T) {
 		t.Fatal("maxLineSize should not exceed 16 MiB")
 	}
 
-	// Create a fake QMP server that sends data exceeding maxLineSize without
-	// a newline, then closes the connection to trigger the guard.
 	sock := qmptest.StartFakeQMP(t, func(conn net.Conn) {
 		qmptest.QMPHandshake(conn)
 		buf := make([]byte, 4096)

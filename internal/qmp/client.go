@@ -536,7 +536,6 @@ func (c *Client) waitForEvent(ctx context.Context, eventName string, timeout tim
 	// were executing a synchronous command.
 	for i, ev := range c.events {
 		if ev.Event == eventName {
-			// Remove the matched event from the buffer.
 			c.events = slices.Delete(c.events, i, i+1)
 			c.mu.Unlock()
 			return nil
