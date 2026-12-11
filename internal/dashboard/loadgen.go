@@ -488,7 +488,7 @@ func (a *App) handlePingStart(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	writeJSON(w, r, http.StatusAccepted, map[string]string{"message": "Ping load generator started", "target": pingTarget})
+	writeJSON(w, r, http.StatusAccepted, map[string]string{"message": loadgenTypeName("ping") + " load generator started", "target": pingTarget})
 }
 
 // addPing records a sample stamped by the App clock (time.Now in
@@ -631,5 +631,5 @@ func (a *App) handleHTTPStart(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	writeJSON(w, r, http.StatusAccepted, map[string]string{"message": "HTTP load generator started", "target": target})
+	writeJSON(w, r, http.StatusAccepted, map[string]string{"message": loadgenTypeName("http") + " load generator started", "target": target})
 }
