@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/maci0/katamaran/internal/httpserve"
 )
 
 // Prometheus label values may only escape backslash, quote and newline.
@@ -17,17 +19,17 @@ func TestPromLabelValueEscapesOnlyPrometheusEscapes(t *testing.T) {
 		{"a\nb", `"a\nb"`},
 		{"café", `"café"`},
 	} {
-		if got := promLabelValue(tc.in); got != tc.want {
-			t.Errorf("promLabelValue(%q) = %s, want %s", tc.in, got, tc.want)
+		if got := httpserve.PromLabelValue(tc.in); got != tc.want {
+			t.Errorf("PromLabelValue(%q) = %s, want %s", tc.in, got, tc.want)
 		}
 	}
 	for _, bad := range []string{"a\x01b", "bad\xff", "tab\t"} {
-		got := promLabelValue(bad)
+		got := httpserve.PromLabelValue(bad)
 		if !utf8.ValidString(got) {
-			t.Errorf("promLabelValue(%q) = %q invalid UTF-8", bad, got)
+			t.Errorf("PromLabelValue(%q) = %q invalid UTF-8", bad, got)
 		}
 		if strings.Contains(got, `\x`) {
-			t.Errorf("promLabelValue(%q) = %s contains Go-only \\x escape Prometheus rejects", bad, got)
+			t.Errorf("PromLabelValue(%q) = %s contains Go-only \\x escape Prometheus rejects", bad, got)
 		}
 	}
 }

@@ -2,7 +2,6 @@ package mgr
 
 import (
 	"context"
-	"encoding/json"
 	"expvar"
 	"fmt"
 	"io"
@@ -10,7 +9,6 @@ import (
 	"maps"
 	"net/http"
 	"slices"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -34,14 +32,14 @@ const readinessDependencyTimeout = 2 * time.Second
 func ServeDebug(ctx context.Context, addr string, enableDebug bool, ready DependencyCheck, fail func(error)) {
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           securityHeaders(DebugMux(ctx, enableDebug, ready)),
+		Handler:           httpserve.PlainHeaders(DebugMux(ctx, enableDebug, ready)),
 		ReadHeaderTimeout: 5 * time.Second,
 		MaxHeaderBytes:    64 << 10, // same cap as the dashboard server; bounds header memory on the long-lived listener
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
-	if err := ServeHTTP(ctx, srv, srv.ListenAndServe); err != nil {
+	if err := httpserve.Serve(ctx, srv, srv.ListenAndServe, httpserve.DefaultShutdownTimeout, nil); err != nil {
 		fail(fmt.Errorf("debug server: %w", err))
 	}
 }
@@ -50,19 +48,6 @@ func ServeDebug(ctx context.Context, addr string, enableDebug bool, ready Depend
 // usable right now. A nil check means "no dependency to verify".
 type DependencyCheck func(context.Context) error
 
-// securityHeaders sets headers on handlers that otherwise emit none.
-// The debug listener is plain HTTP on the pod network, so HSTS is
-// omitted (it would be ignored or wrongly pinned if forwarded).
-func securityHeaders(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		h := w.Header()
-		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("X-Frame-Options", "DENY")
-		h.Set("Cache-Control", "no-store")
-		next.ServeHTTP(w, r)
-	})
-}
-
 // ReadinessFailuresTotal counts /readyz dependency failures on the mgr
 // debug listener. The log line escalates via TransientLevel (Debug until
 // the 10th consecutive failure), so without this counter a long apiserver
@@ -70,40 +55,6 @@ func securityHeaders(next http.Handler) http.Handler {
 // out of the webhook Service. Named to match the dashboard's
 // dashboard_readiness_failures_total.
 var ReadinessFailuresTotal = expvar.NewInt("katamaran_readiness_failures_total")
-
-// jsonError writes the shared error envelope {"error": msg}. The mgr
-// listeners serve no HTML, so every error they emit, including the mux
-// fallback for an unknown path or wrong method, uses this shape matching
-// the dashboard API envelope instead of net/http's default text/plain body.
-func jsonError(w http.ResponseWriter, r *http.Request, msg string, status int) {
-	writeJSON(w, r, status, map[string]string{"error": msg})
-}
-
-func writeJSON(w http.ResponseWriter, r *http.Request, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
-}
-
-// muxFallback answers requests no registered pattern matched: 405 with an
-// Allow header when the path is known under another method, 404 otherwise.
-// Go's ServeMux computes Allow for these cases, but its body is text/plain;
-// an explicit catch-all keeps the envelope and 404/405 distinction identical
-// across the mgr listeners and the dashboard API fallback.
-func muxFallback(allowed map[string]string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if allow, ok := allowed[r.URL.Path]; ok {
-			w.Header().Set("Allow", allow)
-			writeJSON(w, r, http.StatusMethodNotAllowed, map[string]string{
-				"error": fmt.Sprintf("Method %s not allowed", r.Method),
-				"allow": allow,
-			})
-			return
-		}
-		jsonError(w, r, "Not found", http.StatusNotFound)
-	}
-}
 
 func DebugMux(ctx context.Context, enableDebug bool, ready DependencyCheck) *http.ServeMux {
 	mux := http.NewServeMux()
@@ -126,7 +77,7 @@ func DebugMux(ctx context.Context, enableDebug bool, ready DependencyCheck) *htt
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if ctx.Err() != nil {
-			jsonError(w, r, "shutting down", http.StatusServiceUnavailable)
+			httpserve.JSONError(w, "shutting down", http.StatusServiceUnavailable)
 			return
 		}
 		if ready != nil {
@@ -142,7 +93,7 @@ func DebugMux(ctx context.Context, enableDebug bool, ready DependencyCheck) *htt
 					"Readiness check failed: dependency unavailable",
 					"consecutive_failures", n,
 					"error", err)
-				jsonError(w, r, "dependency unavailable", http.StatusServiceUnavailable)
+				httpserve.JSONError(w, "dependency unavailable", http.StatusServiceUnavailable)
 				return
 			}
 		}
@@ -156,7 +107,7 @@ func DebugMux(ctx context.Context, enableDebug bool, ready DependencyCheck) *htt
 		mux.Handle("GET /debug/vars", expvar.Handler())
 	}
 	mux.HandleFunc("GET /metrics", ServePrometheusMetrics)
-	mux.HandleFunc("/", muxFallback(debugMuxAllowedMethods(enableDebug)))
+	mux.HandleFunc("/", httpserve.MuxFallback(debugMuxAllowedMethods(enableDebug)))
 
 	return mux
 }
@@ -175,8 +126,6 @@ func debugMuxAllowedMethods(enableDebug bool) map[string]string {
 	return allowed
 }
 
-const httpShutdownTimeout = 15 * time.Second
-
 // apiServerReachable returns a readiness dependency check backed by the
 // apiserver's own /readyz endpoint. The controller cannot reconcile or serve
 // admission without a reachable apiserver, so reporting ready while it is
@@ -194,10 +143,6 @@ func APIServerReachable(kube kubernetes.Interface) DependencyCheck {
 	return func(ctx context.Context) error {
 		return rest.Get().AbsPath("/readyz").Do(ctx).Error()
 	}
-}
-
-func ServeHTTP(ctx context.Context, srv *http.Server, serve func() error) error {
-	return httpserve.Serve(ctx, srv, serve, httpShutdownTimeout, nil)
 }
 
 // ServePrometheusMetrics writes controller expvar counters in Prometheus
@@ -249,9 +194,6 @@ func ServePrometheusMetrics(w http.ResponseWriter, _ *http.Request) {
 	WriteProgressMetrics(w, controller.MigrationProgressSnapshot())
 }
 
-// promLabelValue delegates to httpserve.PromLabelValue.
-func promLabelValue(v string) string { return httpserve.PromLabelValue(v) }
-
 // writeLabeledExpvarMap renders one expvar.Map as a labeled Prometheus
 // counter family. Series with no recorded keys emit nothing (an empty
 // family with only HELP/TYPE is still valid exposition).
@@ -264,7 +206,7 @@ func writeLabeledExpvarMap(w io.Writer, name, help, labelName, expvarName string
 	fmt.Fprintf(w, "# HELP %s %s\n", name, help)
 	fmt.Fprintf(w, "# TYPE %s counter\n", name)
 	m.Do(func(kv expvar.KeyValue) {
-		fmt.Fprintf(w, "%s{%s=%s} %s\n", name, labelName, promLabelValue(kv.Key), kv.Value.String())
+		fmt.Fprintf(w, "%s{%s=%s} %s\n", name, labelName, httpserve.PromLabelValue(kv.Key), kv.Value.String())
 	})
 }
 
@@ -277,7 +219,7 @@ func WriteProgressMetrics(w io.Writer, snap map[string]controller.MigrationProgr
 		fmt.Fprintf(w, "# HELP %s %s\n", name, help)
 		fmt.Fprintf(w, "# TYPE %s gauge\n", name)
 		for _, id := range ids {
-			fmt.Fprintf(w, "%s{migration_id=%s} %d\n", name, promLabelValue(id), get(snap[id]))
+			fmt.Fprintf(w, "%s{migration_id=%s} %d\n", name, httpserve.PromLabelValue(id), get(snap[id]))
 		}
 	}
 	emitIntGauge("katamaran_migration_ram_transferred_bytes", "RAM bytes transferred so far.",
@@ -287,7 +229,7 @@ func WriteProgressMetrics(w io.Writer, snap map[string]controller.MigrationProgr
 	fmt.Fprint(w, "# HELP katamaran_migration_phase Current migration phase.\n")
 	fmt.Fprint(w, "# TYPE katamaran_migration_phase gauge\n")
 	for _, id := range ids {
-		fmt.Fprintf(w, "katamaran_migration_phase{migration_id=%s,phase=%s} 1\n", promLabelValue(id), promLabelValue(snap[id].Phase))
+		fmt.Fprintf(w, "katamaran_migration_phase{migration_id=%s,phase=%s} 1\n", httpserve.PromLabelValue(id), httpserve.PromLabelValue(snap[id].Phase))
 	}
 	emitIntGauge("katamaran_migration_downtime_ms", "Actual VM pause duration in milliseconds.",
 		func(e controller.MigrationProgressEntry) int64 { return e.DowntimeMS })
@@ -296,8 +238,3 @@ func WriteProgressMetrics(w io.Writer, snap map[string]controller.MigrationProgr
 	emitIntGauge("katamaran_migration_rtt_ms", "Measured round-trip time in milliseconds.",
 		func(e controller.MigrationProgressEntry) int64 { return e.RTTMS })
 }
-
-// ValidListenAddr delegates to httpserve.ValidListenAddr; kept for existing callers.
-// Trim so a padded value validates (callers store the trimmed form, so
-// net.Listen never receives a padded host:port startup appeared to accept).
-func ValidListenAddr(addr string) bool { return httpserve.ValidListenAddr(strings.TrimSpace(addr)) }

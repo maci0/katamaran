@@ -211,12 +211,9 @@ func writePromMapMetric(w io.Writer, name, help, labelName string, m *expvar.Map
 	fmt.Fprintf(w, "# HELP %s %s\n", name, help)
 	fmt.Fprintf(w, "# TYPE %s counter\n", name)
 	m.Do(func(kv expvar.KeyValue) {
-		fmt.Fprintf(w, "%s{%s=%s} %s\n", name, labelName, promLabelValue(kv.Key), kv.Value.String())
+		fmt.Fprintf(w, "%s{%s=%s} %s\n", name, labelName, httpserve.PromLabelValue(kv.Key), kv.Value.String())
 	})
 }
-
-// promLabelValue delegates to httpserve.PromLabelValue.
-func promLabelValue(v string) string { return httpserve.PromLabelValue(v) }
 
 // expvarApp is the App the published counter gauges read from. The gauges
 // dereference it on every scrape instead of closing over an App, so a later

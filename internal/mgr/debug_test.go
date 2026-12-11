@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/maci0/katamaran/internal/controller"
+	"github.com/maci0/katamaran/internal/httpserve"
 )
 
 func TestDebugReadinessDuringShutdown(t *testing.T) {
@@ -138,7 +139,9 @@ func TestServeHTTPDrainsRequests(t *testing.T) {
 	})}
 	defer srv.Close()
 	done := make(chan error, 1)
-	go func() { done <- ServeHTTP(ctx, srv, func() error { return srv.Serve(listener) }) }()
+	go func() {
+		done <- httpserve.Serve(ctx, srv, func() error { return srv.Serve(listener) }, time.Second, func() {})
+	}()
 	response := make(chan error, 1)
 	go func() {
 		client := &http.Client{Timeout: time.Second * 5}
@@ -185,43 +188,8 @@ func TestServeHTTPDrainsRequests(t *testing.T) {
 
 func TestServeHTTPListenFailure(t *testing.T) {
 	want := errors.New("listen failed")
-	if err := ServeHTTP(context.Background(), &http.Server{}, func() error { return want }); !errors.Is(err, want) {
+	if err := httpserve.Serve(context.Background(), &http.Server{}, func() error { return want }, 0, nil); !errors.Is(err, want) {
 		t.Fatalf("error=%v, want %v", err, want)
-	}
-}
-
-func TestValidListenAddr(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		addr string
-		want bool
-	}{
-		{":8081", true},
-		{"0.0.0.0:8081", true},
-		{"[::1]:8081", true},
-		{"localhost:8081", true},
-		{":0", true},
-		{":http", true},
-		// Padded values validate (callers store the trimmed form, matching
-		// the --leader-namespace trim in katamaran-mgr; the predicate
-		// itself must not reject what the callers accept) instead of
-		// failing startup with a generic invalid-address error that never
-		// hints the value was padded.
-		{" :8081 ", true},
-		{":8081\n", true},
-		{"  ", false},
-		{" 127.0.0.1:8081 ", true},
-		{"localhost", false},
-		{":65536", false},
-		{"", false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.addr, func(t *testing.T) {
-			t.Parallel()
-			if got := ValidListenAddr(tt.addr); got != tt.want {
-				t.Fatalf("ValidListenAddr(%q) = %v, want %v", tt.addr, got, tt.want)
-			}
-		})
 	}
 }
 
