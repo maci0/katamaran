@@ -1053,3 +1053,35 @@ func TestWorkflowShellUsesDoubleBrackets(t *testing.T) {
 		}
 	}
 }
+
+// TestCrossCheckMirrorsCI pins the local cross-build/vet loop to CI's
+// cross-build job: README and TESTING.md claim darwin/windows dev-host
+// cross-builds, but only CI exercised that claim, so a unix syscall
+// leaking into shared code broke the darwin dev loop in silence until
+// push. make cross-check must run the identical target list CI runs,
+// with no bin/ output (go build ./cmd/... ./internal/... writes only to
+// the build cache), or the local loop and the after-push gate diverge.
+func TestCrossCheckMirrorsCI(t *testing.T) {
+	targets := "darwin/amd64 darwin/arm64 windows/amd64 windows/arm64"
+	ci := readRepoFile(t, ".github/workflows/ci.yml")
+	job := jobBlocks(ci)["cross-build"]
+	if job == "" {
+		t.Fatal("ci.yml: no cross-build job")
+	}
+	if !strings.Contains(job, targets) {
+		t.Errorf("ci.yml cross-build job: must build/vet %q", targets)
+	}
+	makefile := readRepoFile(t, "Makefile")
+	for _, want := range []string{
+		"for target in " + targets,
+		"CGO_ENABLED=0",
+		"go build ./cmd/... ./internal/...",
+		"go vet ./...",
+		"gofmt -s -w",
+		"module cache populated",
+	} {
+		if !strings.Contains(makefile, want) {
+			t.Errorf("Makefile local loop must contain %q (cross-check/fmt/doctor must mirror CI)", want)
+		}
+	}
+}

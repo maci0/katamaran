@@ -1,4 +1,4 @@
-.PHONY: all build $(BUILD_TARGETS) check check-node check-race check-go doctor test test-pkg smoke fuzz fuzz-long repro-check image dashboard mgr factory clean vet vuln lint-shell lint-js lint-yaml check-shellcheck check-yamllint check-biome help
+.PHONY: all build $(BUILD_TARGETS) check check-node check-race check-go doctor test test-pkg smoke fuzz fuzz-long repro-check image dashboard mgr factory clean vet fmt cross-check vuln lint-shell lint-js lint-yaml check-shellcheck check-yamllint check-biome help
 
 # GOTOOLCHAIN=local pins local builds to the installed compiler (go.mod's
 # `go` directive fails loud below the required version), matching the
@@ -143,7 +143,17 @@ vet:
 	if [ -z "$$files" ]; then \
 		printf 'git ls-files returned no .go files; run from a git checkout\n' >&2; exit 1; fi; \
 	unformatted=$$(gofmt -s -l $$files); \
-	test -z "$$unformatted" || { printf 'gofmt needed on:\n%s\n' "$$unformatted"; exit 1; }
+	test -z "$$unformatted" || { printf 'gofmt needed on (run `make fmt`):\n%s\n' "$$unformatted"; exit 1; }
+
+# Fix-it counterpart to vet's gofmt check: rewrite every tracked .go file
+# in place with the same gofmt -s vet enforces. `make vet` still only
+# reports; this target is the documented way to apply the fix instead of
+# re-deriving the file list by hand.
+fmt:
+	@set -e; files=$$(git ls-files '*.go'); \
+	if [ -z "$$files" ]; then \
+		printf 'git ls-files returned no .go files; run from a git checkout\n' >&2; exit 1; fi; \
+	gofmt -s -w $$files
 
 # Lint every tracked shell script. git ls-files keeps this in sync with the
 # tree (same rationale as the gofmt check above) so a script added outside
@@ -272,7 +282,12 @@ doctor:
 	else \
 		printf 'MISSING git work tree; vet/lint targets need git ls-files -- run from a git checkout\n'; status=1; \
 	fi; \
-	printf 'note    cold module cache: run `go mod download` once (builds are GOPROXY=off and never fetch)\n'; \
+	modcache=$$(GOTOOLCHAIN=local GOENV=off GOWORK=off GOFLAGS= go env GOMODCACHE 2>/dev/null); \
+	if [ -n "$$modcache" ] && [ -d "$$modcache/k8s.io" ]; then \
+		printf 'ok      module cache populated (%s)\n' "$$modcache"; \
+	else \
+		printf 'note    cold module cache (%s): run `go mod download` once (builds are GOPROXY=off and never fetch)\n' "$$modcache"; \
+	fi; \
 	if [ $$status -ne 0 ]; then \
 		printf 'doctor: missing prerequisite(s) above; fix them, then re-run `make doctor` (see docs/TESTING.md)\n' >&2; \
 		exit 1; \
@@ -413,9 +428,26 @@ vuln:
 	esac; \
 	$$bin ./...
 
-# Run smoke tests (no VMs required)
+# Run smoke tests (no VMs required). test.sh moves bin/katamaran into its
+# scratch dir; rebuild it afterwards so the loop leaves the tree as it
+# found it and the next `make` is not a surprising rebuild-only surprise.
 smoke:
 	./scripts/test.sh
+	@$(MAKE) -s build-katamaran >/dev/null 2>&1 || true
+
+# Cross-build + vet the dev-host targets CI checks (darwin/windows): the
+# runtime is Linux-only, but a unix syscall leaking into shared code would
+# break the darwin dev loop in silence. Mirrors the cross-build job in
+# .github/workflows/ci.yml exactly; build output goes to the build cache,
+# never bin/, so it cannot clobber the Linux binaries.
+cross-check: check-go
+	@set -e; \
+	for target in darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do \
+		printf 'cross-check: %s build\n' "$$target"; \
+		GOOS="$${target%%/*}" GOARCH="$${target##*/}" CGO_ENABLED=0 GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOTOOLCHAIN=local GOPROXY=off go build ./cmd/... ./internal/...; \
+		printf 'cross-check: %s vet\n' "$$target"; \
+		GOOS="$${target%%/*}" GOARCH="$${target##*/}" CGO_ENABLED=0 GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOTOOLCHAIN=local GOPROXY=off go vet ./...; \
+	done
 
 # Run fuzz test seed corpus (instant, validates seeds across every package)
 # -v keeps per-seed lines where a job could save them, and the count line
@@ -597,6 +629,8 @@ help:
 	@echo "  fuzz                Run fuzz test seed corpus (instant)"
 	@echo "  fuzz-long           Run actual fuzzing for 30s per target"
 	@echo "  vet                 Run go vet and gofmt checks"
+	@echo "  fmt                 Rewrite tracked .go files with gofmt -s (vet fix-it)"
+	@echo "  cross-check         Build+vet darwin/windows dev-host targets (CI cross-build job)"
 	@echo "  lint-shell          Run shellcheck over every tracked .sh file"
 	@echo "  lint-js             Run biome over the hand-written dashboard JS (WRITE=1 formats in place)"
 	@echo "  lint-yaml           Run yamllint over every tracked .yml/.yaml file"
