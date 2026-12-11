@@ -3,6 +3,7 @@ package migration
 import (
 	"errors"
 	"fmt"
+	"github.com/maci0/katamaran/internal/adopt"
 	"regexp"
 	"strings"
 )
@@ -40,6 +41,9 @@ func ValidateDestConfig(cfg DestConfig) error {
 		if err := validateTapIface(cfg.TapIface); err != nil {
 			return fmt.Errorf("%w: --tap: %w", ErrInvalidConfig, err)
 		}
+	}
+	if cfg.SandboxID != "" && !adopt.ValidSandboxID(cfg.SandboxID) {
+		return fmt.Errorf("%w: --sandbox-id %q is not a single safe sandbox id", ErrInvalidConfig, cfg.SandboxID)
 	}
 	if cfg.TapNetns != "" {
 		if err := validateTapNetns(cfg.TapNetns); err != nil {

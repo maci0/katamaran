@@ -23,7 +23,6 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
@@ -147,8 +146,8 @@ func main() {
 		exitCLI(code)
 	}
 
-	*logFormat = strings.ToLower(*logFormat)
-	*logLevel = strings.ToLower(*logLevel)
+	*logFormat = logging.AsciiLower(*logFormat)
+	*logLevel = logging.AsciiLower(*logLevel)
 	if err := logging.SetupLogger(os.Stderr, *logFormat, *logLevel, "katamaran-orchestrator"); err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n\n", err)
 		printUsage(os.Stderr)

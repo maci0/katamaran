@@ -1,0 +1,72 @@
+package migration
+
+import (
+	"bytes"
+	"encoding/json"
+	"log/slog"
+	"strings"
+	"testing"
+)
+
+func TestLogWriterPreservesLineWithInvalidByte(t *testing.T) {
+	t.Parallel()
+	var logs bytes.Buffer
+	prev := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	w := &logWriter{process: "qemu", stream: "stdout"}
+	w.Write([]byte("prefix \xe9 suffix\n"))
+	var got struct {
+		Output    string `json:"output"`
+		Truncated bool   `json:"truncated"`
+	}
+	if err := json.Unmarshal(logs.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got.Output, "prefix") || !strings.Contains(got.Output, "suffix") {
+		t.Fatalf("output %q lost valid text around invalid byte", got.Output)
+	}
+	if !got.Truncated {
+		t.Fatal("expected truncated=true for sanitized line")
+	}
+}
+
+func TestLogWriterLongLineWithEarlyInvalidByte(t *testing.T) {
+	t.Parallel()
+	var logs bytes.Buffer
+	prev := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	w := &logWriter{process: "qemu", stream: "stdout"}
+	data := append([]byte("\xe9"), bytes.Repeat([]byte("x"), 5000)...)
+	data = append(data, '\n')
+	w.Write(data)
+	if logs.Len() == 0 {
+		t.Fatal("long line with early invalid byte dropped entirely")
+	}
+}
+
+func TestValidateDestConfigRejectsBadSandboxID(t *testing.T) {
+	t.Parallel()
+	for _, id := range []string{"../evil", "a/b", "a\\b", "..", "caf\xc3\xa9", "a..b", "bad\x00id", "x\xe2\x80\x8d"} {
+		if err := ValidateDestConfig(DestConfig{DriveIDs: []string{"drive-virtio-disk0"}, SandboxID: id}); err == nil {
+			t.Errorf("SandboxID %q accepted, want rejection", id)
+		}
+	}
+	if err := ValidateDestConfig(DestConfig{DriveIDs: []string{"drive-virtio-disk0"}, SandboxID: "katamaran-dest"}); err != nil {
+		t.Errorf("valid SandboxID rejected: %v", err)
+	}
+}
+
+func TestParsePodRefReturnsNFC(t *testing.T) {
+	t.Parallel()
+	// NFD spelling of "café-0" (e + combining acute) must canonicalize to NFC.
+	ns, pod, err := parsePodRef("cafe\u0301-ns/cafe\u0301-0")
+	if err != nil {
+		t.Logf("parsePodRef rejected non-DNS name (expected): %v", err)
+		return
+	}
+	if ns != "caf\u00e9-ns" || pod != "caf\u00e9-0" {
+		t.Fatalf("got %q/%q, want NFC forms", ns, pod)
+	}
+}

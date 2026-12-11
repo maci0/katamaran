@@ -28,6 +28,7 @@ package orchestrator
 import (
 	"context"
 	"errors"
+	"golang.org/x/text/unicode/norm"
 
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -138,7 +139,9 @@ func sourcePodLabelValue(req Request) string {
 	if req.SourcePod == nil {
 		return ""
 	}
-	name := req.SourcePod.Name
+	// NFC-canonicalize: duplicate-submission lookup compares label bytes
+	// against apiserver (NFC) values; an NFD spelling must not miss.
+	name := norm.NFC.String(req.SourcePod.Name)
 	if name == "" || len(name) > maxLabelValueLen {
 		return ""
 	}
@@ -152,7 +155,7 @@ func sourcePodNamespaceLabelValue(req Request) string {
 	if req.SourcePod == nil {
 		return ""
 	}
-	ns := req.SourcePod.Namespace
+	ns := norm.NFC.String(req.SourcePod.Namespace)
 	if ns == "" || len(ns) > maxLabelValueLen {
 		return ""
 	}

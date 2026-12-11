@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 
+	"golang.org/x/text/unicode/norm"
+
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/yaml"
@@ -33,7 +35,7 @@ func renderSourceJob(req Request, id MigrationID, extraArgs string) (*batchv1.Jo
 	// --vm-ip and (legacy) --qmp reach the source binary through EXTRA_ARGS
 	// (see sourceExtraArgs); the source template does not interpolate them.
 	job, err := renderJob(sourceJobTemplate, map[string]string{
-		"NODE_NAME":              req.SourceNode,
+		"NODE_NAME":              norm.NFC.String(req.SourceNode),
 		"IMAGE":                  req.Image,
 		"DEST_IP":                req.DestIP,
 		"EXTRA_ARGS":             extraArgs,
@@ -49,7 +51,7 @@ func renderSourceJob(req Request, id MigrationID, extraArgs string) (*batchv1.Jo
 
 func renderDestJob(req Request, id MigrationID, extraArgs string) (*batchv1.Job, error) {
 	job, err := renderJob(destJobTemplate, map[string]string{
-		"NODE_NAME": req.DestNode,
+		"NODE_NAME": norm.NFC.String(req.DestNode),
 		"IMAGE":     req.Image,
 		// migration.DestDefaultQMPSocket must stay the placeholder
 		// RunDestination overrides with the real sandbox-derived path.
@@ -152,10 +154,10 @@ func buildExtraArgs(req Request) string {
 		args = append(args, "--shared-storage")
 	}
 	if req.SourcePod != nil {
-		args = append(args, "--pod-name", req.SourcePod.Name, "--pod-namespace", req.SourcePod.Namespace)
+		args = append(args, "--pod-name", norm.NFC.String(req.SourcePod.Name), "--pod-namespace", norm.NFC.String(req.SourcePod.Namespace))
 	}
 	if req.DestPod != nil {
-		args = append(args, "--dest-pod-name", req.DestPod.Name, "--dest-pod-namespace", req.DestPod.Namespace)
+		args = append(args, "--dest-pod-name", norm.NFC.String(req.DestPod.Name), "--dest-pod-namespace", norm.NFC.String(req.DestPod.Namespace))
 	}
 	if req.TapIface != "" {
 		args = append(args, "--tap", req.TapIface)

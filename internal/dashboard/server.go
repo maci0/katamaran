@@ -184,8 +184,8 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer, mode s
 	}
 
 	// Normalize enum flags for case-insensitive matching.
-	*logFormat = strings.ToLower(*logFormat)
-	*logLevel = strings.ToLower(*logLevel)
+	*logFormat = logging.AsciiLower(*logFormat)
+	*logLevel = logging.AsciiLower(*logLevel)
 
 	if err := logging.SetupLogger(stderr, *logFormat, *logLevel, "dashboard"); err != nil {
 		fmt.Fprintf(stderr, "Error: %v\n\n", err)

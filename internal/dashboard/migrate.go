@@ -655,6 +655,12 @@ func (a *App) appendLog(msg string) {
 	// trim so the cutback loop and the JSON encoder see the same valid
 	// text: an invalid byte would otherwise be silently mangled by the
 	// encoder while the buffer kept raw bytes for other consumers.
+	// Pod-log / error strings can carry non-UTF-8 bytes (child wrote
+	// latin-1, apiserver proxied arbitrary bytes). Storing them verbatim
+	// would poison the JSON status response: encoding/json replaces them
+	// with U+FFFD per-field, but the stored line itself stays invalid and
+	// every consumer re-decides. Sanitize once at ingestion, preserving
+	// valid text around the invalid bytes.
 	if !utf8.ValidString(msg) {
 		msg = strings.ToValidUTF8(msg, "�")
 	}

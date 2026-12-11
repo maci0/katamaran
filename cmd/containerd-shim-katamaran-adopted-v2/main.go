@@ -353,6 +353,9 @@ func writeShimLog(f *os.File, maxBytes int64, record []byte) (err error) {
 		for len(record) > 0 && !utf8.RuneStart(record[0]) {
 			record = record[1:]
 		}
+		if !utf8.Valid(record) {
+			record = []byte(strings.ToValidUTF8(string(record), "\uFFFD"))
+		}
 	}
 	// Residual invalid bytes (e.g. a lone \xff from a child diagnostic)
 	// would make the whole file fail utf8.Valid for any reader. Replace
@@ -672,23 +675,7 @@ func pidAlive(pid int) bool {
 // allowlist (matching the DNS-label-style validation used elsewhere in the
 // project). Kata sandbox ids and the well-known "katamaran-dest" default all
 // satisfy this.
-func validAdoptedSandboxID(id string) bool {
-	if id == "" || id == "." || len(id) > 253 || strings.Contains(id, "..") {
-		return false
-	}
-	for i := 0; i < len(id); i++ {
-		c := id[i]
-		switch {
-		case c >= 'a' && c <= 'z':
-		case c >= 'A' && c <= 'Z':
-		case c >= '0' && c <= '9':
-		case c == '.' || c == '_' || c == '-':
-		default:
-			return false
-		}
-	}
-	return true
-}
+func validAdoptedSandboxID(id string) bool { return adopt.ValidSandboxID(id) }
 
 // lookupAdoptedQEMUPid reads the cgroup.procs file for the named
 // sandbox, finds the QEMU pid (qemu-system-* in /proc/<pid>/comm),

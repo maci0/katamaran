@@ -15,6 +15,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 const maxPodLogLineSize = 8 * 1024 * 1024
@@ -62,12 +64,20 @@ const maxDNS1123Len = 253
 // so the orchestrator's replay-flag injection validates <namespace>/<pod>
 // halves with this same definition instead of keeping its own copy.
 func ValidateDNSLabel(s string) bool {
+	// NFC-normalize before matching: a pod/namespace name arriving in NFD
+	// (macOS filesystem, some clients) must compare equal to its NFC
+	// spelling instead of being two distinct identities. DNS-1123 names
+	// are ASCII, so this only matters to reject non-ASCII homoglyphs /
+	// combining marks that would otherwise slip past a byte check on a
+	// filesystem that folds them.
+	s = norm.NFC.String(s)
 	return len(s) > 0 && len(s) <= maxDNS1123Len && dns1123LabelRe.MatchString(s)
 }
 
 // ValidateDNSSubdomain reports whether s is a valid DNS-1123 subdomain
 // (dot-separated labels): the format of Kubernetes pod names.
 func ValidateDNSSubdomain(s string) bool {
+	s = norm.NFC.String(s)
 	return len(s) > 0 && len(s) <= maxDNS1123Len && dns1123SubdomainRe.MatchString(s)
 }
 
@@ -291,7 +301,7 @@ func parsePodRef(ref string) (string, string, error) {
 	if !ValidateDNSSubdomain(pod) {
 		return "", "", fmt.Errorf("invalid pod ref %q: pod name must be a DNS-1123 subdomain", ref)
 	}
-	return ns, pod, nil
+	return norm.NFC.String(ns), norm.NFC.String(pod), nil
 }
 
 // scanPodLogMarkers fetches the pod's log via the apiserver and scans it

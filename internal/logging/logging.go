@@ -7,9 +7,31 @@ import (
 	"log/slog"
 )
 
-// parseLevel returns false if s is not a recognized level.
+// asciiLower folds ASCII A-Z to a-z and leaves every other byte/run
+// untouched. Protocol enums (log level/format, modes) are ASCII tokens:
+// full Unicode lowercasing would turn "INFO" typed with a dotted İ
+// (U+0130) into "i̇nfo" under Go's simple fold or "info" under a
+// Turkish locale, silently accepting a distinct token, and would let
+// "INFＯ" (fullwidth) drift. ASCII-only folding keeps matching byte-exact
+// outside A-Z: non-ASCII input simply fails validation instead of being
+// normalized into a valid enum it never spelled.
+// AsciiLower folds ASCII A-Z to a-z, leaving all other bytes untouched. Exported for protocol-enum flags (mode, tunnel-mode) whose consumers switch on lowercase ASCII literals.
+func AsciiLower(s string) string { return asciiLower(s) }
+
+func asciiLower(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if c >= 'A' && c <= 'Z' {
+			b[i] = c + ('a' - 'A')
+		}
+	}
+	return string(b)
+}
+
+// parseLevel parses a log level string and returns the corresponding slog.Level.
+// Returns false if the level string is not recognized.
 func parseLevel(s string) (slog.Level, bool) {
-	switch s {
+	switch s { // callers fold ASCII case via asciiLower in SetupLogger; parseLevel stays exact-match
 	case "debug":
 		return slog.LevelDebug, true
 	case "info":
@@ -43,13 +65,13 @@ func TransientLevel(consecutive int) slog.Level {
 // log entry to distinguish services in aggregated log systems. Logs are written
 // to w. Returns a non-nil error if format or level is invalid.
 func SetupLogger(w io.Writer, format, level, component string) error {
-	lvl, ok := parseLevel(level)
+	lvl, ok := parseLevel(asciiLower(level))
 	if !ok {
 		return fmt.Errorf("invalid log level %q (valid: debug, info, warn, error)", level)
 	}
 	opts := &slog.HandlerOptions{Level: lvl}
 	var h slog.Handler
-	switch format {
+	switch asciiLower(format) {
 	case "json":
 		h = slog.NewJSONHandler(w, opts)
 	case "text":

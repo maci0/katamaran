@@ -182,8 +182,8 @@ func main() {
 		}
 	}
 
-	*logFormat = strings.ToLower(*logFormat)
-	*logLevel = strings.ToLower(*logLevel)
+	*logFormat = logging.AsciiLower(*logFormat)
+	*logLevel = logging.AsciiLower(*logLevel)
 
 	if err := logging.SetupLogger(os.Stderr, *logFormat, *logLevel, "katamaran-mgr"); err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n\n", err)

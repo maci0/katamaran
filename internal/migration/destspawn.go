@@ -938,6 +938,13 @@ func (w *logWriter) emit(raw []byte) {
 	// invalid byte with U+FFFD so the valid suffix survives: trimming
 	// from the tail until Valid would discard every valid byte after the
 	// first bad one.
+	// A cut that lands inside a multibyte sequence leaves a partial rune at
+	// the tail. Drop it: slog's JSON handler would otherwise escape the
+	// invalid bytes, and the text handler would print garbage. Invalid
+	// bytes anywhere else in the line (child emitted non-UTF-8, e.g.
+	// latin-1) must not discard the whole line: replacing from the first
+	// invalid rune preserves the valid prefix and suffix instead of
+	// trimming from the end until nothing remains.
 	if !utf8.Valid(raw) {
 		raw = []byte(sanitizeInvalidUTF8(string(raw)))
 		truncated = true

@@ -220,10 +220,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, outputMod
 	fs.Visit(func(f *flag.Flag) { seenFlags[f.Name] = true })
 
 	// Normalize enum flags for case-insensitive matching.
-	*modeFlag = strings.ToLower(*modeFlag)
-	*logFormat = strings.ToLower(*logFormat)
-	*logLevel = strings.ToLower(*logLevel)
-	*tunnelMode = strings.ToLower(*tunnelMode)
+	*modeFlag = logging.AsciiLower(*modeFlag)
+	*logFormat = logging.AsciiLower(*logFormat)
+	*logLevel = logging.AsciiLower(*logLevel)
+	*tunnelMode = logging.AsciiLower(*tunnelMode)
 
 	mode := role(*modeFlag)
 

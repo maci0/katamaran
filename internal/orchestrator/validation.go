@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"net/netip"
 	"strings"
+	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/maci0/katamaran/internal/migration"
 )
@@ -34,11 +37,14 @@ func Validate(req Request) error {
 	if req.DestNode == "" && req.SourcePod == nil {
 		return errors.New("destNode is required when sourcePod is not set")
 	}
-	if req.DestNode != "" && req.SourceNode == req.DestNode {
+	if req.DestNode != "" && norm.NFC.String(req.SourceNode) == norm.NFC.String(req.DestNode) { // NFC-equal nodes are the same node even if one spelling is NFD
 		return errors.New("sourceNode and destNode must differ")
 	}
 	if req.DestNode != "" && req.DestIP == "" {
 		return errors.New("destIP is required")
+	}
+	if !utf8.ValidString(req.SourceNode) || !utf8.ValidString(req.DestNode) || !utf8.ValidString(req.Image) {
+		return errors.New("sourceNode, destNode and image must be valid UTF-8")
 	}
 	if req.Image == "" {
 		return errors.New("image is required")
