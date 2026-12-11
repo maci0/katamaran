@@ -70,11 +70,15 @@ func newNamespaceScope(csv string, set bool) (namespaceScope, error) {
 }
 
 // canonicalNamespace is the one canonical form for an allowlist entry
-// or a candidate namespace: one leading BOM stripped, surrounding
+// or a candidate namespace: leading BOMs stripped, surrounding
 // whitespace trimmed, NFC-normalized. Stored entries and lookups must
-// both pass through it or byte equality splits NFC/NFD twins.
+// both pass through it or byte equality splits NFC/NFD twins. The
+// strip/trim/strip/trim order mirrors cleanFormValues for identity form
+// fields: a BOM hiding behind whitespace (or sheltering a second BOM,
+// as in BOM+tab+BOM+value) survives a single strip, so one pass would
+// store a BOM-headed entry that a clean candidate never matches.
 func canonicalNamespace(ns string) string {
-	return norm.NFC.String(strings.TrimSpace(stripBOM(strings.TrimSpace(ns))))
+	return norm.NFC.String(strings.TrimSpace(stripBOM(strings.TrimSpace(stripBOM(ns)))))
 }
 
 // allows reports whether the dashboard may act on an object in ns. The

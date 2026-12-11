@@ -103,11 +103,9 @@ func recordMigrationOutcome(d time.Duration, outcome string) {
 // already count the outcome elsewhere (patchStatusTerminal on the
 // watch-lost branch) must not double-count it via recordMigrationOutcome.
 func recordMigrationDuration(d time.Duration) {
-	// Negative d (clock step) must not subtract from the monotonic ms sum.
-	if d < 0 {
-		d = 0
-	}
-	mDurationMS.Add(d.Milliseconds())
+	// logging.DurationMS clamps a negative d (clock step) to 0 so it
+	// cannot subtract from the monotonic ms sum.
+	mDurationMS.Add(logging.DurationMS(d))
 	mDurationBuckets.Add(migcontract.MigrationDurationBucket(d), 1)
 }
 

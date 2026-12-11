@@ -465,11 +465,18 @@ func (a *App) recordIdempotencyKeyLocked(key, migrationID string, req orchestrat
 	if a.migrateIdempotencyReqs == nil {
 		a.migrateIdempotencyReqs = make(map[string]orchestrator.Request)
 	}
+	if _, dup := a.migrateIdempotencyKeys[key]; dup {
+		// Re-recording a live key would append a second order entry;
+		// evicting the first would then delete the live binding.
+		// Mirrors recordLoadgenIdemKeyLocked's guard.
+		return
+	}
 	a.migrateIdempotencyKeys[key] = migrationID
 	a.migrateIdempotencyReqs[migrationID] = req
 	a.migrateIdempotencyOrder = append(a.migrateIdempotencyOrder, key)
 	for len(a.migrateIdempotencyOrder) > maxMigrateIdempotencyKeys {
 		old := a.migrateIdempotencyOrder[0]
+		a.migrateIdempotencyOrder[0] = ""
 		a.migrateIdempotencyOrder = a.migrateIdempotencyOrder[1:]
 		if oldID, ok := a.migrateIdempotencyKeys[old]; ok {
 			delete(a.migrateIdempotencyKeys, old)

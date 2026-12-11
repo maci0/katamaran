@@ -15,6 +15,7 @@ import (
 
 	"github.com/maci0/katamaran/internal/buildinfo"
 	"github.com/maci0/katamaran/internal/httpserve"
+	"github.com/maci0/katamaran/internal/logging"
 	"github.com/maci0/katamaran/internal/migcontract"
 )
 
@@ -59,16 +60,17 @@ var (
 )
 
 func recordHTTPRequest(status int, duration time.Duration) {
-	// A negative duration (clock step between the two Sub stamps,
-	// injected replay clock) must not subtract from the monotonic ms sum
-	// or drop into a sub-zero bucket: every sibling record*Duration
-	// clamps before Add.
+	// logging.DurationMS clamps a negative duration (clock step between
+	// the two Sub stamps, injected replay clock) to 0 so it cannot
+	// subtract from the monotonic ms sum; durationBucket below clamps
+	// separately so it cannot drop into a sub-zero bucket.
+	durationMS := logging.DurationMS(duration)
 	if duration < 0 {
 		duration = 0
 	}
 	dashboardHTTPRequestsTotal.Add(1)
 	dashboardHTTPResponsesByStatusClass.Add(statusClass(status), 1)
-	dashboardHTTPRequestDurationMSTotal.Add(duration.Milliseconds())
+	dashboardHTTPRequestDurationMSTotal.Add(durationMS)
 	dashboardHTTPRequestDurationBuckets.Add(durationBucket(duration), 1)
 	if status >= 500 {
 		dashboardHTTPServerErrorsTotal.Add(1)
@@ -158,13 +160,14 @@ func bucketBoundLabel(d time.Duration) string {
 // migration into the duration counter and histogram-style buckets, and
 // increments the per-outcome result counter ("success" or "error").
 func recordMigrationDuration(duration time.Duration, outcome string) {
-	// A negative duration (clock step between stamps) must not subtract
-	// from the persisted ms total: expvar sums are monotonic counters, so
-	// Add(-5) permanently understates every later average derived from it.
+	// logging.DurationMS clamps a negative duration (clock step between
+	// stamps) to 0 so it cannot subtract from the persisted ms total:
+	// expvar sums are monotonic counters, so Add(-5) permanently
+	// understates every later average derived from it.
 	if duration < 0 {
 		duration = 0
 	}
-	dashboardMigrationDurationMSTotal.Add(duration.Milliseconds())
+	dashboardMigrationDurationMSTotal.Add(logging.DurationMS(duration))
 	dashboardMigrationDurationMSBuckets.Add(migcontract.MigrationDurationBucket(duration), 1)
 	if outcome != "" {
 		dashboardMigrationResultsByOutcome.Add(outcome, 1)

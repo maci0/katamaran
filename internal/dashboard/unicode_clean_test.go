@@ -58,6 +58,9 @@ func TestNamespaceScope_CanonicalizesBOMAndNFD(t *testing.T) {
 	if !scope.allows("\ufeffteam-a") {
 		t.Fatal("BOM-headed candidate must canonicalize to the entry")
 	}
+	if !scope.allows("\ufeff\t\ufeffteam-a") {
+		t.Fatal("BOM+tab+BOM candidate must canonicalize to the entry")
+	}
 	if scope.allows("team-c") {
 		t.Fatal("canonicalization must not widen the allowlist")
 	}

@@ -152,6 +152,7 @@ func (a *App) recordLoadgenIdemKeyLocked(key, loadgenType, target string) {
 	a.loadgenIdemOrder = append(a.loadgenIdemOrder, key)
 	for len(a.loadgenIdemOrder) > maxMigrateIdempotencyKeys {
 		old := a.loadgenIdemOrder[0]
+		a.loadgenIdemOrder[0] = ""
 		a.loadgenIdemOrder = a.loadgenIdemOrder[1:]
 		delete(a.loadgenIdemKeys, old)
 		delete(a.loadgenIdemReqs, old)
@@ -162,11 +163,39 @@ func (a *App) recordLoadgenIdemKeyLocked(key, loadgenType, target string) {
 // an already-started loadgen (running or completed). Shared by both
 // start handlers so ping and http replays stay byte-identical.
 func (a *App) loadgenReplayResponse(w http.ResponseWriter, r *http.Request, loadgenType, target string) {
-	msg := "Ping load generator already running"
-	if loadgenType == "http" {
-		msg = "HTTP load generator already running"
+	writeJSON(w, r, http.StatusAccepted, map[string]string{"message": loadgenTypeName(loadgenType) + " load generator already running", "target": target})
+}
+
+// claimLoadgenStart runs the shared start preamble for both loadgen
+// handlers: running-replay, ledger replay/mismatch, running-key
+// mismatch, then the atomic claim. It writes the response and returns
+// ok=false on any non-claiming outcome, so the two handlers cannot
+// drift in replay/422/409 handling. target is the logical-start target
+// (the ping IP literal for ping, the validated target for http).
+func (a *App) claimLoadgenStart(w http.ResponseWriter, r *http.Request, loadgenType, target, idemKey string) (context.Context, bool) {
+	if a.loadgenAlreadyRunningAs(loadgenType, target, idemKey) {
+		a.loadgenReplayResponse(w, r, loadgenType, target)
+		return nil, false
 	}
-	writeJSON(w, r, http.StatusAccepted, map[string]string{"message": msg, "target": target})
+	if seen, same := a.loadgenIdemKeyReplay(idemKey, loadgenType, target); seen {
+		if !same {
+			jsonError(w, r, "Idempotency-Key already used for a different load generator request", http.StatusUnprocessableEntity)
+			return nil, false
+		}
+		a.loadgenReplayResponse(w, r, loadgenType, target)
+		return nil, false
+	}
+	if a.loadgenKeyMismatch(loadgenType, target, idemKey) {
+		slog.Warn("Load generator request rejected: Idempotency-Key reused for a different request", "request_id", requestIDFromContext(r.Context()))
+		jsonError(w, r, "Idempotency-Key already used for a different load generator request", http.StatusUnprocessableEntity)
+		return nil, false
+	}
+	ctx, claim := a.tryStartLoadgen(loadgenType, target, idemKey)
+	if claim != loadgenClaimed {
+		a.writeLoadgenClaimOutcome(w, r, loadgenType, target, claim)
+		return nil, false
+	}
+	return ctx, true
 }
 
 // loadgenClaim is the outcome of tryStartLoadgen's atomic check-and-claim.
@@ -375,33 +404,8 @@ func (a *App) handlePingStart(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	// Idempotent replay: this exact start is already running (lost
-	// 202, double-click). Replay the accepted start instead of
-	// 409ing a retry the caller cannot distinguish from failure.
-	if a.loadgenAlreadyRunningAs("ping", pingTarget, idemKey) {
-		a.loadgenReplayResponse(w, r, "ping", pingTarget)
-		return
-	}
-	if seen, same := a.loadgenIdemKeyReplay(idemKey, "ping", pingTarget); seen {
-		if !same {
-			jsonError(w, r, "Idempotency-Key already used for a different load generator request", http.StatusUnprocessableEntity)
-			return
-		}
-		a.loadgenReplayResponse(w, r, "ping", pingTarget)
-		return
-	}
-	if a.loadgenKeyMismatch("ping", pingTarget, idemKey) {
-		slog.Warn("Load generator request rejected: Idempotency-Key reused for a different request", "request_id", requestIDFromContext(r.Context()))
-		jsonError(w, r, "Idempotency-Key already used for a different load generator request", http.StatusUnprocessableEntity)
-		return
-	}
-
-	// One atomic check-and-claim: a retry of this logical start (lost
-	// 202, double-click) replays the accepted start; a reused key with
-	// a different target is 422; anything else while running is 409.
-	ctx, claim := a.tryStartLoadgen("ping", pingTarget, idemKey)
-	if claim != loadgenClaimed {
-		a.writeLoadgenClaimOutcome(w, r, "ping", pingTarget, claim)
+	ctx, ok := a.claimLoadgenStart(w, r, "ping", pingTarget, idemKey)
+	if !ok {
 		return
 	}
 
@@ -537,27 +541,8 @@ func (a *App) handleHTTPStart(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if a.loadgenAlreadyRunningAs("http", target, idemKey) {
-		a.loadgenReplayResponse(w, r, "http", target)
-		return
-	}
-	if seen, same := a.loadgenIdemKeyReplay(idemKey, "http", target); seen {
-		if !same {
-			jsonError(w, r, "Idempotency-Key already used for a different load generator request", http.StatusUnprocessableEntity)
-			return
-		}
-		a.loadgenReplayResponse(w, r, "http", target)
-		return
-	}
-	if a.loadgenKeyMismatch("http", target, idemKey) {
-		slog.Warn("Load generator request rejected: Idempotency-Key reused for a different request", "request_id", requestIDFromContext(r.Context()))
-		jsonError(w, r, "Idempotency-Key already used for a different load generator request", http.StatusUnprocessableEntity)
-		return
-	}
-
-	ctx, claim := a.tryStartLoadgen("http", target, idemKey)
-	if claim != loadgenClaimed {
-		a.writeLoadgenClaimOutcome(w, r, "http", target, claim)
+	ctx, ok := a.claimLoadgenStart(w, r, "http", target, idemKey)
+	if !ok {
 		return
 	}
 

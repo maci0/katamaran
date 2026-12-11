@@ -72,10 +72,11 @@ func recordWebhookFailOpen(reason string) {
 // allows the Pod unchecked, so a slow ShouldDeny is indistinguishable from a
 // fast one without this: counts alone never showed approaching the timeout.
 func recordWebhookDuration(d time.Duration) {
+	// logging.DurationMS clamps a negative d (clock step) to 0.
+	webhookDurationMSTotal.Add(logging.DurationMS(d))
 	if d < 0 {
 		d = 0
 	}
-	webhookDurationMSTotal.Add(d.Milliseconds())
 	var bucket string
 	switch {
 	case d < 100*time.Millisecond:
