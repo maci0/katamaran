@@ -6,6 +6,16 @@
 # download a newer toolchain over the network, so what ships would depend
 # on the network and the day rather than on the checkout.
 export GOTOOLCHAIN := local
+# Empty GOFLAGS/GOEXPERIMENT + GOWORK=off exported here (not just on the
+# build-% recipe line): every other go invocation this Makefile drives
+# (vet/test/fuzz/fuzz-long) must also ignore a hostile host GOFLAGS
+# (-tags=... changes which files compile), a `go env -w` file, an ambient
+# go.work, or a bogus GOEXPERIMENT (which otherwise fails the gate).
+# Exporting makes the pins reach sub-makes (check's loop, repro-check's
+# second pass) and shell recipes alike; build-% re-pins them per-command.
+export GOFLAGS :=
+export GOEXPERIMENT :=
+export GOWORK := off
 
 # go.mod's `go` directive is a floor, not the toolchain: two hosts both
 # satisfying it (1.26.12 vs the Dockerfiles' 1.27.5) produce different
@@ -104,7 +114,7 @@ build-%: check-go
 # gofmt covers every tracked .go file so it stays in sync with `./...`
 # even when packages live outside cmd/ and internal/.
 vet:
-	go vet -composites.whitelist=false ./...
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go vet -composites.whitelist=false ./...
 	@set -e; files=$$(git ls-files '*.go'); \
 	if [ -z "$$files" ]; then \
 		printf 'git ls-files returned no .go files; run from a git checkout\n' >&2; exit 1; fi; \
@@ -286,7 +296,7 @@ repro-check:
 # matching --- SKIP lines so the total and its reasons read together.
 test: check-node check-race
 	@set -e; \
-	if go test ./... -count=1 -timeout 120s -race -v > .gate-test.log 2>&1; then rc=0; else rc=1; fi; \
+	if GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./... -count=1 -timeout 120s -race -v > .gate-test.log 2>&1; then rc=0; else rc=1; fi; \
 	cat .gate-test.log; \
 	skipped=$$(grep -c -- '--- SKIP' .gate-test.log || true); \
 	printf 'test: %s skipped (grep: --- SKIP in .gate-test.log)\n' "$$skipped"; \
@@ -300,7 +310,7 @@ test: check-node check-race
 #   make test-pkg PKG=./internal/qmp/ TEST='^TestNewClient_FullHandshake$$'
 test-pkg: check-node check-race
 	@test -n "$(PKG)" || { printf 'usage: make test-pkg PKG=./internal/<pkg>/ [TEST=<regex>]\n' >&2; exit 1; }
-	go test $(PKG) $(if $(TEST),-run '$(TEST)') -race -count=1 -timeout 120s -v
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test $(PKG) $(if $(TEST),-run '$(TEST)') -race -count=1 -timeout 120s -v
 
 # -race needs cgo: a C compiler, its headers, and CGO_ENABLED=1. Name the
 # missing piece instead of go's "cgo: ... compiler not found" / link errors.
@@ -354,7 +364,7 @@ smoke:
 # targets, so it grows with the corpus; zero means nothing ran.
 fuzz:
 	@set -e; \
-	if go test ./... -run "^Fuzz" -count=1 -v > .gate-fuzz.log 2>&1; then rc=0; else rc=1; fi; \
+	if GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./... -run "^Fuzz" -count=1 -v > .gate-fuzz.log 2>&1; then rc=0; else rc=1; fi; \
 	cat .gate-fuzz.log; \
 	seeds=$$(grep -c -- '--- PASS: Fuzz' .gate-fuzz.log || true); \
 	printf 'fuzz: %s fuzz seed cases passed (grep: --- PASS: Fuzz in .gate-fuzz.log)\n' "$$seeds"; \
@@ -389,75 +399,75 @@ FUZZ_LONG_TARGETS := fuzz-qmp-ResponseUnmarshal fuzz-qmp-ClientProtocol \
 fuzz-long: $(FUZZ_LONG_TARGETS)
 
 fuzz-qmp-ResponseUnmarshal:
-	go test ./internal/qmp/ -fuzz=FuzzResponseUnmarshal -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/qmp/ -fuzz=FuzzResponseUnmarshal -fuzztime=30s
 fuzz-qmp-ClientProtocol:
-	go test ./internal/qmp/ -fuzz=FuzzClientProtocol -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/qmp/ -fuzz=FuzzClientProtocol -fuzztime=30s
 fuzz-qmp-BlockJobInfoUnmarshal:
-	go test ./internal/qmp/ -fuzz=FuzzBlockJobInfoUnmarshal -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/qmp/ -fuzz=FuzzBlockJobInfoUnmarshal -fuzztime=30s
 fuzz-qmp-MigrateInfoUnmarshal:
-	go test ./internal/qmp/ -fuzz=FuzzMigrateInfoUnmarshal -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/qmp/ -fuzz=FuzzMigrateInfoUnmarshal -fuzztime=30s
 fuzz-qmp-ErrorFormat:
-	go test ./internal/qmp/ -fuzz=FuzzErrorFormat -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/qmp/ -fuzz=FuzzErrorFormat -fuzztime=30s
 fuzz-qmp-ArgsSerialization:
-	go test ./internal/qmp/ -fuzz=FuzzArgsSerialization -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/qmp/ -fuzz=FuzzArgsSerialization -fuzztime=30s
 fuzz-migration-FormatQEMUHost:
-	go test ./internal/migration/ -fuzz=FuzzFormatQEMUHost -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/migration/ -fuzz=FuzzFormatQEMUHost -fuzztime=30s
 fuzz-migration-ParseCmdlineBytes:
-	go test ./internal/migration/ -fuzz=FuzzParseCmdlineBytes -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/migration/ -fuzz=FuzzParseCmdlineBytes -fuzztime=30s
 fuzz-migration-FindSrcSandboxDir:
-	go test ./internal/migration/ -fuzz=FuzzFindSrcSandboxDir -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/migration/ -fuzz=FuzzFindSrcSandboxDir -fuzztime=30s
 fuzz-migration-ParsePodRef:
-	go test ./internal/migration/ -fuzz=FuzzParsePodRef -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/migration/ -fuzz=FuzzParsePodRef -fuzztime=30s
 fuzz-migration-TransformCmdline:
-	go test ./internal/migration/ -fuzz=FuzzTransformCmdline -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/migration/ -fuzz=FuzzTransformCmdline -fuzztime=30s
 fuzz-migration-EmitVMConfigFrom:
-	go test ./internal/migration/ -fuzz=FuzzEmitVMConfigFrom -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/migration/ -fuzz=FuzzEmitVMConfigFrom -fuzztime=30s
 fuzz-migration-RecordSandboxMatches:
-	go test ./internal/migration/ -fuzz=FuzzRecordSandboxMatches -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/migration/ -fuzz=FuzzRecordSandboxMatches -fuzztime=30s
 fuzz-migration-ScanPodLogMarkers:
-	go test ./internal/migration/ -fuzz=FuzzScanPodLogMarkers -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/migration/ -fuzz=FuzzScanPodLogMarkers -fuzztime=30s
 fuzz-migration-DecodePodLogVMConfigMarkers:
-	go test ./internal/migration/ -fuzz=FuzzDecodePodLogVMConfigMarkers -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/migration/ -fuzz=FuzzDecodePodLogVMConfigMarkers -fuzztime=30s
 fuzz-hotplug-HasBlockdev:
-	go test ./internal/hotplug/ -fuzz=FuzzHasBlockdev -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/hotplug/ -fuzz=FuzzHasBlockdev -fuzztime=30s
 fuzz-factory-WatcherScanMeta:
-	go test ./internal/factory/ -fuzz=FuzzWatcherScanMeta -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/factory/ -fuzz=FuzzWatcherScanMeta -fuzztime=30s
 fuzz-orchestrator-ValidateSafeArgValue:
-	go test ./internal/orchestrator/ -fuzz=FuzzValidateSafeArgValue -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/orchestrator/ -fuzz=FuzzValidateSafeArgValue -fuzztime=30s
 fuzz-orchestrator-ParseProgressFields:
-	go test ./internal/orchestrator/ -fuzz=FuzzParseProgressFields -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/orchestrator/ -fuzz=FuzzParseProgressFields -fuzztime=30s
 fuzz-orchestrator-ParseInt64:
-	go test ./internal/orchestrator/ -fuzz=FuzzParseInt64 -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/orchestrator/ -fuzz=FuzzParseInt64 -fuzztime=30s
 fuzz-orchestrator-PhaseFromMarker:
-	go test ./internal/orchestrator/ -fuzz=FuzzPhaseFromMarker -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/orchestrator/ -fuzz=FuzzPhaseFromMarker -fuzztime=30s
 fuzz-controller-SpecToRequest:
-	go test ./internal/controller/ -fuzz=FuzzSpecToRequest -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/controller/ -fuzz=FuzzSpecToRequest -fuzztime=30s
 fuzz-dashboard-SplitTarget:
-	go test ./internal/dashboard/ -fuzz=FuzzSplitTarget -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/dashboard/ -fuzz=FuzzSplitTarget -fuzztime=30s
 fuzz-dashboard-ValidTargetPort:
-	go test ./internal/dashboard/ -fuzz=FuzzValidTargetPort -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/dashboard/ -fuzz=FuzzValidTargetPort -fuzztime=30s
 fuzz-dashboard-ValidFormValue:
-	go test ./internal/dashboard/ -fuzz=FuzzValidFormValue -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/dashboard/ -fuzz=FuzzValidFormValue -fuzztime=30s
 fuzz-dashboard-HandleMigrate:
-	go test ./internal/dashboard/ -fuzz=FuzzHandleMigrate -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/dashboard/ -fuzz=FuzzHandleMigrate -fuzztime=30s
 fuzz-dashboard-HandleStatus:
-	go test ./internal/dashboard/ -fuzz=FuzzHandleStatus -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/dashboard/ -fuzz=FuzzHandleStatus -fuzztime=30s
 fuzz-dashboard-BlockedTargetIP:
-	go test ./internal/dashboard/ -fuzz=FuzzBlockedTargetIP -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/dashboard/ -fuzz=FuzzBlockedTargetIP -fuzztime=30s
 fuzz-sandboxpersist-FindSandboxPersist:
-	go test ./internal/sandboxpersist/ -fuzz=FuzzFindSandboxPersist -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/sandboxpersist/ -fuzz=FuzzFindSandboxPersist -fuzztime=30s
 fuzz-orchestratorcmd-ReadRequest:
-	go test ./cmd/katamaran-orchestrator/ -fuzz=FuzzReadRequest -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./cmd/katamaran-orchestrator/ -fuzz=FuzzReadRequest -fuzztime=30s
 fuzz-mgr-HandleAdmit:
-	go test ./internal/mgr/ -fuzz=FuzzHandleAdmit -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/mgr/ -fuzz=FuzzHandleAdmit -fuzztime=30s
 fuzz-shim-ValidAdoptedSandboxID:
-	go test ./cmd/containerd-shim-katamaran-adopted-v2/ -fuzz=FuzzValidAdoptedSandboxID -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./cmd/containerd-shim-katamaran-adopted-v2/ -fuzz=FuzzValidAdoptedSandboxID -fuzztime=30s
 fuzz-shim-DecodeAdoptedSandboxID:
-	go test ./cmd/containerd-shim-katamaran-adopted-v2/ -fuzz=FuzzDecodeAdoptedSandboxID -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./cmd/containerd-shim-katamaran-adopted-v2/ -fuzz=FuzzDecodeAdoptedSandboxID -fuzztime=30s
 fuzz-dashboard-CSRFAndRequestID:
-	go test ./internal/dashboard/ -fuzz=FuzzCSRFAndRequestID -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/dashboard/ -fuzz=FuzzCSRFAndRequestID -fuzztime=30s
 fuzz-clispec-TakeOutputAndGate:
-	go test ./internal/clispec/ -fuzz=FuzzTakeOutputAndGate -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/clispec/ -fuzz=FuzzTakeOutputAndGate -fuzztime=30s
 
 CE ?= $(shell command -v podman 2>/dev/null || echo docker)
 # GOARCH is declared and exported at the top of this file (see the

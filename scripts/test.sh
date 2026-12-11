@@ -71,10 +71,11 @@ echo ""
 # Go commands must run from the module root (PROJECT_ROOT).
 echo "--- Go source ---"
 
-# Mirror the Makefile vet target exactly (composites whitelist off):
-# a smoke pass must not certify a tree `make vet` rejects, or the two
-# gates disagree on the same code.
-if (cd "${PROJECT_ROOT}" && "${GO_CMD}" vet -composites.whitelist=false ./...); then
+# Mirror the Makefile vet target exactly (composites whitelist off, and
+# the same GOFLAGS=/GOENV=off/GOWORK=off/GOEXPERIMENT= env pins, so a
+# smoke pass cannot certify a tree `make vet` rejects -- or one a hostile
+# host env would vet differently -- when the two gates disagree).
+if (cd "${PROJECT_ROOT}" && GOFLAGS='' GOENV=off GOWORK=off GOEXPERIMENT='' "${GO_CMD}" vet -composites.whitelist=false ./...); then
     pass "go vet reports no issues"
 else
     fail "go vet found issues"

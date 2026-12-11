@@ -26,12 +26,21 @@ func atoiOr0(s string) int {
 // mirroring GOAMD64=v1 and the Makefile build-% rule. Dropping either
 // reopens a verified hash divergence (arm64 builds differ across
 // GOARM64 levels; a hostile GOWORK path fails or redirects the build).
+// It also pins GOEXPERIMENT= on the `go mod download` step: that step
+// populates the module cache the pinned `go build` then reads, so an
+// ambient GOEXPERIMENT there re-resolves modules outside go.mod's
+// experiment-free defaults (mirrors the build-% rule's GOEXPERIMENT=).
 func TestBuilderPinsMicroarchAndWorkspace(t *testing.T) {
 	for name := range dockerfiles {
 		body := readDockerfile(t, name)
 		for _, want := range []string{"GOAMD64=v1", "GOARM64=v8.0", "GOWORK=off", "GOENV=off"} {
 			if !strings.Contains(body, want) {
 				t.Errorf("%s: builder stage does not pin %q (mirrors Makefile build-%%)", name, want)
+			}
+		}
+		for _, line := range strings.Split(body, "\n") {
+			if strings.Contains(line, "go mod download") && !strings.Contains(line, "GOEXPERIMENT=") {
+				t.Errorf("%s: go mod download step must pin GOEXPERIMENT= (mirrors Makefile build-%%): %s", name, strings.TrimSpace(line))
 			}
 		}
 	}

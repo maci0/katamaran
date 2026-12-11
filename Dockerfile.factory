@@ -7,7 +7,7 @@ ARG TARGETARCH=amd64
 ARG SOURCE_DATE_EPOCH=0
 WORKDIR /src
 COPY go.mod go.sum ./
-RUN GOTOOLCHAIN=local GOFLAGS= GOENV=off GOWORK=off go mod download
+RUN GOTOOLCHAIN=local GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go mod download
 COPY cmd/katamaran-factory/ cmd/katamaran-factory/
 COPY internal/ internal/
 ARG VERSION=dev

@@ -111,6 +111,20 @@ func TestSetupGoUsesPinnedVersion(t *testing.T) {
 		if n := strings.Count(body, "go-version: "+pin); n == 0 {
 			t.Errorf("%s: setup-go must pin go-version %s (Makefile GO_PIN)", rel, pin)
 		}
+		// Every setup-go must pin the exact GO_PIN in the quoted
+		// `'X.Y.Z'` form: an unquoted or partial pin (`go-version: 1.27`,
+		// `go-version: "1.27.5"`, an unquoted 1.27.5) resolves to whatever
+		// the newest patch setup-go knows, so CI would silently run a
+		// different compiler than check-go and the Docker builders ship.
+		// setup-go semantics: `1.27` floats to the latest 1.27.x
+		// available that day, which is exactly the network-date drift
+		// GOTOOLCHAIN=local + GO_PIN exist to exclude.
+		for lineNo, line := range strings.Split(body, "\n") {
+			trimmed := strings.TrimSpace(line)
+			if strings.HasPrefix(trimmed, "go-version:") && !strings.HasPrefix(trimmed, "go-version: "+pin) {
+				t.Errorf("%s:%d: setup-go must pin exactly go-version %s (Makefile GO_PIN), got %q", rel, lineNo+1, pin, trimmed)
+			}
+		}
 	}
 }
 
