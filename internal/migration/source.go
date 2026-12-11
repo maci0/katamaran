@@ -511,7 +511,8 @@ func measureRTT(destIP netip.Addr) (time.Duration, error) {
 	// rttDialTimeout of legitimate retry headroom; crossing it fails the
 	// measurement so the caller falls back explicitly, like any failed
 	// sample.
-	settleDeadline := time.Now().Add(samples * rttDialTimeout * 2)
+	settleStart := migrationNow()
+	settleBudget := time.Duration(samples) * rttDialTimeout * 2
 	var best time.Duration
 	bestSet := false // i-- retries below can revisit i==0 after a success, so track "first sample" explicitly
 	unrelated := 0
@@ -533,15 +534,19 @@ func measureRTT(destIP netip.Addr) (time.Duration, error) {
 		if _, err := conn.WriteTo(buf, dst); err != nil {
 			return 0, fmt.Errorf("RTT sample %d/%d send failed: %w", i+1, samples, err)
 		}
+		// Elapsed budget via Sub on migrationNow readings (monotonic in
+		// production): After() on wall instants would extend past the bound
+		// on a backward NTP step and expire it instantly on a forward step.
+		elapsed := migrationNow().Sub(settleStart)
+		if elapsed > settleBudget {
+			return 0, fmt.Errorf("RTT measurement abandoned after %s of unrelated replies/slow path", settleBudget)
+		}
 		readDeadline := migrationNow().Add(rttDialTimeout)
-		if readDeadline.After(settleDeadline) {
-			readDeadline = settleDeadline
+		if remaining := settleBudget - elapsed; rttDialTimeout > remaining {
+			readDeadline = migrationNow().Add(remaining)
 		}
 		if err := conn.SetReadDeadline(readDeadline); err != nil {
 			return 0, fmt.Errorf("RTT sample %d/%d set deadline: %w", i+1, samples, err)
-		}
-		if time.Now().After(settleDeadline) {
-			return 0, fmt.Errorf("RTT measurement abandoned after %s of unrelated replies/slow path", samples*rttDialTimeout*2)
 		}
 		reply := make([]byte, replyBufferSize)
 		n, _, err := conn.ReadFrom(reply)

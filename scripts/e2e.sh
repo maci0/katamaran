@@ -845,7 +845,10 @@ elif [[ "${METHOD}" == "crd" ]]; then
     kubectl --context "${CTX}" apply -f "${PROJECT_ROOT}/config/crd/migration.yaml" >/dev/null
     kubectl --context "${CTX}" apply -f "${PROJECT_ROOT}/deploy/manager.yaml" >/dev/null
     kubectl --context "${CTX}" -n kube-system rollout status deploy/katamaran-mgr --timeout=60s
-    MIG_NAME="e2e-$(date +%s)"
+    # Second-resolution epoch alone collides for parallel runs in the same
+    # second (and a backward clock step reissues a live name); pid plus a
+    # nanosecond/random suffix keeps the CR name unique per submission.
+    MIG_NAME="e2e-$(date +%s)-$$-$(date +%N 2>/dev/null || echo $$)"
     log "Submitting Migration CR ${MIG_NAME}..."
     cat <<EOF | kubectl --context "${CTX}" apply -f - >/dev/null
 apiVersion: katamaran.io/v1alpha1

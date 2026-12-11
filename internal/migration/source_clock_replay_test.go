@@ -4,8 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"net"
+	"net/netip"
+	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/net/icmp"
 
 	"github.com/maci0/katamaran/internal/qmp"
 	"github.com/maci0/katamaran/internal/qmptest"
@@ -64,6 +68,31 @@ func TestWaitForStorageSync_ScriptedClockAppearTimeoutReplay(t *testing.T) {
 	}
 }
 
-// helper retained for build symmetry with scripted QMP helpers
 var _ = json.Marshal
 var _ net.Conn
+
+// TestMeasureRTT_SettleBoundElapsed pins the settle budget on elapsed Sub readings.
+func TestMeasureRTT_SettleBoundElapsed(t *testing.T) {
+	if c, err := icmp.ListenPacket("ip4:icmp", "0.0.0.0"); err != nil {
+		t.Skipf("ICMP socket not available: %v", err)
+	} else {
+		_ = c.Close()
+	}
+	base := time.Date(2026, time.March, 29, 2, 0, 0, 0, time.UTC)
+	past := base.Add(time.Hour)
+	readings := []time.Time{base, past, past, past, past, past}
+	idx := 0
+	clock := func() time.Time {
+		if idx >= len(readings) {
+			return readings[len(readings)-1]
+		}
+		v := readings[idx]
+		idx++
+		return v
+	}
+	defer withMigrationClock(clock)()
+	_, err := measureRTT(netip.MustParseAddr("127.0.0.1"))
+	if err == nil || !strings.Contains(err.Error(), "RTT measurement abandoned") {
+		t.Fatalf("err = %v, want settle-bound abandonment", err)
+	}
+}

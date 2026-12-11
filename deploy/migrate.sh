@@ -390,7 +390,7 @@ if [[ "$REPLAY_CMDLINE" == "true" ]]; then
     if [[ -z "${KATAMARAN_MIGRATION_ID:-}" ]]; then
         # Generate a stable filename per migration so concurrent runs don't
         # clobber each other's cmdline files on the shared hostPath dir.
-        KATAMARAN_MIGRATION_ID="m$(date +%s)-$$"
+        KATAMARAN_MIGRATION_ID="m$(date +%s)-$$-$(date +%N 2>/dev/null || echo $$)"
         export KATAMARAN_MIGRATION_ID
     fi
     CMDLINE_FILENAME="cmdline-${KATAMARAN_MIGRATION_ID}.txt"

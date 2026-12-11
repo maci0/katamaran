@@ -94,31 +94,9 @@ func GenerateWebhookCert(serviceName, namespace string) (tls.Certificate, []byte
 }
 
 // GenerateWebhookCertWithClock is GenerateWebhookCert with an injected
-// clock, for scripted replays that pin the cert validity window.
-// Production passes time.Now (see GenerateWebhookCert). A nil clock
-// means time.Now. Key/serial randomness stays crypto/rand.
-func GenerateWebhookCertWithClock(serviceName, namespace string, clock func() time.Time) (tls.Certificate, []byte, error) {
-	return generateWebhookCertWithClock(serviceName, namespace, clock)
-}
-
-// GenerateWebhookCertWithClock is GenerateWebhookCert with an injected
 // clock for replay tests in other packages; nil means time.Now. The key
 // and serial stay crypto/rand so a scripted clock never mints a
 // predictable TLS key.
-func GenerateWebhookCertWithClock(serviceName, namespace string, clock func() time.Time) (tls.Certificate, []byte, error) {
-	return generateWebhookCertWithClock(serviceName, namespace, clock)
-}
-
-// GenerateWebhookCertWithClock is GenerateWebhookCert on an injected
-// clock, exported so cmd/katamaran-mgr's replay tests can pin the cert
-// validity window without reaching into this package's internals.
-func GenerateWebhookCertWithClock(serviceName, namespace string, clock func() time.Time) (tls.Certificate, []byte, error) {
-	return generateWebhookCertWithClock(serviceName, namespace, clock)
-}
-
-// GenerateWebhookCertWithClock is GenerateWebhookCert with an injected
-// clock, for scripted replays that pin the cert validity window.
-// Production passes time.Now (see GenerateWebhookCert).
 func GenerateWebhookCertWithClock(serviceName, namespace string, clock func() time.Time) (tls.Certificate, []byte, error) {
 	return generateWebhookCertWithClock(serviceName, namespace, clock)
 }

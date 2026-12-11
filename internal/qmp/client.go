@@ -151,6 +151,42 @@ func (c *Client) readLine() ([]byte, error) {
 	}
 }
 
+// ioDeadline returns the earlier of now+budget and the context deadline,
+// compared as durations from now, not as wall instants. Taking min() of two
+// wall-clock readings breaks when the wall clock steps between context
+// creation and this call: a forward step makes the context deadline look
+// already-past (instant timeout) and a backward step hides it (IO runs past
+// the context budget). time.Until on the monotonic-carrying deadline
+// reading yields the true remaining budget in both cases; the result is
+// re-anchored at the current wall reading for conn.SetDeadline, whose own
+// kernel timer is monotonic. interruptOnCancel still fires at the real
+// context expiry, so a step cannot extend the wait past cancellation.
+func ioDeadline(ctx context.Context, budget time.Duration) time.Time {
+	now := time.Now()
+	deadline := now.Add(budget)
+	if d, ok := ctx.Deadline(); ok {
+		if rem := time.Until(d); rem < budget {
+			deadline = now.Add(rem)
+		}
+	}
+	return deadline
+}
+
+// ioDeadline returns the earlier of the client-clock reading plus budget
+// and the context deadline, compared as durations from now (see the
+// free ioDeadline). Anchoring at clockOrReal keeps a scripted replay
+// clock's socket deadlines real while its elapsed stamps stay scripted.
+func (c *Client) ioDeadline(ctx context.Context, budget time.Duration) time.Time {
+	now := c.clockOrReal()
+	deadline := now.Add(budget)
+	if d, ok := ctx.Deadline(); ok {
+		if rem := time.Until(d); rem < budget {
+			deadline = now.Add(rem)
+		}
+	}
+	return deadline
+}
+
 // interruptOnCancel returns a release func that unblocks pending IO
 // by collapsing its deadline to now as soon as ctx is cancelled, without
 // destroying the connection. The release func must be called before the
@@ -337,10 +373,7 @@ func (c *Client) execute(ctx context.Context, cmd string, args Args) (json.RawMe
 		return nil, fmt.Errorf("marshaling QMP request %q: %w", cmd, err)
 	}
 
-	deadline := c.clockOrReal().Add(executeTimeout)
-	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
-		deadline = d
-	}
+	deadline := c.ioDeadline(ctx, executeTimeout)
 
 	if err = conn.SetDeadline(deadline); err != nil {
 		return nil, fmt.Errorf("setting IO deadline for %q: %w", cmd, err)
@@ -442,10 +475,7 @@ func (c *Client) waitForEvent(ctx context.Context, eventName string, timeout tim
 		return fmt.Errorf("waiting for QMP event %q: connection is closed", eventName)
 	}
 
-	eventDeadline := c.clockOrReal().Add(timeout)
-	if d, ok := ctx.Deadline(); ok && d.Before(eventDeadline) {
-		eventDeadline = d
-	}
+	eventDeadline := c.ioDeadline(ctx, timeout)
 	if err := conn.SetReadDeadline(eventDeadline); err != nil {
 		return fmt.Errorf("setting event read deadline: %w", err)
 	}
