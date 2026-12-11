@@ -164,20 +164,52 @@ func (a *App) loadgenReplayResponse(w http.ResponseWriter, r *http.Request, load
 	writeJSON(w, r, http.StatusAccepted, map[string]string{"message": msg, "target": target})
 }
 
-// tryStartLoadgen atomically checks if a load generator is already running,
-// and if not, marks it as started and returns a cancellable context.
-// On conflict it writes the HTTP 409 response and returns false.
-func (a *App) tryStartLoadgen(w http.ResponseWriter, r *http.Request, loadgenType string, target, idemKey string) (context.Context, bool) {
+// loadgenClaim is the outcome of tryStartLoadgen's atomic check-and-claim.
+type loadgenClaim int
+
+const (
+	// loadgenClaimed: this caller won the slot and owns a new generator.
+	loadgenClaimed loadgenClaim = iota
+	// loadgenReplayed: a generator for this exact logical start (same
+	// type, target, and — when the caller supplied one — Idempotency-Key)
+	// is already running; the caller replays its accepted start.
+	loadgenReplayed
+	// loadgenKeyMismatch: the caller's Idempotency-Key already started a
+	// different generator (type or target). Reusing a key for a different
+	// request is a client bug, mirroring /api/migrate's 422.
+	loadgenKeyMismatch
+	// loadgenConflict: a generator is running that is not this logical
+	// start (different type/target and no key match). Legacy 409.
+	loadgenConflict
+)
+
+// tryStartLoadgen atomically checks if a load generator is already running
+// for this logical start, and if not, marks it as started and returns a
+// cancellable context. The replay check, the key-mismatch check, and the
+// claim all happen under one lock hold: splitting the already-running
+// check from the claim (a separate helper before tryStartLoadgen) left a
+// window where two concurrent duplicate starts both saw "not running"
+// and both claimed the slot, spawning two generators. On replay the
+// caller writes 202; on mismatch 422; on conflict 409. This function
+// writes no response itself.
+func (a *App) tryStartLoadgen(loadgenType string, target, idemKey string) (context.Context, loadgenClaim) {
 	a.loadgenMutex.Lock()
+	defer a.loadgenMutex.Unlock()
 	if a.loadgenRunning {
-		runningType := a.loadgenType
-		a.loadgenMutex.Unlock()
-		slog.Warn("Load generator request rejected: already running", "running_type", runningType, "requested_type", loadgenType, "request_id", requestIDFromContext(r.Context()))
-		writeJSON(w, r, http.StatusConflict, map[string]string{
-			"error":        "Load generator already running",
-			"loadgen_type": runningType,
-		})
-		return nil, false
+		if idemKey != "" && a.loadgenIdemKey == idemKey {
+			if a.loadgenType == loadgenType && a.loadgenTarget == target {
+				return nil, loadgenReplayed
+			}
+			return nil, loadgenKeyMismatch
+		}
+		// Keyless start: replay only an exact type+target match
+		// (double-click / lost 202 without a key). A fresh key naming
+		// the running generator's target is a new logical start
+		// colliding with a live one, so it stays a conflict.
+		if idemKey == "" && a.loadgenType == loadgenType && a.loadgenTarget == target {
+			return nil, loadgenReplayed
+		}
+		return nil, loadgenConflict
 	}
 	a.loadgenGen++
 	gen := a.loadgenGen
@@ -193,8 +225,37 @@ func (a *App) tryStartLoadgen(w http.ResponseWriter, r *http.Request, loadgenTyp
 	ctx, cancel := context.WithCancel(context.Background())
 	ctx = context.WithValue(ctx, loadgenGenKey{}, gen)
 	a.loadgenCancel = cancel
-	a.loadgenMutex.Unlock()
-	return ctx, true
+	return ctx, loadgenClaimed
+}
+
+// writeLoadgenClaimOutcome answers a non-claiming start: replay (202),
+// key mismatch (422), or conflict (409). claimed never reaches here.
+func (a *App) writeLoadgenClaimOutcome(w http.ResponseWriter, r *http.Request, loadgenType, target string, claim loadgenClaim) {
+	switch claim {
+	case loadgenReplayed:
+		writeJSON(w, r, http.StatusAccepted, map[string]string{"message": loadgenTypeName(loadgenType) + " load generator already running", "target": target})
+	case loadgenKeyMismatch:
+		slog.Warn("Load generator request rejected: Idempotency-Key reused for a different start", "requested_type", loadgenType, "request_id", requestIDFromContext(r.Context()))
+		jsonError(w, r, "Idempotency-Key already used for a different load generator start", http.StatusUnprocessableEntity)
+	default: // loadgenConflict
+		a.loadgenMutex.Lock()
+		runningType := a.loadgenType
+		a.loadgenMutex.Unlock()
+		slog.Warn("Load generator request rejected: already running", "running_type", runningType, "requested_type", loadgenType, "request_id", requestIDFromContext(r.Context()))
+		writeJSON(w, r, http.StatusConflict, map[string]string{
+			"error":        "Load generator already running",
+			"loadgen_type": runningType,
+		})
+	}
+}
+
+// loadgenTypeName renders the success-message prefix callers already used:
+// "Ping" / "HTTP" for the replayed-start message.
+func loadgenTypeName(loadgenType string) string {
+	if loadgenType == "http" {
+		return "HTTP"
+	}
+	return "Ping"
 }
 
 // loadgenGenFromContext reads the generation tryStartLoadgen stamped on the
@@ -328,8 +389,12 @@ func (a *App) handlePingStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, ok := a.tryStartLoadgen(w, r, "ping", pingTarget, idemKey)
-	if !ok {
+	// One atomic check-and-claim: a retry of this logical start (lost
+	// 202, double-click) replays the accepted start; a reused key with
+	// a different target is 422; anything else while running is 409.
+	ctx, claim := a.tryStartLoadgen("ping", pingTarget, idemKey)
+	if claim != loadgenClaimed {
+		a.writeLoadgenClaimOutcome(w, r, "ping", pingTarget, claim)
 		return
 	}
 
@@ -483,8 +548,9 @@ func (a *App) handleHTTPStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, ok := a.tryStartLoadgen(w, r, "http", target, idemKey)
-	if !ok {
+	ctx, claim := a.tryStartLoadgen("http", target, idemKey)
+	if claim != loadgenClaimed {
+		a.writeLoadgenClaimOutcome(w, r, "http", target, claim)
 		return
 	}
 

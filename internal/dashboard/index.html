@@ -734,6 +734,23 @@
 
     var loadgenType = '';
     var loadgenTarget = '';
+    // One Idempotency-Key per logical loadgen start, minted on first
+    // click and reused only while the target is unchanged, so a retry
+    // of a start whose 202 was lost replays instead of 409ing or
+    // resetting the ping log. Editing the VM IP, a successful start,
+    // or a stop clears it: the next click is a new logical start.
+    var loadgenIdemKey = '';
+    var vmIpForLoadgen = document.getElementById('vm_ip');
+    if (vmIpForLoadgen && typeof vmIpForLoadgen.addEventListener === 'function') {
+        vmIpForLoadgen.addEventListener('input', () => { loadgenIdemKey = ''; });
+    }
+    function loadgenKeyFor(target) {
+        if (!loadgenIdemKey) {
+            var cr = (typeof window !== 'undefined' && window.crypto) || (typeof crypto !== 'undefined' ? crypto : null);
+            loadgenIdemKey = (cr?.randomUUID) ? cr.randomUUID() : (`${Date.now()}-${Math.random().toString(36).slice(2)}`);
+        }
+        return loadgenIdemKey;
+    }
     var lastFocusedBeforeModal = null;
 
     document.getElementById('btn-ping').addEventListener('click', function() {
@@ -750,9 +767,10 @@
         this.setAttribute('aria-label', 'Starting ICMP ping load generator');
         loadgenType = 'ICMP';
         loadgenTarget = vmIp;
-        apiCall(`/api/ping?target=${encodeURIComponent(vmIp)}`)
+        apiCall(`/api/ping?target=${encodeURIComponent(vmIp)}`, { method: 'POST', headers: { 'Idempotency-Key': loadgenKeyFor(vmIp) } })
             .then((r) => {
                 if (r) {
+                    loadgenIdemKey = '';
                     showToast('Ping load generator started', 'success');
                 } else {
                     this.disabled = false;
@@ -777,9 +795,10 @@
         this.setAttribute('aria-label', 'Starting HTTP load generator');
         loadgenType = 'HTTP';
         loadgenTarget = vmIp;
-        apiCall(`/api/httpgen?target=${encodeURIComponent(vmIp)}`)
+        apiCall(`/api/httpgen?target=${encodeURIComponent(vmIp)}`, { method: 'POST', headers: { 'Idempotency-Key': loadgenKeyFor(vmIp) } })
             .then((r) => {
                 if (r) {
+                    loadgenIdemKey = '';
                     showToast('HTTP load generator started', 'success');
                 } else {
                     this.disabled = false;
@@ -798,6 +817,7 @@
         var endpoint = loadgenType === 'HTTP' ? '/api/httpgen/stop' : '/api/ping/stop';
         apiCall(endpoint).then((r) => {
             if (r) {
+                loadgenIdemKey = '';
                 showToast('Load generator stopped', 'success');
             } else {
                 this.disabled = false;

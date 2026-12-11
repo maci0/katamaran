@@ -149,8 +149,8 @@ func TestAppLoadgenStartStopConcurrent(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for range 50 {
-				w := httptest.NewRecorder()
-				ctx, ok := app.tryStartLoadgen(w, httptest.NewRequest(http.MethodPost, "/api/ping", nil), "ping", "", "")
+				ctx, claim := app.tryStartLoadgen("ping", "", "")
+				ok := claim == loadgenClaimed
 				mu.Lock()
 				switch {
 				case !ok:
