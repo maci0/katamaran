@@ -419,11 +419,46 @@ func RunSource(ctx context.Context, cfg SourceConfig) error {
 		return fmt.Errorf("setting migration parameters: %w", err)
 	}
 
-	uri := fmt.Sprintf("tcp:%s:%s", formatQEMUHost(cfg.DestIP), ramMigrationPort)
-	if _, err = client.Execute(ctx, "migrate", qmp.MigrateArgs{URI: uri}); err != nil {
-		return fmt.Errorf("starting RAM migration to %s: %w", uri, err)
+	// A rerun of RunSource on a QEMU whose first run already issued
+	// migrate (the first attempt's migrate response was applied but
+	// lost, or the source Job restarted with backoff) must reuse that
+	// transfer: QEMU rejects a second migrate while one is active, and
+	// a completed transfer cannot be re-driven, so issuing migrate
+	// again would fail a migration that needs only to be waited on.
+	// Probe query-migrate once up front — the RAM-migration analogue of
+	// the query-block-jobs probe above — and skip the migrate command
+	// when a transfer is already active or completed; waitForVMStop /
+	// waitForMigrationComplete below then converge on the running
+	// transfer. A failed/decode-error probe must not stay silent (a
+	// rerun that re-enters migrate and then fails with QEMU's
+	// duplicate-migration error would have no trace of why the probe
+	// missed), so log at Warn; fallback is to issue migrate as before.
+	// Only active-family and completed statuses count as "already
+	// migrating": none (fresh QEMU), cancelled, and failed are all
+	// re-drivable, so a rerun after a failed/cancelled attempt still
+	// issues migrate exactly once.
+	alreadyMigrating := false
+	if probe, qerr := queryMigrateInfo(ctx, client); qerr == nil {
+		switch probe.Status {
+		case qmp.MigrateStatusSetup, qmp.MigrateStatusActive,
+			qmp.MigrateStatusPreSwitchover, qmp.MigrateStatusDeviceAndContention,
+			qmp.MigrateStatusPostSwitchover, qmp.MigrateStatusPaused,
+			qmp.MigrateStatusCancelling, qmp.MigrateStatusCompleted:
+			alreadyMigrating = true
+			slog.Info("Reusing running RAM migration from previous attempt (migrate already started)", "status", probe.Status)
+		}
+	} else {
+		slog.Warn("query-migrate probe for existing migration failed; will attempt migrate", "error", qerr)
 	}
-	slog.Info("RAM migration started. Waiting for VM to pause (STOP event)")
+
+	uri := fmt.Sprintf("tcp:%s:%s", formatQEMUHost(cfg.DestIP), ramMigrationPort)
+	if alreadyMigrating {
+		slog.Info("RAM migration already in progress from previous attempt. Waiting for VM to pause (STOP event)")
+	} else if _, err = client.Execute(ctx, "migrate", qmp.MigrateArgs{URI: uri}); err != nil {
+		return fmt.Errorf("starting RAM migration to %s: %w", uri, err)
+	} else {
+		slog.Info("RAM migration started. Waiting for VM to pause (STOP event)")
+	}
 
 	// From here until waitForMigrationComplete settles the outcome, the RAM
 	// migration is an external job running inside the source QEMU. Every
