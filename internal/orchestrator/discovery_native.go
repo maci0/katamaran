@@ -50,6 +50,23 @@ const kataPodFieldSelector = "spec.runtimeClassName=" + KataRuntimeClassName
 // tests still see the full set in one page.
 const discoverPageSize int64 = 500
 
+// advanceContinueToken records a List page's continue token in seen and
+// returns it for the next page. An empty token ends pagination. A token
+// already seen means the server returned a page already fetched (a broken
+// or replaying apiserver/proxy), so the loop would refetch the same page
+// forever; fail instead of spinning. The caller keeps seen for the whole
+// paginated List.
+func advanceContinueToken(seen map[string]struct{}, returned string) (string, error) {
+	if returned == "" {
+		return "", nil
+	}
+	if _, dup := seen[returned]; dup {
+		return "", fmt.Errorf("list pagination made no progress: continue token %q repeated", returned)
+	}
+	seen[returned] = struct{}{}
+	return returned, nil
+}
+
 func (d *nativeDiscoverer) ListKataPods(ctx context.Context) ([]PodInfo, error) {
 	// Serve from the apiserver watch cache: a quorum read would hit etcd for
 	// every kata pod in the cluster each time the dashboard's pod picker
@@ -61,6 +78,7 @@ func (d *nativeDiscoverer) ListKataPods(ctx context.Context) ([]PodInfo, error) 
 		ResourceVersion: "0",
 		Limit:           discoverPageSize,
 	}
+	seenContinue := map[string]struct{}{}
 	for {
 		list, err := d.client.CoreV1().Pods(metav1.NamespaceAll).List(ctx, opts)
 		if err != nil {
@@ -77,7 +95,11 @@ func (d *nativeDiscoverer) ListKataPods(ctx context.Context) ([]PodInfo, error) 
 				PodIP:     p.Status.PodIP,
 			})
 		}
-		opts.Continue = list.GetContinue()
+		next, err := advanceContinueToken(seenContinue, list.GetContinue())
+		if err != nil {
+			return nil, fmt.Errorf("list pods: %w", err)
+		}
+		opts.Continue = next
 		if opts.Continue == "" {
 			break
 		}
@@ -101,6 +123,7 @@ func (d *nativeDiscoverer) ListKataNodes(ctx context.Context) ([]NodeInfo, error
 		ResourceVersion: "0",
 		Limit:           discoverPageSize,
 	}
+	seenContinue := map[string]struct{}{}
 	for {
 		list, err := d.client.CoreV1().Nodes().List(ctx, opts)
 		if err != nil {
@@ -112,7 +135,11 @@ func (d *nativeDiscoverer) ListKataNodes(ctx context.Context) ([]NodeInfo, error
 				InternalIP: pickInternalIP(n.Status.Addresses),
 			})
 		}
-		opts.Continue = list.GetContinue()
+		next, err := advanceContinueToken(seenContinue, list.GetContinue())
+		if err != nil {
+			return nil, fmt.Errorf("list nodes: %w", err)
+		}
+		opts.Continue = next
 		if opts.Continue == "" {
 			break
 		}

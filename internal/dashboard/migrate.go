@@ -1014,6 +1014,6 @@ func (a *App) appendLog(msg string) {
 	}
 	a.migrationMutex.Unlock()
 	if wrapped {
-		slog.Warn("Migration output buffer full, oldest lines dropped", "max_lines", maxLogLines, "migration_id", wrappedMigrationID)
+		slog.Warn("Migration output buffer full, oldest lines dropped", "lines_max", maxLogLines, "migration_id", wrappedMigrationID)
 	}
 }

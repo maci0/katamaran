@@ -21,6 +21,24 @@ import (
 	"github.com/maci0/katamaran/internal/sandboxpersist"
 )
 
+// memBytesPerMiB is the divisor for the query-memory-size bytes -> meta
+// Memory (MiB) conversion below. The division floors: a size that is not a
+// whole MiB count reports the whole MiB only.
+const memBytesPerMiB = 1024 * 1024
+
+const uint32Max = 1<<32 - 1
+
+// uint32FromPositive reports whether v fits a uint32 meta field (CPU count,
+// memory MiB). QMP answers are parsed into int/int64 with no range bound,
+// so an out-of-range value is dropped (zero, like a failed query) instead
+// of wrapping silently into a small count.
+func uint32FromPositive(v int64) (uint32, bool) {
+	if v <= 0 || v > uint32Max {
+		return 0, false
+	}
+	return uint32(v), true
+}
+
 // RunDestination prepares the destination node for incoming live migration.
 //
 // Deferred cleanups ensure the qdisc and NBD server are released on any early
@@ -601,8 +619,8 @@ func writeMigrationMeta(ctx context.Context, cfg DestConfig, client *qmp.Client)
 		}
 		if err := json.Unmarshal(raw, &cpus); err != nil {
 			slog.Warn("Failed to parse dest VM CPU count; migration meta will carry zero CPUs", "error", err, "response", string(raw))
-		} else if cpus.CPUs > 0 {
-			meta.CPU = uint32(cpus.CPUs)
+		} else if n, ok := uint32FromPositive(int64(cpus.CPUs)); ok {
+			meta.CPU = n
 		}
 	}
 	if raw, err := client.Execute(ctx, "query-memory-size", nil); err != nil {
@@ -614,7 +632,11 @@ func writeMigrationMeta(ctx context.Context, cfg DestConfig, client *qmp.Client)
 		if err := json.Unmarshal(raw, &mem); err != nil {
 			slog.Warn("Failed to parse dest VM memory size; migration meta will carry zero memory", "error", err, "response", string(raw))
 		} else if mem.Size > 0 {
-			meta.Memory = uint32(mem.Size / (1024 * 1024))
+			// Floor to whole MiB (explicit: a fractional MiB is not
+			// reported), then range-check like the CPU count above.
+			if n, ok := uint32FromPositive(mem.Size / memBytesPerMiB); ok {
+				meta.Memory = n
+			}
 		}
 	}
 
