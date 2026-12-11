@@ -163,6 +163,14 @@ jobs:
     permissions:
       contents: read
       packages: write
+      # SLSA provenance for the pushed images (build-push-action's
+      # provenance: mode=max below) is stored as a GitHub attestation,
+      # which needs attestations: write (the attestation store) and
+      # id-token: write (the OIDC token the provenance signer mints).
+      # Without them provenance generation fails the push step after
+      # the image was already built, or silently ships unattested.
+      attestations: write
+      id-token: write
     strategy:
       fail-fast: false
       matrix:

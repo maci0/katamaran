@@ -587,6 +587,8 @@ func TestAnalyzerPostureIsBlocking(t *testing.T) {
 	}
 }
 
+var fuzzEntryRe = regexp.MustCompile(`(?m)^func Fuzz\w+\(f \*testing\.F\)`)
+
 // fuzzTargetNames walks the tree for Fuzz entry points.
 func fuzzTargetNames(t *testing.T) []string {
 	t.Helper()
@@ -648,6 +650,48 @@ func TestFuzzLongRunsOnSchedule(t *testing.T) {
 	docker := jobBlocks(ci)["docker"]
 	if idx := strings.Index(docker, "needs:"); idx >= 0 && strings.Contains(docker[idx:], "fuzz-long") {
 		t.Errorf("ci.yml docker job: fuzz-long must not be in needs")
+	}
+	// Every package holding a Fuzz entry point must have a crash-*
+	// upload path: a crasher saved under a package the upload step
+	// does not list dies with the runner, and the nightly job reports
+	// only that it failed. Derive the package from each Fuzz target's
+	// file (fuzzTargetNames carries only names), so adding a target in
+	// a new package fails here until its path is listed.
+	fuzzPkgs := map[string]bool{}
+	walkErr := filepath.WalkDir(repoRoot(t), func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			switch d.Name() {
+			case ".git", "assets", "vendor", "bin":
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		raw, rerr := os.ReadFile(path)
+		if rerr != nil {
+			return rerr
+		}
+		if fuzzEntryRe.Match(raw) {
+			rel, rerr := filepath.Rel(repoRoot(t), filepath.Dir(path))
+			if rerr != nil {
+				return rerr
+			}
+			fuzzPkgs[filepath.ToSlash(rel)] = true
+		}
+		return nil
+	})
+	if walkErr != nil {
+		t.Fatalf("walk fuzz packages: %v", walkErr)
+	}
+	for pkg := range fuzzPkgs {
+		if want := pkg + "/testdata/fuzz/**/crash-*"; !strings.Contains(job, want) {
+			t.Errorf("ci.yml fuzz-long job: crasher upload missing %q (package %s holds Fuzz targets whose crashers would die with the runner)", want, pkg)
+		}
 	}
 	makefile := readRepoFile(t, "Makefile")
 	if !strings.Contains(makefile, "fuzz-long: $(FUZZ_LONG_TARGETS)") {
@@ -733,6 +777,63 @@ func TestReproCheckRunsPerPush(t *testing.T) {
 	} {
 		if !strings.Contains(makefile, want) {
 			t.Errorf("Makefile repro-check/build-%% must contain %q (hostile second pass + arm64/workspace pins)", want)
+		}
+	}
+}
+
+// TestReleaseProvenanceAttestationPermissions pins the release images
+// job's SLSA provenance path: build-push-action's provenance: mode=max
+// stores the provenance as a GitHub attestation, which needs
+// attestations: write and id-token: write on the job. Without them the
+// provenance step fails after the image is built (or the push ships
+// unattested), so a dropped permission must fail here, not at release.
+func TestReleaseProvenanceAttestationPermissions(t *testing.T) {
+	rel := readRepoFile(t, ".github/workflows/release.yml")
+	images := jobBlocks(rel)["images"]
+	if images == "" {
+		t.Fatal("release.yml: no images job")
+	}
+	if !strings.Contains(images, "provenance: mode=max") {
+		t.Error("release.yml images job: must build with provenance: mode=max")
+	}
+	for _, want := range []string{"attestations: write", "id-token: write", "packages: write"} {
+		if !strings.Contains(images, want) {
+			t.Errorf("release.yml images job: missing %q (provenance attestation needs it)", want)
+		}
+	}
+}
+
+// TestDockerCacheScopesAreIsolated pins the GHA layer-cache scopes: CI
+// and release builds of the same image must not share a scope, or a PR
+// build (ci.yml's unscoped scope) can poison the cache a release push
+// (release.yml's release- scope) restores from, and vice versa. Each
+// workflow's scopes must carry its own prefix, and every cache-to
+// scope must have a matching cache-from scope in the same job.
+func TestDockerCacheScopesAreIsolated(t *testing.T) {
+	ci := readRepoFile(t, ".github/workflows/ci.yml")
+	docker := jobBlocks(ci)["docker"]
+	if docker == "" {
+		t.Fatal("ci.yml: no docker job")
+	}
+	for _, want := range []string{"scope=${{ matrix.name }}"} {
+		if !strings.Contains(docker, want) {
+			t.Errorf("ci.yml docker job: cache scope must be %q", want)
+		}
+	}
+	if strings.Contains(docker, "release-") {
+		t.Error("ci.yml docker job: must not use the release- cache scope (release cache is isolated)")
+	}
+	rel := readRepoFile(t, ".github/workflows/release.yml")
+	images := jobBlocks(rel)["images"]
+	if images == "" {
+		t.Fatal("release.yml: no images job")
+	}
+	if !strings.Contains(images, "scope=release-${{ matrix.name }}") {
+		t.Error("release.yml images job: cache scopes must be release-${{ matrix.name }} (isolated from CI/PR cache)")
+	}
+	for _, want := range []string{"cache-from: type=gha,scope=release-${{ matrix.name }}", "cache-to: type=gha,mode=max,scope=release-${{ matrix.name }}"} {
+		if !strings.Contains(images, want) {
+			t.Errorf("release.yml images job: missing %q", want)
 		}
 	}
 }
