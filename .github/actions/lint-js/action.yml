@@ -66,4 +66,5 @@ runs:
             exit 1
           fi
         done
-        npx --yes --ignore-scripts "@biomejs/biome@${BIOME_VERSION}" lint
+        npx --yes --ignore-scripts "@biomejs/biome@${BIOME_VERSION}" lint --error-on-warnings
+        npx --yes --ignore-scripts "@biomejs/biome@${BIOME_VERSION}" format internal/dashboard/index.test.cjs
