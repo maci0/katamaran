@@ -111,7 +111,7 @@ func FuzzReadRequest(f *testing.F) {
 	}
 
 	f.Fuzz(func(t *testing.T, body []byte) {
-		req, err := readRequest(bytesReader(body))
+		req, err := readRequest(strings.NewReader(string(body)))
 		if err != nil {
 			return
 		}
@@ -120,6 +120,3 @@ func FuzzReadRequest(f *testing.F) {
 		_ = orchestrator.Validate(req)
 	})
 }
-
-// bytesReader avoids importing bytes in the non-fuzz test body just for one call.
-func bytesReader(b []byte) *strings.Reader { return strings.NewReader(string(b)) }

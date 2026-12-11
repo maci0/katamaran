@@ -12,6 +12,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/maci0/katamaran/internal/adopt"
 	"github.com/maci0/katamaran/internal/qmptest"
 )
 
@@ -37,8 +38,8 @@ func TestValidAdoptedSandboxID(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := validAdoptedSandboxID(tc.id); got != tc.want {
-				t.Fatalf("validAdoptedSandboxID(%q) = %v, want %v", tc.id, got, tc.want)
+			if got := adopt.ValidSandboxID(tc.id); got != tc.want {
+				t.Fatalf("adopt.ValidSandboxID(%q) = %v, want %v", tc.id, got, tc.want)
 			}
 		})
 	}
@@ -55,7 +56,7 @@ func FuzzValidAdoptedSandboxID(f *testing.F) {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, id string) {
-		if !validAdoptedSandboxID(id) {
+		if !adopt.ValidSandboxID(id) {
 			return
 		}
 		if strings.ContainsAny(id, "/\x00") {
@@ -357,7 +358,7 @@ func FuzzDecodeAdoptedSandboxID(f *testing.F) {
 		if jsonErr := json.Unmarshal(raw, &want); jsonErr != nil || got != want {
 			t.Fatalf("decoded %q from %s (unmarshal err %v)", got, raw, jsonErr)
 		}
-		if !validAdoptedSandboxID(got) {
+		if !adopt.ValidSandboxID(got) {
 			return
 		}
 		joined := filepath.Join(adoptedCgroupRoot, got)

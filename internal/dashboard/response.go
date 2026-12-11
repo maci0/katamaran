@@ -78,7 +78,7 @@ func formFieldSet(keys ...string) map[string]struct{} {
 // as if the second value had never been sent. Same contract as
 // rejectQueryParams on the GET endpoints.
 func rejectUnknownPostFormFields(w http.ResponseWriter, r *http.Request, allowed map[string]struct{}, logCtx string) bool {
-	return checkFields(w, r, r.PostForm, allowed, true, logCtx)
+	return checkFields(w, r, r.PostForm, allowed, logCtx)
 }
 
 // rejectUnknownFormFields applies the allowlist to r.Form, the merge of the
@@ -90,11 +90,7 @@ func rejectUnknownPostFormFields(w http.ResponseWriter, r *http.Request, allowed
 // body (or twice in one) would otherwise silently shadow the second value,
 // unlike GET /api/status cursors.
 func rejectUnknownFormFields(w http.ResponseWriter, r *http.Request, allowed map[string]struct{}, logCtx string) bool {
-	return checkFields(w, r, r.Form, allowed, true, logCtx)
-}
-
-func rejectUnknownFields(w http.ResponseWriter, r *http.Request, fields map[string][]string, allowed map[string]struct{}, logCtx string) bool {
-	return checkFields(w, r, fields, allowed, false, logCtx)
+	return checkFields(w, r, r.Form, allowed, logCtx)
 }
 
 // rejectQueryParams applies the allowlist to the query string and rejects a
@@ -102,17 +98,17 @@ func rejectUnknownFields(w http.ResponseWriter, r *http.Request, fields map[stri
 // repeated or misspelled cursor would otherwise be answered as if the client
 // had sent the value the handler happened to read.
 func rejectQueryParams(w http.ResponseWriter, r *http.Request, allowed map[string]struct{}, logCtx string) bool {
-	return checkFields(w, r, r.URL.Query(), allowed, true, logCtx)
+	return checkFields(w, r, r.URL.Query(), allowed, logCtx)
 }
 
-func checkFields(w http.ResponseWriter, r *http.Request, fields map[string][]string, allowed map[string]struct{}, rejectRepeated bool, logCtx string) bool {
+func checkFields(w http.ResponseWriter, r *http.Request, fields map[string][]string, allowed map[string]struct{}, logCtx string) bool {
 	for _, key := range slices.Sorted(maps.Keys(fields)) {
 		if _, ok := allowed[key]; !ok {
 			slog.Warn(logCtx+": unknown form field", "field", key, "request_id", requestIDFromContext(r.Context()))
 			jsonError(w, r, "Unknown form field: "+key, http.StatusBadRequest)
 			return false
 		}
-		if rejectRepeated && len(fields[key]) > 1 {
+		if len(fields[key]) > 1 {
 			slog.Warn(logCtx+": repeated form field", "field", key, "request_id", requestIDFromContext(r.Context()))
 			jsonError(w, r, "Repeated form field: "+key, http.StatusBadRequest)
 			return false

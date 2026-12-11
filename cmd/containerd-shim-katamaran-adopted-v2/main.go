@@ -512,7 +512,7 @@ func (s *adoptedTaskService) Create(_ context.Context, req *taskAPI.CreateTaskRe
 	// so a crafted annotation cannot traverse out of adoptedCgroupRoot and
 	// make the shim adopt (and later signal/kill) an arbitrary qemu-system
 	// process on the node.
-	if !validAdoptedSandboxID(sandboxID) {
+	if !adopt.ValidSandboxID(sandboxID) {
 		s.logFn("Create: rejecting unsafe adopted-sandbox-id=%q", sandboxID)
 		return nil, fmt.Errorf("invalid adopted-sandbox-id %q", sandboxID)
 	}
@@ -742,14 +742,6 @@ func pidAlive(pid int) bool {
 	}
 	return true
 }
-
-// validAdoptedSandboxID reports whether id is a single safe path component
-// suitable for building the adopted cgroup path. It rejects empty values,
-// path separators, ".." traversal, and any character outside a conservative
-// allowlist (matching the DNS-label-style validation used elsewhere in the
-// project). Kata sandbox ids and the well-known "katamaran-dest" default all
-// satisfy this.
-func validAdoptedSandboxID(id string) bool { return adopt.ValidSandboxID(id) }
 
 // lookupAdoptedQEMUPid reads the cgroup.procs file for the named
 // sandbox, finds the QEMU pid (qemu-system-* in /proc/<pid>/comm),
