@@ -7,13 +7,19 @@
 # This composite is the single pin site for the yamllint job env; callers
 # previously duplicated the six YAMLLINT_* vars and the pipx install in
 # both ci.yml and release.yml, where the copies could drift.
+#
+# The pipx install is cached (venv + bin symlink) under a key derived
+# from the version and runner arch, like the shellcheck/govulncheck
+# caches in the workflows: without it every lint-yaml job paid a full
+# pipx resolve+install. A cache hit still verifies the binary's
+# --version below, so a stale or poisoned cache entry fails loud.
 name: Setup yamllint
 description: Install yamllint at the pinned version, verified by SHA-256 hashes
 
 runs:
   using: composite
   steps:
-    - name: Install yamllint
+    - name: Resolve pinned yamllint version
       shell: bash
       env:
         YAMLLINT_VERSION: "1.38.0"
@@ -23,9 +29,48 @@ runs:
         YAMLLINT_PATHSPEC_VERSION: "1.1.1"
         YAMLLINT_PATHSPEC_SHA256: a00ce642f577bf7f473932318056212bc4f8bfdf53128c78bbd5af0b9b20b189
       run: |
-        printf '%s\n' \
-          "yamllint==${YAMLLINT_VERSION} --hash=sha256:${YAMLLINT_SHA256}" \
-          "pyyaml==${YAMLLINT_PYYAML_VERSION} --hash=sha256:${YAMLLINT_PYYAML_SHA256}" \
-          "pathspec==${YAMLLINT_PATHSPEC_VERSION} --hash=sha256:${YAMLLINT_PATHSPEC_SHA256}" \
-          > /tmp/yamllint-requirements.txt
-        pipx install --require-hashes -r /tmp/yamllint-requirements.txt
+        {
+          echo "YAMLLINT_VERSION=${YAMLLINT_VERSION}"
+          echo "YAMLLINT_SHA256=${YAMLLINT_SHA256}"
+          echo "YAMLLINT_PYYAML_VERSION=${YAMLLINT_PYYAML_VERSION}"
+          echo "YAMLLINT_PYYAML_SHA256=${YAMLLINT_PYYAML_SHA256}"
+          echo "YAMLLINT_PATHSPEC_VERSION=${YAMLLINT_PATHSPEC_VERSION}"
+          echo "YAMLLINT_PATHSPEC_SHA256=${YAMLLINT_PATHSPEC_SHA256}"
+        } >> "$GITHUB_ENV"
+    - name: Cache yamllint binary
+      id: cache-yamllint
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        # pipx installs the venv under ~/.local/share/pipx and the
+        # console script as a symlink in ~/.local/bin; both must be
+        # cached or a restored symlink dangles.
+        path: |
+          ~/.local/bin/yamllint
+          ~/.local/share/pipx
+        key: yamllint-${{ runner.os }}-${{ runner.arch }}-${{ env.YAMLLINT_VERSION }}
+    - name: Report yamllint cache verdict
+      shell: bash
+      run: |
+        if [ "${{ steps.cache-yamllint.outputs.cache-hit }}" = "true" ]; then
+          echo "yamllint cache: hit (exact key yamllint-${{ runner.os }}-${{ runner.arch }}-${{ env.YAMLLINT_VERSION }}); install skipped, version still verified below"
+        else
+          echo "yamllint cache: miss (pipx install of the pinned, hash-verified requirements will run)"
+        fi
+    - name: Install yamllint if the cached binary is missing
+      shell: bash
+      run: |
+        if [ ! -x "$HOME/.local/bin/yamllint" ]; then
+          printf '%s\n' \
+            "yamllint==${YAMLLINT_VERSION} --hash=sha256:${YAMLLINT_SHA256}" \
+            "pyyaml==${YAMLLINT_PYYAML_VERSION} --hash=sha256:${YAMLLINT_PYYAML_SHA256}" \
+            "pathspec==${YAMLLINT_PATHSPEC_VERSION} --hash=sha256:${YAMLLINT_PATHSPEC_SHA256}" \
+            > /tmp/yamllint-requirements.txt
+          pipx install --require-hashes -r /tmp/yamllint-requirements.txt
+        fi
+        # Verify on every run, cached or freshly installed: a cache
+        # hit must not skip the pin check the download path performs.
+        actual="$("$HOME/.local/bin/yamllint" --version | sed -n 's/^yamllint //p')"
+        if [ "$actual" != "${YAMLLINT_VERSION}" ]; then
+          echo "yamllint version mismatch: $actual (want ${YAMLLINT_VERSION})" >&2; exit 1
+        fi
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"

@@ -484,6 +484,117 @@ func TestToolFetchesArePinned(t *testing.T) {
 			}
 		}
 	}
+	// The same binary cached under two different keys (release's
+	// shellcheck key carried an extra "-pinned-" segment) never
+	// shares its entry across workflows: each workflow pays a cold
+	// download and a cache that looks warm in one job is invisible
+	// in the other. Every cache key for a given tool must be byte-
+	// identical across workflows, verdict line included.
+	toolKey := func(tool string) string {
+		for _, relf := range workflowFiles {
+			for _, line := range strings.Split(readRepoFile(t, relf), "\n") {
+				t := strings.TrimSpace(line)
+				if strings.HasPrefix(t, "key: "+tool+"-") {
+					return t
+				}
+			}
+		}
+		return ""
+	}
+	for _, tool := range []string{"shellcheck", "govulncheck"} {
+		var keys []string
+		for _, relf := range workflowFiles {
+			for _, line := range strings.Split(readRepoFile(t, relf), "\n") {
+				t := strings.TrimSpace(line)
+				if strings.HasPrefix(t, "key: "+tool+"-") {
+					keys = append(keys, t)
+				}
+			}
+		}
+		if len(keys) < 2 {
+			t.Errorf("%s: want cache keys in both workflows, got %d", tool, len(keys))
+			continue
+		}
+		for _, k := range keys[1:] {
+			if k != keys[0] {
+				t.Errorf("%s cache key drift: %q vs %q; one key per tool across workflows", tool, keys[0], k)
+			}
+		}
+		_ = toolKey
+	}
+	// yamllint is cached inside its composite (both callers share the
+	// one pin site, so one key suffices): the key must carry
+	// runner.arch, the hit must be reported, and the version must be
+	// re-verified after the install-if like shellcheck/govulncheck.
+	for _, want := range []string{"actions/cache@", "key: yamllint-${{ runner.os }}-${{ runner.arch }}-${{ env.YAMLLINT_VERSION }}", "cache: hit", "cache: miss", "version mismatch"} {
+		if !strings.Contains(yamllint, want) {
+			t.Errorf("setup-yamllint action must cache + verify yamllint (missing %q)", want)
+		}
+	}
+	yFi := strings.Index(yamllint, "\n        fi\n")
+	yVm := strings.Index(yamllint, "version mismatch")
+	if yFi < 0 || yVm < 0 || yVm < yFi {
+		t.Error("setup-yamllint action must verify the cached binary version after the install-if")
+	}
+	// The Makefile's check-yamllint install hint duplicates the
+	// composite's pins as literals; nothing compared the copies, so
+	// a version/hash bump in one file left the other printing a
+	// stale (or, for a hash typo, unusable) install line while both
+	// stayed green. Pin version + all three hashes to the composite.
+	mk := readRepoFile(t, "Makefile")
+	extractMK := func(re *regexp.Regexp) string {
+		m := re.FindStringSubmatch(mk)
+		if m == nil {
+			return ""
+		}
+		return m[1]
+	}
+	pin := func(label, body, re string) string {
+		m := regexp.MustCompile(re).FindStringSubmatch(body)
+		if m == nil {
+			t.Fatalf("%s: no %s pin", label, re)
+		}
+		return m[1]
+	}
+	if got, want := extractMK(regexp.MustCompile(`yamllint==([0-9.]+)`)), pin("composite YAMLLINT_VERSION", yamllint, `YAMLLINT_VERSION: "([^"]+)"`); got != want {
+		t.Errorf("Makefile yamllint==%s drifted from setup-yamllint YAMLLINT_VERSION %s; bump both together", got, want)
+	}
+	for _, p := range []struct{ label, mkRe, actRe string }{
+		{"yamllint hash", `yamllint==[0-9.]+ --hash=sha256:([0-9a-f]{64})`, `YAMLLINT_SHA256: ([0-9a-f]{64})`},
+		{"pyyaml version", `pyyaml==([0-9.]+)`, `YAMLLINT_PYYAML_VERSION: "([^"]+)"`},
+		{"pyyaml hash", `pyyaml==[0-9.]+ --hash=sha256:([0-9a-f]{64})`, `YAMLLINT_PYYAML_SHA256: ([0-9a-f]{64})`},
+		{"pathspec version", `pathspec==([0-9.]+)`, `YAMLLINT_PATHSPEC_VERSION: "([^"]+)"`},
+		{"pathspec hash", `pathspec==[0-9.]+ --hash=sha256:([0-9a-f]{64})`, `YAMLLINT_PATHSPEC_SHA256: ([0-9a-f]{64})`},
+	} {
+		got := extractMK(regexp.MustCompile(p.mkRe))
+		want := pin("composite "+p.label, yamllint, p.actRe)
+		if got != want {
+			t.Errorf("Makefile %s drift: %s, setup-yamllint pins %s; bump both together", p.label, got, want)
+		}
+	}
+	// A Dependabot docker entry for a directory with no Dockerfile*
+	// file never fires (build-minikube-modules.sh writes its builder
+	// Dockerfile to a temp dir): pin the inline ubuntu digest here
+	// instead, and forbid a dead /scripts entry from returning.
+	dep := readRepoFile(t, ".github/dependabot.yml")
+	if strings.Contains(dep, "directory: /scripts") {
+		t.Error("dependabot.yml: /scripts docker entry can never fire (no Dockerfile* under scripts/); the inline ubuntu pin is covered here")
+	}
+	mods := readRepoFile(t, "scripts/build-minikube-modules.sh")
+	if !regexp.MustCompile(`FROM ubuntu:24\.04@sha256:[0-9a-f]{64} AS toolchain`).MatchString(mods) {
+		t.Error("build-minikube-modules.sh: inline ubuntu base must stay digest-pinned (Dependabot cannot bump it)")
+	}
+	// The Makefile vuln target's install line duplicates the
+	// govulncheck commit the composite pins; compare them the same
+	// way, or a bump in one leaves `make vuln` installing a stale
+	// commit while CI scans at the new one.
+	govCommit := regexp.MustCompile(`govulncheck@([0-9a-f]{40})`).FindStringSubmatch(mk)
+	govAction := regexp.MustCompile(`GOVULNCHECK_COMMIT="([0-9a-f]{40})"`).FindStringSubmatch(readRepoFile(t, ".github/actions/govulncheck/action.yml"))
+	if govCommit == nil || govAction == nil {
+		t.Error("govulncheck commit pin missing in Makefile vuln target or govulncheck action")
+	} else if govCommit[1] != govAction[1] {
+		t.Errorf("govulncheck commit drift: Makefile installs %s, action pins %s; bump both together", govCommit[1], govAction[1])
+	}
 }
 
 // TestE2EFetchesArePinned requires the e2e/minikube harnesses to pin
