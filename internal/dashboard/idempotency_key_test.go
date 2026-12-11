@@ -14,16 +14,6 @@ import (
 // migration -- including after the first has finished, when the plain
 // isMigrating guard no longer applies. The same key with a different
 // request is a client bug and must be rejected, not silently replayed.
-func migrateReqWithKey(formBody, key string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(http.MethodPost, "/api/migrate", strings.NewReader(formBody))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	if key != "" {
-		req.Header.Set("Idempotency-Key", key)
-	}
-	w := httptest.NewRecorder()
-	return w
-}
-
 func doMigrateKey(t *testing.T, app *App, formBody, key string) (*httptest.ResponseRecorder, string) {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodPost, "/api/migrate", strings.NewReader(formBody))
