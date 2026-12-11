@@ -13,6 +13,9 @@ import (
 // the NFC-normalized path, so the hash fast-path hits).
 func TestWatcherScanNFDThenNFCOffersOnce(t *testing.T) {
 	// Not parallel: fOffered is package-global and other parallel tests offer too.
+	// The fOffered delta below reads a process-global counter every
+	// other factory test increments, so a parallel neighbour's offers
+	// would read as this test's re-offer.
 	dir := t.TempDir()
 	srv := NewServer()
 	watcher := NewWatcher(dir, srv)
