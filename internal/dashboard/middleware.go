@@ -60,10 +60,24 @@ func requestLogger(next http.Handler) http.Handler {
 
 // requestLogger is the App-scoped production handler: IDs come from
 // the App's injected source (generateID unless a replay scripts it)
-// and durations from the wall clock. Existing tests keep calling
-// the package-level requestLogger above.
+// and durations from App.clockOrReal (time.Now in production, the
+// scripted reading in a replay), so a replayed App stamps byte-identical
+// durations and slow-request decisions instead of escaping App.clock.
+// Tolerating a nil App receiver keeps zero-value wiring working.
+// Existing tests keep calling the package-level requestLogger above.
 func (a *App) requestLogger(next http.Handler) http.Handler {
-	return requestLoggerWithClock(next, time.Now, a.newID)
+	clock := time.Now
+	if a != nil {
+		clock = a.clockOrReal
+	}
+	// a.newID tolerates a nil receiver via the zero-value path only when
+	// a is non-nil; a nil App falls back to generateID through newID on
+	// a zero App.
+	newID := generateID
+	if a != nil {
+		newID = a.newID
+	}
+	return requestLoggerWithClock(next, clock, newID)
 }
 
 // responseWriter wraps http.ResponseWriter to capture the status code and
