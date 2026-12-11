@@ -272,6 +272,11 @@ echo ""
 echo "=== Step 4: Deploy test pod ==="
 
 echo ">>> Creating kata-test pod..."
+# nginx:alpine is a floating tag; pin the index digest fetched from the
+# docker-library repo-info for the alpine variant (bump both together).
+# Security context mirrors demo/nginx-kata.yaml: nginx writes its pid,
+# temp bodies and cache under /var/cache/nginx, so the root filesystem
+# stays writable; every unused capability is dropped instead.
 kubectl --context "${PROFILE}" apply -f - <<'EOF'
 apiVersion: v1
 kind: Pod
@@ -281,7 +286,21 @@ spec:
   runtimeClassName: kata-qemu
   containers:
   - name: nginx
-    image: nginx:alpine
+    image: nginx@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        cpu: 200m
+        memory: 64Mi
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: ["ALL"]
+        add: ["CHOWN", "NET_BIND_SERVICE", "SETGID", "SETUID"]
+      seccompProfile:
+        type: RuntimeDefault
 EOF
 
 echo ">>> Waiting for kata-test pod to be ready (up to 300s)..."

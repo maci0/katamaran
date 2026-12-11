@@ -34,6 +34,7 @@ var crdGroupKinds = map[string]bool{
 	"apiextensions.k8s.io":  true, // the CustomResourceDefinition kind itself
 	"monitoring.coreos.com": true, // ServiceMonitor, needs a Prometheus Operator
 	"katamaran.io":          true, // Migration, defined by config/crd/migration.yaml
+	"kind.x-k8s.io":         true, // kind cluster configs under scripts/manifests
 }
 
 func repoRoot(t *testing.T) string {
@@ -58,6 +59,11 @@ func repoRoot(t *testing.T) string {
 // pointed at. The orchestrator's Job templates are included: they are
 // rendered with ${VAR} placeholders, but the placeholders are string
 // substitutions, so the surrounding document still has to be valid.
+// scripts/manifests is included so the e2e/sweep test pods get the same
+// decode checks as the install manifests; their ${VAR} placeholders
+// (see nfs-server.yaml) are string substitutions, so they decode the same
+// way. The kind configs under scripts/manifests are not API objects and
+// stay out via the kind filter in decodeAll's callers.
 func manifestFiles(t *testing.T) []string {
 	t.Helper()
 	root := repoRoot(t)
@@ -67,6 +73,7 @@ func manifestFiles(t *testing.T) []string {
 		"config/crd",
 		"demo",
 		"internal/orchestrator/templates",
+		"scripts/manifests",
 	} {
 		entries, err := os.ReadDir(filepath.Join(root, dir))
 		if err != nil {

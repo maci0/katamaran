@@ -16,7 +16,10 @@ spec:
   nodeName: katamaran-demo
   containers:
   - name: nginx
-    image: nginx:alpine
+    # Pinned by index digest (docker-library repo-info, nginx:alpine);
+    # a floating tag would let a routine re-pull change the demo image
+    # under a running tutorial with no commit saying so.
+    image: nginx@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae
     ports:
     - containerPort: 80
     # The NodePort Service below routes straight at this container, so a

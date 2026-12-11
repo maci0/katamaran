@@ -217,7 +217,7 @@ The script:
 1. Starts a minikube cluster (KVM2 driver, containerd)
 2. Installs Kata Containers via `kata-deploy` Helm chart
 3. Enables the extra QMP monitor socket in the Kata configuration
-4. Deploys an `nginx:alpine` pod with `runtimeClassName: kata-qemu`
+4. Deploys an `nginx` pod (pinned by index digest) with `runtimeClassName: kata-qemu`
 5. Copies katamaran into the minikube node
 6. Locates the Kata QMP socket and runs katamaran in dest mode to validate the QMP handshake
 7. Tests CLI behavior (invalid mode, usage output)

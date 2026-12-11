@@ -501,21 +501,9 @@ fi
 
 log "Deploying source pod on Node 1..."
 kubectl --context "${CTX}" delete pod kata-src --ignore-not-found --force --grace-period=0
-cat <<EOFPOD | kubectl --context "${CTX}" apply -f -
-apiVersion: v1
-kind: Pod
-metadata:
-  name: kata-src
-  labels:
-    app: ping-target
-spec:
-  runtimeClassName: kata-qemu
-  nodeSelector:
-    katamaran-role: source
-  containers:
-  - name: pause
-    image: registry.k8s.io/pause:3.9
-EOFPOD
+# Same hardened manifest scripts/sweep.sh applies; pause ships no USER, so
+# an inline copy without the securityContext floor runs it as root.
+kubectl --context "${CTX}" apply -f "${SCRIPT_DIR}/manifests/pod-src.yaml"
 SRC_POD_TIMEOUT=300s
 if [[ "${TCG}" == "true" ]]; then SRC_POD_TIMEOUT=600s; fi
 if ! kubectl --context "${CTX}" wait --for=condition=Ready pod/kata-src --timeout="${SRC_POD_TIMEOUT}"; then
@@ -578,18 +566,7 @@ log "Deploying helper pod on Node 2 for destination network namespace..."
 # network namespace with a routable pod IP, then run the destination QEMU
 # inside that namespace.
 kubectl --context "${CTX}" delete pod mig-helper --ignore-not-found --force --grace-period=0 2>/dev/null || true
-cat <<EOFPOD | kubectl --context "${CTX}" apply -f -
-apiVersion: v1
-kind: Pod
-metadata:
-  name: mig-helper
-spec:
-  nodeSelector:
-    katamaran-role: dest
-  containers:
-  - name: pause
-    image: registry.k8s.io/pause:3.9
-EOFPOD
+kubectl --context "${CTX}" apply -f "${SCRIPT_DIR}/manifests/pod-dest.yaml"
 if ! kubectl --context "${CTX}" wait --for=condition=Ready pod/mig-helper --timeout=120s; then
     error "Helper pod failed to become Ready."
     exit 1
