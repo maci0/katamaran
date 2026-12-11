@@ -363,6 +363,20 @@ func writeShimLog(f *os.File, maxBytes int64, record []byte) (err error) {
 	if !utf8.Valid(record) {
 		record = []byte(strings.ToValidUTF8(string(record), "\uFFFD"))
 	}
+	// Enforce the bound last. The cut can land inside a multi-byte
+	// sequence, leaving the kept window starting on a continuation byte
+	// (or a lead byte whose continuation was cut off); drop the partial
+	// head, re-sanitize any remainder, and repeat until within bound so
+	// shim.log stays decodable and bounded.
+	for int64(len(record)) > maxBytes {
+		record = record[int64(len(record))-maxBytes:]
+		for len(record) > 0 && !utf8.RuneStart(record[0]) {
+			record = record[1:]
+		}
+		if !utf8.Valid(record) {
+			record = []byte(strings.ToValidUTF8(string(record), "\uFFFD"))
+		}
+	}
 	// Residual invalid bytes (e.g. a lone 0xff) would make the whole
 	// file fail utf8.Valid. After sanitize-first above this is defensive:
 	// re-apply bound by dropping leading runes if expansion left record

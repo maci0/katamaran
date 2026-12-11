@@ -27,12 +27,16 @@ package orchestrator
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"golang.org/x/text/unicode/norm"
 
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/validation"
+
+	"github.com/maci0/katamaran/internal/migration"
 )
 
 // Orchestrator runs a single live migration to completion.
@@ -160,6 +164,37 @@ func sourcePodNamespaceLabelValue(req Request) string {
 		return ""
 	}
 	return labelValueOrEmpty(norm.NFC.String(req.SourcePod.Namespace))
+}
+
+// SourceQMPLabel tags Jobs of a legacy-mode migration with a digest of the
+// source VM's identity (SourceNode + resolved QMP socket + VMIP). Legacy
+// mode has no SourcePod to key the in-flight guard on, so without this a
+// duplicated Apply (dashboard retry, CR re-dispatch after a lost status
+// patch) mints a second migration ID and creates a second set of Jobs
+// against the same live VM. The digest keeps the raw socket path and IP
+// out of a label while making the same VM collide and different VMs not.
+const SourceQMPLabel = "katamaran.io/source-qmp"
+
+// sourceQMPLabelValue returns the SourceQMPLabel value for req, or "" when
+// req is not legacy mode, has no VMIP, or the digest is somehow not a valid
+// label value (a 32-char hex prefix always is). Legacy mode defaults an
+// empty SourceQMP to DefaultQMPSocket in the source binary
+// (migration/config.go), so the dedup key uses that same resolution: two
+// requests differing only in explicit-vs-default socket are one VM.
+func sourceQMPLabelValue(req Request) string {
+	if req.SourcePod != nil || req.VMIP == "" {
+		return ""
+	}
+	qmp := req.SourceQMP
+	if qmp == "" {
+		qmp = migration.DefaultQMPSocket
+	}
+	sum := sha256.Sum256([]byte(norm.NFC.String(req.SourceNode) + "\x00" + norm.NFC.String(qmp) + "\x00" + norm.NFC.String(req.VMIP)))
+	v := hex.EncodeToString(sum[:16])
+	if len(validation.IsValidLabelValue(v)) > 0 {
+		return ""
+	}
+	return v
 }
 
 // DrainInBackground consumes ch until it closes. Callers that abandon a

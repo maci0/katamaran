@@ -103,6 +103,19 @@ func NewServer() *Server {
 func (s *Server) OfferVM(state MigrationState) {
 	droppedID := ""
 	s.mu.Lock()
+	// A re-offer of a VM already queued is a duplicate delivery (watcher
+	// rescan after a lost stat), not a second VM: one migrated QEMU can
+	// be adopted once. Queueing it twice would hand the same QEMUPid to
+	// two shims.
+	if state.ID != "" {
+		for _, q := range s.queue {
+			if q.ID == state.ID {
+				s.mu.Unlock()
+				slog.Info("Duplicate VM offer ignored", "id", state.ID, "qemu_pid", state.QEMUPid)
+				return
+			}
+		}
+	}
 	if len(s.queue) >= maxQueuedVMs {
 		// Zero the dropped slot before re-slicing so its ID string is not
 		// retained by the underlying array.

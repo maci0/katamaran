@@ -52,3 +52,20 @@ spec:
         drop: ["ALL"]
       seccompProfile:
         type: RuntimeDefault
+    # pause has no HTTP or port surface; exec=true is the probe floor
+    # the probe check requires and proves the process is alive.
+    startupProbe:
+      exec:
+        command: ["true"]
+      periodSeconds: 5
+      failureThreshold: 24
+    livenessProbe:
+      exec:
+        command: ["true"]
+      periodSeconds: 10
+      failureThreshold: 3
+    readinessProbe:
+      exec:
+        command: ["true"]
+      periodSeconds: 5
+      failureThreshold: 3

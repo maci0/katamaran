@@ -46,6 +46,11 @@ func stampSourcePod(job *batchv1.Job, req Request) {
 	if v := sourcePodNamespaceLabelValue(req); v != "" {
 		job.Labels[SourcePodNamespaceLabel] = v
 	}
+	// Legacy mode has no source pod; stamp the VM digest instead so the
+	// in-flight guard below can dedup a duplicated legacy Apply.
+	if v := sourceQMPLabelValue(req); v != "" {
+		job.Labels[SourceQMPLabel] = v
+	}
 }
 
 // createUnlessInFlight creates job unless a migration for req.SourcePod is
@@ -117,9 +122,18 @@ func (n *native) createDestJobIfAbsent(ctx context.Context, job *batchv1.Job) (b
 // by an earlier leader those goroutines are gone and Watch(id) would fail,
 // and when it is still live startRun is a no-op.
 func (n *native) joinInFlight(id MigrationID, req Request) MigrationID {
-	slog.Info("Migration already in flight for source pod; joining the running migration", "migration_id", id, "source_pod", req.SourcePod.Namespace+"/"+req.SourcePod.Name, "namespace", n.namespace)
+	slog.Info("Migration already in flight for source pod; joining the running migration", "migration_id", id, "source_pod", sourcePodString(req), "namespace", n.namespace)
 	n.startRun(id, SourceJobName(id), DestJobName(id), req, nil, nil)
 	return id
+}
+
+// sourcePodString renders the source identity for logs. joinInFlight can be
+// reached from a legacy-mode duplicate, where SourcePod is nil.
+func sourcePodString(req Request) string {
+	if req.SourcePod == nil {
+		return "legacy:" + req.VMIP
+	}
+	return req.SourcePod.Namespace + "/" + req.SourcePod.Name
 }
 
 // inflightForSourcePod reports the ID of a still-running migration for
@@ -138,10 +152,19 @@ func (n *native) joinInFlight(id MigrationID, req Request) MigrationID {
 func (n *native) inflightForSourcePod(ctx context.Context, req Request) (MigrationID, bool, error) {
 	podName := sourcePodLabelValue(req)
 	podNamespace := sourcePodNamespaceLabelValue(req)
-	if podName == "" || podNamespace == "" {
+	qmpDigest := sourceQMPLabelValue(req)
+	if (podName == "" || podNamespace == "") && qmpDigest == "" {
 		return "", false, nil
 	}
-	selector := SourcePodLabel + "=" + podName + "," + SourcePodNamespaceLabel + "=" + podNamespace
+	// Pod mode matches on the pod pair; legacy mode matches on the VM
+	// digest alone (a legacy Job never carries pod labels and a pod-mode
+	// Job never carries the digest, so the two selectors cannot cross).
+	var selector string
+	if qmpDigest != "" {
+		selector = SourceQMPLabel + "=" + qmpDigest
+	} else {
+		selector = SourcePodLabel + "=" + podName + "," + SourcePodNamespaceLabel + "=" + podNamespace
+	}
 	jobs, err := n.client.BatchV1().Jobs(n.namespace).List(ctx, metav1.ListOptions{
 		LabelSelector:   selector,
 		ResourceVersion: "0",
