@@ -21,6 +21,23 @@ workflow refuses to publish a tag that has no section below.
   migration-meta watcher; the cmdline harness found and fixed bare-token
   sanitization bypasses, `readonly=` surviving on non-drive flags, and
   inherited-fd keys surviving outside `-netdev`/`-device`.
+- Controller and factory observability: `katamaran-mgr` `/metrics` gains
+  `katamaran_migrations_results_total{outcome}`,
+  `katamaran_migrations_duration_ms_total` and
+  `katamaran_migrations_duration_ms_bucket_total{bucket}`, and the
+  `katamaran_migrations_worker_busy` /
+  `katamaran_migrations_worker_saturated_total` worker-pool series behind
+  the 32-concurrent-migration cap (migrations past the cap wait for the
+  next reconcile tick; none are dropped). `katamaran-factory` counts
+  offered/served/dropped VMs, empty-queue fallbacks, unavailable VMConfig
+  responses, and watcher scan errors/panics, logged at shutdown.
+- `deploy/monitoring.yaml` gains a `PrometheusRule` with mgr and dashboard
+  alerts (webhook fail-open, migrations failing, terminal status patch
+  lost, worker saturation/panics, readiness and reconcile errors, and
+  dashboard 5xx/watch failures). Applying that file requires a
+  Prometheus Operator, like the ServiceMonitors it already carried.
+- `warning` is accepted as an alias for the `warn` log level, in
+  `--log-level` and in a Migration's `spec.logLevel`.
 
 ### Breaking changes
 
@@ -59,6 +76,16 @@ workflow refuses to publish a tag that has no section below.
   with `Error: unexpected arguments` when followed by stray positional
   arguments, instead of printing help/version and exiting 0. Drop the stray
   arguments.
+- Structured-log keys renamed on every binary that calls
+  `logging.SetupLogger`: JSON entries now use `@timestamp`, `log.level`,
+  and `message`; the previous `time`/`level`/`msg` keys are no longer
+  emitted. Text mode renames the same keys to
+  `@timestamp=`/`log.level=`/`message=`. Update log queries that filter
+  on the old keys.
+- The controller now bounds concurrent migrations at 32 and rejects
+  orchestrator requests whose `destIP`/`vmIP` address families differ or
+  whose `tapIface`/`tapNetns` values fail the destination binary's own
+  validation, instead of starting a Job that fails after submission.
 
 - Container-native hardening: adoption pods (pause ships no USER) now carry a
   non-root securityContext and resource requests/limits; the DaemonSet factory
@@ -75,11 +102,6 @@ workflow refuses to publish a tag that has no section below.
   exists but no orchestrator is configured (or the destination lookup fails),
   instead of the previous 400; and 404 (not 400) naming the
   pod/node when the source pod or destination node does not exist.
-- Dashboard JSON log entries now use `@timestamp`, `log.level`, and `message`;
-  the previous `time`/`level`/`msg` keys are no longer emitted. Text mode
-  renames the same keys to `@timestamp=`/`log.level=`/`message=`. Update log
-  queries that filter on the old keys. This applies to every binary that
-  calls `logging.SetupLogger`, not only the dashboard.
 - `katamaran_migrations_failed_total` now counts every migration that reaches
   a terminal failed phase, including watch-lost migrations the controller
   marks failed itself; it previously undercounted those.
