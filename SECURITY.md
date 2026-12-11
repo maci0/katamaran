@@ -48,9 +48,9 @@ own workload, and anything needing physical access to a node.
 These are operator choices, not project defaults, and they are what the
 threat model's severity ratings are stated against:
 
-- The dashboard has no authentication of its own; an empty
-  `KATAMARAN_ALLOWED_NAMESPACES` means every namespace
-  (`internal/dashboard/authorization.go:39`). `deploy/dashboard.yaml`
+- The dashboard has no authentication of its own; an unset
+  `KATAMARAN_ALLOWED_NAMESPACES` means every namespace, while a
+  set-but-empty value fails startup (`internal/dashboard/authorization.go:39`). `deploy/dashboard.yaml`
   defines no Service, so applying it alone publishes nothing beyond the
   pod network. The separate opt-in `deploy/metrics-services.yaml`
   (`deploy/metrics-services.yaml:43`), also applied by
@@ -61,7 +61,7 @@ threat model's severity ratings are stated against:
   applying that Service (or deleting it); the `dashboard.yaml`-only
   install already has that shape.
 - `KATAMARAN_MIGRATION_IMAGE` is expected to be set to a trusted image
-  (`README.md:844` says "prefer a digest"); the shipped manifests use
+  (`README.md:850` says "prefer a digest"); the shipped manifests use
   mutable `localhost/*:dev` tags with `imagePullPolicy: IfNotPresent`
   (`deploy/dashboard.yaml:142`, `deploy/manager.yaml:213`, and the
   `${IMAGE}` Jobs at `internal/orchestrator/templates/job-source.yaml:62`,
