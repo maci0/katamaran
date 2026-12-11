@@ -47,6 +47,15 @@ const cmdlineStreamTTL = time.Minute
 // pod may not have started when the dest comes up.
 const cmdlineFetchTimeout = 5 * time.Minute
 
+// vmConfigFetchTimeout bounds the one-shot fetchVMConfigFromPodLog scan.
+// Sibling fetchCmdlineFromPodLog bounds its followed stream by
+// cmdlineStreamTTL; the one-shot path previously inherited only the
+// caller's ctx, so a stalled apiserver/kubelet proxy hung writeMigrationMeta
+// (and RunDestination) until the Job deadline with no error. One minute
+// matches cmdlineStreamTTL: the marker burst is at source startup, already
+// long past by meta-write time, so one bounded scan suffices.
+const vmConfigFetchTimeout = cmdlineStreamTTL
+
 // cmdlineFetchRetryInterval is the pause between followed-stream attempts
 // in fetchCmdlineFromPodLog (pod not up yet, stream ended marker-less, or
 // cmdlineStreamTTL expired on a stalled stream).
@@ -305,12 +314,18 @@ func fetchVMConfigFromPodLog(ctx context.Context, ref string) (vmConfig, agentCo
 		slog.Warn("Cannot build pod-log client for VMConfig fetch", "ref", ref, "error", err)
 		return nil, nil
 	}
+	// Bound the scan like fetchCmdlineFromPodLog bounds its stream: a
+	// caller ctx with no deadline (tests, future callers) must not hang
+	// writeMigrationMeta on a stalled proxy until the Job deadline. A
+	// sooner caller deadline wins via WithTimeout semantics.
+	ctx, cancel := context.WithTimeout(ctx, vmConfigFetchTimeout)
+	defer cancel()
 
 	// A fetch error does not discard markers the scan did recover; decode()
 	// below turns each absent or malformed marker into a nil slice.
 	markers, _, err := scanPodLogMarkers(ctx, pc.client, pc.endpoint, pc.token, migcontract.VMConfigB64Marker, migcontract.AgentConfigB64Marker)
 	if err != nil {
-		slog.Warn("Failed to fetch source pod log for VMConfig", "error", err)
+		slog.Warn("Failed to fetch source pod log for VMConfig", "ref", ref, "error", err)
 	}
 
 	return decodePodLogVMConfigMarkers(markers)

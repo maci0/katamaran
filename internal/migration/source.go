@@ -312,13 +312,23 @@ func RunSource(ctx context.Context, cfg SourceConfig) error {
 		// mirrored drives; waitForStorageSync below still validates
 		// every job it waits on (present, not terminal-failed).
 		existingMirrors := make(map[string]bool, len(cfg.DriveIDs))
+		// The probe is advisory (a rerun skips already-mirrored drives by
+		// reissuing drive-mirror), but a failed/decode-error probe must not
+		// stay silent: without a log line a rerun that re-enters drive-mirror
+		// on a device already mirroring, and then fails with QEMU's
+		// duplicate-job error, has no trace of why the probe missed the
+		// running job. Log at Warn with drive ids; fallback unchanged.
 		if raw, qerr := client.Execute(ctx, "query-block-jobs", nil); qerr == nil {
 			var jobs []qmp.BlockJobInfo
 			if jerr := json.Unmarshal(raw, &jobs); jerr == nil {
 				for _, job := range jobs {
 					existingMirrors[job.Device] = true
 				}
+			} else {
+				slog.Warn("Cannot decode query-block-jobs probe for existing mirrors; will attempt drive-mirror for all drives", "drive_ids", cfg.DriveIDs, "error", jerr)
 			}
+		} else {
+			slog.Warn("query-block-jobs probe for existing mirrors failed; will attempt drive-mirror for all drives", "drive_ids", cfg.DriveIDs, "error", qerr)
 		}
 		for _, driveID := range cfg.DriveIDs {
 			jobID := "mirror-" + driveID

@@ -710,8 +710,15 @@ func lookupPodIPOnce(ctx context.Context, client *http.Client, endpoint, token s
 	}()
 
 	if resp.StatusCode/100 != 2 {
-		// Read a little of the body to surface a useful error.
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		// Read a little of the body to surface a useful error. A read
+		// failure must not mask the status: keep the status as the error
+		// and name the read failure, so a truncated apiserver error body
+		// (the common 404-before-pod-registered case) still reports why
+		// its detail is missing instead of an empty suffix.
+		body, rerr := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		if rerr != nil {
+			return "", fmt.Errorf("apiserver returned %s (reading error body failed: %v)", resp.Status, rerr)
+		}
 		return "", fmt.Errorf("apiserver returned %s: %s", resp.Status, strings.TrimSpace(string(body)))
 	}
 
