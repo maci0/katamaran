@@ -473,17 +473,27 @@ type inClusterAPIClient struct {
 }
 
 // sharedInClusterAPIClient memoizes the in-cluster client per (tokenPath,
-// caPath) pair. LookupPodIP and the pod-log fetches run per migration (and
-// pod-log fetch retries for minutes); rebuilding re-reads the SA token/CA
-// files, re-parses the CA pool, and discards the Transport idle connections
-// so every attempt pays a fresh TLS handshake. The SA mount is static for a
-// pod life, so caching is safe; tests that repoint the paths key off the
-// pair and get a fresh client.
+// caPath) pair plus current token content. LookupPodIP and the pod-log
+// fetches run per migration (and pod-log fetch retries for minutes);
+// rebuilding on every call re-reads the SA token/CA files, re-parses the
+// CA pool, and discards the Transport idle connections so every attempt
+// pays a fresh TLS handshake. The CA bundle is static for a pod's life,
+// but the projected token rotates in place, so the memo also re-reads
+// the token file and rebuilds when its content changes; tests that
+// repoint the paths key off the pair and get a fresh client.
 var (
 	cachedInClusterMu     sync.Mutex
 	cachedInClusterClient *inClusterAPIClient
 	cachedInClusterToken  string
 	cachedInClusterCA     string
+	// cachedInClusterTokenBytes is the token content the cached client was
+	// built from. Projected SA tokens rotate in place (same path, ~1h
+	// lifetime, kubelet rewrites the file), so keying the memo only on
+	// (tokenPath, caPath) serves the revoked token until restart and every
+	// apiserver call 401s. Re-reading and comparing content each reuse
+	// keeps one client (one Transport) while noticing rotation; a cheap
+	// read, not a TLS rebuild.
+	cachedInClusterTokenBytes []byte
 )
 
 // sharedInClusterAPIClient returns the memoized client for the current
@@ -493,16 +503,27 @@ func sharedInClusterAPIClient() (*inClusterAPIClient, error) {
 	cachedInClusterMu.Lock()
 	defer cachedInClusterMu.Unlock()
 	if cachedInClusterClient != nil && cachedInClusterToken == tokenPath && cachedInClusterCA == caPath {
-		return cachedInClusterClient, nil
+		// Token may have rotated in place since the client was built.
+		// A read error here is not fatal: serve the cached token rather
+		// than failing a call the cached client could still complete
+		// (kubelet swaps are atomic enough that a transient read miss
+		// self-heals next call).
+		if cur, rerr := os.ReadFile(tokenPath); rerr == nil && !bytes.Equal(bytes.TrimSpace(cur), cachedInClusterTokenBytes) {
+			// Rotated: fall through to rebuild with the fresh token.
+		} else {
+			return cachedInClusterClient, nil
+		}
 	}
 	client, err := newInClusterAPIClient()
 	if err != nil {
 		cachedInClusterClient = nil
+		cachedInClusterTokenBytes = nil
 		return nil, err
 	}
 	cachedInClusterClient = client
 	cachedInClusterToken = tokenPath
 	cachedInClusterCA = caPath
+	cachedInClusterTokenBytes = []byte(client.token)
 	return client, nil
 }
 

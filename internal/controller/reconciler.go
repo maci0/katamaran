@@ -107,6 +107,16 @@ var migrationProgress sync.Map // map[string]MigrationProgressEntry
 // Reconciler.mu (never taken here) or block the /metrics Range for long.
 var migrationProgressMu sync.Mutex
 
+// migrationProgressDone tombstones ids whose dispatch/recover goroutine
+// has exited (guarded by migrationProgressMu). A late update after that
+// goroutine's Delete would otherwise resurrect the entry with no deleter.
+// Bounded: cleared wholesale past maxProgressTombstones; a cleared id is
+// dead beyond any in-flight update (channel drained before exit), and
+// orchestrator ids are never reused, so no live migration is affected.
+var migrationProgressDone = map[string]struct{}{}
+
+const maxProgressTombstones = 4096
+
 // MigrationProgressEntry holds per-migration metrics for Prometheus export.
 type MigrationProgressEntry struct {
 	Phase             string
@@ -127,6 +137,18 @@ func updateProgressMetrics(u orchestrator.StatusUpdate) {
 	var e MigrationProgressEntry
 	if v, ok := migrationProgress.Load(id); ok {
 		e = v.(MigrationProgressEntry)
+	} else if _, done := migrationProgressDone[id]; done {
+		// A dispatch/recover goroutine already exited and deleted this
+		// id (its defer releases the same mutex, so the Delete and this
+		// check cannot interleave). A late update racing that exit —
+		// e.g. drained from the shared updates channel — would
+		// otherwise Store a fresh entry with no owner left to delete
+		// it, pinning a stale /metrics series for the process life.
+		// IDs are never reused (crypto-rand orchestrator ids), so a
+		// tombstone can never block a legit later migration. Bounded
+		// by the same workers cap as live entries: tombstones are
+		// pruned when the count would exceed it (see below).
+		return
 	}
 	e.Phase = string(u.Phase)
 	if u.RAMTransferred > 0 {
@@ -145,6 +167,23 @@ func updateProgressMetrics(u orchestrator.StatusUpdate) {
 		e.RTTMS = u.RTTMS
 	}
 	migrationProgress.Store(id, e)
+}
+
+// deleteMigrationProgress removes a finished migration's entry and
+// tombstones its id so a late update cannot resurrect it (see
+// migrationProgressDone). Takes migrationProgressMu so the
+// Delete+tombstone are atomic against updateProgressMetrics' RMW.
+func deleteMigrationProgress(id string) {
+	if id == "" {
+		return
+	}
+	migrationProgressMu.Lock()
+	migrationProgress.Delete(id)
+	if len(migrationProgressDone) >= maxProgressTombstones {
+		clear(migrationProgressDone)
+	}
+	migrationProgressDone[id] = struct{}{}
+	migrationProgressMu.Unlock()
 }
 
 // MigrationProgressSnapshot returns a point-in-time copy of all tracked
@@ -609,7 +648,7 @@ func (r *Reconciler) dispatch(ctx context.Context, key types.NamespacedName, obj
 		return
 	}
 	mDispatched.Add(1)
-	defer migrationProgress.Delete(string(id))
+	defer deleteMigrationProgress(string(id))
 	slog.Info("Migration submitted", "migration", key.String(), "migration_id", id, "source_node", req.SourceNode, "dest_node", req.DestNode)
 	// This patch is the crash-recovery anchor: it persists status.migrationID
 	// + phase=Submitted, which routes a post-restart reconcile into recover()
@@ -877,7 +916,7 @@ func (r *Reconciler) recover(ctx context.Context, key types.NamespacedName, obj 
 	// path publishes the same gauges (see the loop below) but has no such
 	// defer, so every recovered migration would stay in the process-global
 	// map, and in the /metrics series, for the life of the controller.
-	defer migrationProgress.Delete(id)
+	defer deleteMigrationProgress(id)
 	slog.Info("Recovering in-flight Migration after controller restart", "migration", key.String(), "migration_id", id)
 
 	if r.Kube == nil {

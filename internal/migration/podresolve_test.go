@@ -383,6 +383,29 @@ func setupAPIServer(t *testing.T, handler http.HandlerFunc) *httptest.Server {
 	return srv
 }
 
+// TestSharedInClusterClient_TokenRotation pins in-place token rotation.
+func TestSharedInClusterClient_TokenRotation(t *testing.T) {
+	var got []string
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, r.Header.Get("Authorization"))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":{"podIP":"10.244.0.1"}}`))
+	}
+	setupAPIServer(t, handler)
+	if _, err := LookupPodIP(context.Background(), "myns", "mypod"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(tokenPath, []byte("rotated-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LookupPodIP(context.Background(), "myns", "mypod"); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[1] != "Bearer rotated-token" {
+		t.Fatalf("tokens=%v want rotated second", got)
+	}
+}
+
 func TestLookupPodIP_RetryUntilSuccess(t *testing.T) {
 	// Not t.Parallel(): this test mutates package-level vars (tokenPath,
 	// caPath, apiserverHost, lookupBackoffs) via setupAPIServer, and the
