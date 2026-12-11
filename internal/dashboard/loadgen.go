@@ -55,7 +55,6 @@ func safeDialContext(ctx context.Context, network, addr string) (net.Conn, error
 	return nil, lastErr
 }
 
-// stopLoadgen cancels the currently running load generator context, if any.
 func (a *App) stopLoadgen() {
 	a.loadgenMutex.Lock()
 	defer a.loadgenMutex.Unlock()
@@ -89,7 +88,6 @@ func (a *App) tryStartLoadgen(w http.ResponseWriter, r *http.Request, loadgenTyp
 	return ctx, true
 }
 
-// resetLoadgen clears the load generator state after its goroutine exits.
 func (a *App) resetLoadgen() {
 	a.loadgenMutex.Lock()
 	if a.loadgenCancel != nil {
@@ -101,7 +99,6 @@ func (a *App) resetLoadgen() {
 	a.loadgenMutex.Unlock()
 }
 
-// handleLoadgenStop processes a request to stop the currently running load generator.
 func (a *App) handleLoadgenStop(w http.ResponseWriter, r *http.Request) {
 	// The body carries no parameters, but it still has to clear the same
 	// content-type and size checks as the load generator start endpoints.

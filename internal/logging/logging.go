@@ -7,8 +7,7 @@ import (
 	"log/slog"
 )
 
-// parseLevel parses a log level string and returns the corresponding slog.Level.
-// Returns false if the level string is not recognized.
+// parseLevel returns false if s is not a recognized level.
 func parseLevel(s string) (slog.Level, bool) {
 	switch s {
 	case "debug":

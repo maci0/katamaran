@@ -558,14 +558,14 @@ func (r *Reconciler) dispatch(ctx context.Context, key types.NamespacedName, obj
 	} else {
 		slog.Error("Migration finished", attrs...)
 	}
-	r.handleMigrationOutcome(ctx, key, req, id, lastPhase)
+	r.handleMigrationOutcome(key, req, id, lastPhase)
 }
 
 // handleMigrationOutcome runs the post-terminal actions after the watch
 // loop ends: marking the source-pod controller as adoption-pending,
 // optional source-pod cleanup, and optional adoption-pod creation. All
 // steps are best-effort; failures are logged, never propagated.
-func (r *Reconciler) handleMigrationOutcome(ctx context.Context, key types.NamespacedName, req orchestrator.Request, id orchestrator.MigrationID, lastPhase string) {
+func (r *Reconciler) handleMigrationOutcome(key types.NamespacedName, req orchestrator.Request, id orchestrator.MigrationID, lastPhase string) {
 	if lastPhase != string(orchestrator.PhaseSucceeded) {
 		return
 	}
@@ -814,7 +814,7 @@ func (r *Reconciler) recover(ctx context.Context, key types.NamespacedName, obj 
 					slog.Warn("recover: specToRequest failed; skipping post-success cleanup/adoption", "migration", key, "migration_id", id, "error", sErr)
 					return
 				}
-				r.handleMigrationOutcome(jobCtx, key, req, orchestrator.MigrationID(id), string(orchestrator.PhaseSucceeded))
+				r.handleMigrationOutcome(key, req, orchestrator.MigrationID(id), string(orchestrator.PhaseSucceeded))
 				return
 			} else if cond == batchv1.JobFailed {
 				detail, attrs := jobFailureDetails(dest)

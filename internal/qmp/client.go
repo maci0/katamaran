@@ -134,12 +134,12 @@ func (c *Client) readLine() ([]byte, error) {
 	}
 }
 
-// interruptOnCancel returns a release func that unblocks pending IO on conn
+// interruptOnCancel returns a release func that unblocks pending IO
 // by collapsing its deadline to now as soon as ctx is cancelled, without
 // destroying the connection. The release func must be called before the
 // caller clears the deadline itself: it waits for an already-fired callback
 // so the two cannot race and undo the shortened deadline.
-func interruptOnCancel(ctx context.Context, conn net.Conn, setDeadline func(time.Time) error) func() {
+func interruptOnCancel(ctx context.Context, setDeadline func(time.Time) error) func() {
 	callbackDone := make(chan struct{})
 	stop := context.AfterFunc(ctx, func() {
 		_ = setDeadline(time.Now())
@@ -323,7 +323,7 @@ func (c *Client) execute(ctx context.Context, cmd string, args Args) (json.RawMe
 	}
 	defer func() { _ = conn.SetDeadline(time.Time{}) }()
 
-	release := interruptOnCancel(ctx, conn, conn.SetDeadline)
+	release := interruptOnCancel(ctx, conn.SetDeadline)
 	defer release()
 
 	cmdStart := time.Now()
@@ -425,7 +425,7 @@ func (c *Client) waitForEvent(ctx context.Context, eventName string, timeout tim
 	}
 	defer func() { _ = conn.SetReadDeadline(time.Time{}) }()
 
-	release := interruptOnCancel(ctx, conn, conn.SetReadDeadline)
+	release := interruptOnCancel(ctx, conn.SetReadDeadline)
 	defer release()
 
 	eventWaitStart := time.Now()
