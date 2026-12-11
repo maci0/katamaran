@@ -555,7 +555,12 @@ func TestRunSource_SharedStorage_HappyPath(t *testing.T) {
 		case "migrate":
 			return "{\"return\":{}}\n{\"event\":\"STOP\"}"
 		case "query-migrate":
-			polls.Add(1)
+			// First call is the rerun probe: a fresh source is not
+			// migrating, so migrate must still be issued. Later
+			// calls are waitForMigrationComplete seeing it done.
+			if polls.Add(1) == 1 {
+				return `{"return":{"status":"none"}}`
+			}
 			return `{"return":{"status":"completed","downtime":15,"total-time":1200,"setup-time":50,"ram":{"transferred":1000,"total":1000}}}`
 		default:
 			return `{"return":{}}`
@@ -573,8 +578,8 @@ func TestRunSource_SharedStorage_HappyPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunSource shared-storage happy path: %v", err)
 	}
-	if got := polls.Load(); got != 1 {
-		t.Fatalf("migration queries = %d, want 1", got)
+	if got := polls.Load(); got != 2 {
+		t.Fatalf("migration queries = %d, want 2 (rerun probe then completion poll)", got)
 	}
 	if want := migcontract.ResultMarker + "downtime_ms=15 total_time_ms=1200 ram_transferred=1000 ram_total=1000\n"; !strings.Contains(out.String(), want) {
 		t.Fatalf("output = %q, want result %q", out.String(), want)
@@ -714,6 +719,7 @@ func TestRunSource_NonShared_CommandArguments(t *testing.T) {
 	t.Parallel()
 
 	var blockJobProbes atomic.Int32
+	var migrateProbes atomic.Int32
 	sock, rec := startRecordingQMP(t, func(conn net.Conn, cmd recordedQMPCommand) string {
 		switch cmd.Execute {
 		case "query-block-jobs":
@@ -727,6 +733,12 @@ func TestRunSource_NonShared_CommandArguments(t *testing.T) {
 		case "migrate":
 			return `{"return":{}}` + "\n" + `{"event":"STOP"}`
 		case "query-migrate":
+			// First call is the rerun probe: a fresh source is not
+			// migrating, so migrate must still be issued. Later
+			// calls are waitForMigrationComplete seeing it done.
+			if migrateProbes.Add(1) == 1 {
+				return `{"return":{"status":"none"}}`
+			}
 			return `{"return":{"status":"completed","downtime":10,"total-time":800,"setup-time":30}}`
 		default:
 			return `{"return":{}}`
@@ -754,6 +766,9 @@ func TestRunSource_NonShared_CommandArguments(t *testing.T) {
 		"query-block-jobs",
 		"migrate-set-capabilities",
 		"migrate-set-parameters",
+		// The rerun probe's query-migrate precedes migrate here; the
+		// stub answers it "none" (fresh source), so migrate runs.
+		"query-migrate",
 		"migrate",
 		"query-migrate",
 		"block-job-cancel",
