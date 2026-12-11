@@ -24,7 +24,9 @@ func doMigrateKey(t *testing.T, app *App, formBody, key string) (*httptest.Respo
 	w := httptest.NewRecorder()
 	app.handleMigrate(w, req)
 	var body map[string]string
-	_ = json.Unmarshal(w.Body.Bytes(), &body)
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatalf("doMigrateKey: response body is not JSON (status=%d): %v (body=%s)", w.Code, err, w.Body.String())
+	}
 	return w, body["migration_id"]
 }
 

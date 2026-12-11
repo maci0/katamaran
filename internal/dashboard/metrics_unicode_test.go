@@ -38,7 +38,11 @@ func TestPromLabelValueEscapesOnlyPrometheusEscapes(t *testing.T) {
 // exposition line into a second (invalid) sample line.
 func TestWritePromMapMetricSanitizesKey(t *testing.T) {
 	t.Parallel()
-	m := expvar.NewMap("test_prom_unicode_outcome")
+	// Not expvar.NewMap: it publishes to the process-global registry and
+	// panics on a duplicate name, so a -count=N rerun (or a parallel
+	// sibling publishing the same name) crashes instead of testing. The
+	// zero Map is fully usable and nothing reads it back from expvar.
+	m := &expvar.Map{}
 	m.Add("bad\"key\ninjected", 1)
 	var b strings.Builder
 	writePromMapMetric(&b, "test_metric", "help", "outcome", m)

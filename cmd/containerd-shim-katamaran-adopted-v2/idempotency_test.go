@@ -76,4 +76,12 @@ func TestKill_AlreadyGoneConverges(t *testing.T) {
 			t.Fatalf("Kill rerun %d: %v", i, err)
 		}
 	}
+	// The no-pid path must stay a pure no-op: Kill recording an exit
+	// state here would make a later Create/Delete for a task that
+	// never started report a phantom exit.
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.qemuPid != 0 || s.exited {
+		t.Fatalf("Kill with no pid mutated state: qemuPid=%d exited=%v, want unset", s.qemuPid, s.exited)
+	}
 }

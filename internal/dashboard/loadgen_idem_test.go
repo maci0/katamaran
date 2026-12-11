@@ -3,6 +3,8 @@ package dashboard
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 )
@@ -56,6 +58,19 @@ func TestLoadgen_IdempotencyKeySemantics(t *testing.T) {
 // races the generation read below — a fast exit bumps loadgenGen via
 // resetLoadgen before the assert, reporting 2 for one claim.
 func TestLoadgen_ConcurrentDuplicateKeyClaimsOnce(t *testing.T) {
+	// Not parallel: t.Setenv(PATH) forbids it, and a process-wide PATH
+	// stub must not run beside parallel siblings (server_test.go's ping
+	// tests stay non-parallel for the same reason).
+	// Stub `ping` to stay alive until cancelled (mirroring the
+	// server_test.go ping precedents): the real binary can exit at
+	// once (e.g. no CAP_NET_RAW), and its worker's deferred
+	// resetLoadgen would bump loadgenGen and clear the running slot
+	// mid-race, letting a second claim through — a host-dependent flake.
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "ping"), []byte("#!/bin/sh\nexec sleep 30\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	app := &App{}
 	t.Cleanup(app.stopLoadgen)
 	const n = 16
