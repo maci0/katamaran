@@ -34,7 +34,7 @@ A web UI for orchestrating katamaran live migrations, visualizing ping latency (
 | Endpoint | Method | Description |
 |----------|--------|-------------|
 | `/healthz` | GET | Kubernetes liveness probe (lightweight, always returns 200 OK) |
-| `/readyz` | GET | Kubernetes readiness probe (returns 200 once a Native orchestrator is wired, 503 otherwise) |
+| `/readyz` | GET | Kubernetes readiness probe (returns 200 once a Native orchestrator is wired; otherwise 503 with the `{"error":"..."}` JSON envelope, like the mgr debug listener) |
 | `/` | GET | Dashboard frontend |
 | `/api/pods` | GET | List of `kata-qemu` pods: `[{namespace, name, node, pod_ip}]`, narrowed to `KATAMARAN_ALLOWED_NAMESPACES` when that variable is set. Backs the Source Pod and Dest Pod dropdowns. |
 | `/api/nodes` | GET | List of nodes labeled `katacontainers.io/kata-runtime=true`: `[{name, internal_ip}]`. Backs the Dest Node dropdown. |
@@ -77,6 +77,7 @@ Non-2xx responses:
 | `400` | Missing, unknown, or invalid form field |
 | `403` | Image is not the allowed migration image, or a pod namespace is outside `KATAMARAN_ALLOWED_NAMESPACES` |
 | `409` | A migration is already running; the body carries its `migration_id` |
+| `422` | An `Idempotency-Key` was reused for a different request (a different migration, or a different load-generator type/target) |
 | `413` | Body larger than 1 MB |
 | `415` | Body sent with a content type other than `application/x-www-form-urlencoded` |
 | `404` | Source pod or destination node named in the form does not exist |

@@ -236,7 +236,7 @@ func (a *App) writeLoadgenClaimOutcome(w http.ResponseWriter, r *http.Request, l
 		writeJSON(w, r, http.StatusAccepted, map[string]string{"message": loadgenTypeName(loadgenType) + " load generator already running", "target": target})
 	case loadgenKeyMismatch:
 		slog.Warn("Load generator request rejected: Idempotency-Key reused for a different start", "requested_type", loadgenType, "request_id", requestIDFromContext(r.Context()))
-		jsonError(w, r, "Idempotency-Key already used for a different load generator start", http.StatusUnprocessableEntity)
+		jsonError(w, r, "Idempotency-Key already used for a different load generator request", http.StatusUnprocessableEntity)
 	default: // loadgenConflict
 		a.loadgenMutex.Lock()
 		runningType := a.loadgenType

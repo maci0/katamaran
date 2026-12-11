@@ -481,23 +481,29 @@ func (a *App) handleReadyz(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(probeOKBody)
 }
 
-// readinessFailed answers 503, bumps the failure counter, and logs with
-// TransientLevel escalation. The probe beats every 10s, so a permanently
-// unwired orchestrator or a long apiserver outage must not log at one
-// level forever: Debug for the first failures, Warn on the 10th and every
-// 30th after (logging.TransientLevel), matching the mgr debug listener.
-// The counter advances on every failure regardless of the log level.
+// readinessFailed answers 503 in the shared {"error": ...} JSON
+// envelope (matching the mgr debug listener's /readyz errors), bumps
+// the failure counter, and logs with TransientLevel escalation. The
+// probe beats every 10s, so a permanently unwired orchestrator or a
+// long apiserver outage must not log at one level forever: Debug for
+// the first failures, Warn on the 10th and every 30th after
+// (logging.TransientLevel), matching the mgr debug listener. The
+// counter advances on every failure regardless of the log level. The
+// log keeps the detailed reason; the wire error is its generic
+// per-cause form, so raw apiserver error text never reaches clients.
 func (a *App) readinessFailed(w http.ResponseWriter, r *http.Request, reason string) {
 	dashboardReadinessFailuresTotal.Add(1)
 	n := int(a.readinessFailures.Add(1))
 	slog.Log(r.Context(), logging.TransientLevel(n), "Readiness check failed", "consecutive_failures", n, "error", reason)
 	// The 503 carries the shared JSON error envelope naming this
-	// failure's own reason, like mgr's /readyz (internal/mgr/probe_
-	// envelope_test.go) and every dashboard /api error — kubelet only
-	// reads the status code, but a human curling the probe learns
-	// whether wiring or the apiserver is down instead of one static
-	// text body for every cause.
-	jsonError(w, r, reason, http.StatusServiceUnavailable)
+	// failure's own generic cause, like mgr's /readyz (internal/mgr/
+	// probe_envelope_test.go) and every dashboard /api error —
+	// kubelet only reads the status code, but a human curling the
+	// probe learns whether wiring or the apiserver is down instead
+	// of one static text body for every cause. The ": <err>"
+	// suffix (raw apiserver error text) stays in the log only.
+	msg, _, _ := strings.Cut(reason, ": ")
+	jsonError(w, r, msg, http.StatusServiceUnavailable)
 }
 
 // counterSnapshot returns the current values of the lifetime migration
