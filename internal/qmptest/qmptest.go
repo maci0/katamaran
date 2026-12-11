@@ -1,15 +1,18 @@
 // Package qmptest provides shared test helpers for faking a QMP server.
 //
 // Used by both internal/qmp and internal/migration test suites to avoid
-// duplicating the fake server setup and QMP handshake logic.
+// duplicating the fake server setup and QMP handshake logic. The generic
+// short temp dir for socket paths lives in internal/testutil; callers
+// that only need a directory (no QMP fake) should use it directly.
 package qmptest
 
 import (
 	"net"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/maci0/katamaran/internal/testutil"
 )
 
 const (
@@ -24,26 +27,10 @@ const (
 	maxSocketPathLen = 100
 )
 
-// TempDir returns a short-lived directory suitable for holding a unix socket.
-// Darwin caps sockaddr_un.sun_path at 104 bytes and testing.T.TempDir lands
-// under /var/folders/... on macOS, which alone eats most of that budget, so
-// socket-bearing directories use a two-character os.MkdirTemp prefix instead.
-// Use it in place of t.TempDir() wherever the directory ends up in a socket
-// path; plain file trees can keep t.TempDir().
-func TempDir(t *testing.T) string {
-	t.Helper()
-	dir, err := os.MkdirTemp("", "kq")
-	if err != nil {
-		t.Fatalf("create socket dir: %v", err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	return dir
-}
-
 // StartFakeQMP creates a Unix listener that accepts one connection and runs handler.
 func StartFakeQMP(t *testing.T, handler func(conn net.Conn)) string {
 	t.Helper()
-	socketPath := filepath.Join(TempDir(t), socketName)
+	socketPath := filepath.Join(testutil.ShortTempDir(t), socketName)
 	if len(socketPath) >= maxSocketPathLen {
 		t.Fatalf("fake QMP socket path is %d bytes, over the %d-byte sun_path limit: %s",
 			len(socketPath), maxSocketPathLen, socketPath)

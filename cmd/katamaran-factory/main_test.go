@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"net"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -20,6 +19,7 @@ import (
 	"github.com/maci0/katamaran/internal/clispec"
 	"github.com/maci0/katamaran/internal/factory"
 	"github.com/maci0/katamaran/internal/factory/cachepb"
+	"github.com/maci0/katamaran/internal/testutil"
 )
 
 // TestRecoverUnaryInterceptor_PanicBecomesInternal pins the panic
@@ -135,13 +135,7 @@ func TestRunProbeCLIHealthyAndUnhealthy(t *testing.T) {
 	}
 
 	// Live factory on a temp Unix socket: probe must pass.
-	// Short MkdirTemp root, not t.TempDir(): Darwin's 104-byte sun_path
-	// cap rejects /var/folders/... paths (see qmptest.TempDir).
-	socketDir, err := os.MkdirTemp("", "kf")
-	if err != nil {
-		t.Fatalf("mkdir socket dir: %v", err)
-	}
-	t.Cleanup(func() { os.RemoveAll(socketDir) })
+	socketDir := testutil.ShortTempDir(t)
 	socket := filepath.Join(socketDir, "factory.sock")
 	lis, err := net.Listen("unix", socket)
 	if err != nil {

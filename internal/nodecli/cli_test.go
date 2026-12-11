@@ -1,4 +1,4 @@
-package katamaran
+package nodecli
 
 import (
 	"bytes"

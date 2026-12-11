@@ -11,7 +11,7 @@ import (
 
 	"github.com/maci0/katamaran/internal/buildinfo"
 	"github.com/maci0/katamaran/internal/qmp"
-	"github.com/maci0/katamaran/internal/qmptest"
+	"github.com/maci0/katamaran/internal/testutil"
 )
 
 func TestRunCancelledContextExits130(t *testing.T) {
@@ -207,9 +207,9 @@ type stubOptions struct {
 func serveStubQMP(t *testing.T, opts stubOptions, handle func(cmd string, args json.RawMessage) (string, bool)) string {
 	t.Helper()
 
-	// qmptest.TempDir, not t.TempDir(): Darwin's 104-byte sun_path cap
-	// rejects the /var/folders/... path t.TempDir() returns (see qmptest).
-	path := filepath.Join(qmptest.TempDir(t), "qmp.sock")
+	// testutil.ShortTempDir, not t.TempDir(): Darwin's 104-byte sun_path cap
+	// rejects the /var/folders/... path t.TempDir() returns (see testutil).
+	path := filepath.Join(testutil.ShortTempDir(t), "qmp.sock")
 	ln, err := net.Listen("unix", path)
 	if err != nil {
 		t.Fatalf("listen %s: %v", path, err)

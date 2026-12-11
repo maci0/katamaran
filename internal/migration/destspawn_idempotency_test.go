@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/maci0/katamaran/internal/qmptest"
+	"github.com/maci0/katamaran/internal/testutil"
 )
 
 // TestSpawnReplayedQEMU_RerunConverges pins run-twice safety: a second
@@ -16,7 +16,7 @@ import (
 // second virtiofsd+QEMU pair over the same sockets.
 func TestSpawnReplayedQEMU_RerunConverges(t *testing.T) {
 	// Not parallel: mutates package-level spawn/wait stubs and sandboxRoot.
-	tmpDir := qmptest.TempDir(t)
+	tmpDir := testutil.ShortTempDir(t)
 	srcSandboxRoot := filepath.Join(tmpDir, "vm")
 	srcSandboxDir := filepath.Join(srcSandboxRoot, "src-uuid")
 	if err := os.MkdirAll(srcSandboxDir, 0o755); err != nil {

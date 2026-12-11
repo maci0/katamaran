@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/maci0/katamaran/internal/qmp"
-	"github.com/maci0/katamaran/internal/qmptest"
+	"github.com/maci0/katamaran/internal/testutil"
 )
 
 // FuzzHasBlockdev drives arbitrary query-blockdev return bytes through the
@@ -41,7 +41,7 @@ func FuzzHasBlockdev(f *testing.F) {
 	f.Add(seeds[0], "", "")
 
 	f.Fuzz(func(t *testing.T, ret []byte, nodeName, file string) {
-		sock := filepath.Join(qmptest.TempDir(t), "qmp.sock")
+		sock := filepath.Join(testutil.ShortTempDir(t), "qmp.sock")
 		ln, err := net.Listen("unix", sock)
 		if err != nil {
 			t.Skipf("cannot create socket at %s: %v", sock, err)

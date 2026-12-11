@@ -109,7 +109,7 @@ Network listeners, all cleartext except the webhook:
   1000 (`internal/qmp/client.go:45`); an oversized line latches the
   client desynced rather than growing without bound
   (`internal/qmp/client.go:123`, latch in `isDesynced` at `internal/qmp/client.go:173`). The CLI default is
-  `/run/vc/vm/extra-monitor.sock` (`internal/katamaran/cli.go:221`,
+  `/run/vc/vm/extra-monitor.sock` (`internal/nodecli/cli.go:221`,
   `internal/migcontract/migcontract.go:54`). `qmp-hotplug-disk`, the E2E-only tool
   copied to the test node by `scripts/e2e.sh`, takes a QMP socket path and a
   disk image path as positional arguments and hot-plugs the disk
@@ -256,8 +256,8 @@ Configuration and environment:
   per-process self-signed cert is minted for (`internal/mgr/webhook.go:92`, `cmd/katamaran-mgr/main.go:324`).
 - `katamaran` CLI: `--mode`, `--dest-ip`, `--vm-ip`, `--qmp`,
   `--replay-cmdline-from-pod`, `--tunnel-mode`, and the rest of the migration
-  flags (`internal/katamaran/cli.go`). `KATAMARAN_MIGRATION_ID` overrides the
-  generated ID (`internal/katamaran/cli.go:281`).
+  flags (`internal/nodecli/cli.go`). `KATAMARAN_MIGRATION_ID` overrides the
+  generated ID (`internal/nodecli/cli.go:281`).
 - Factory: `--listen`, `--watch-dir`, `--log-format`, `--log-level`
   (`cmd/katamaran-factory/main.go:157`).
 - In-cluster: `KUBERNETES_SERVICE_HOST` and `KUBERNETES_SERVICE_PORT` select

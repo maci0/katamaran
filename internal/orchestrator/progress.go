@@ -14,7 +14,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 
 	"github.com/maci0/katamaran/internal/logging"
-	"github.com/maci0/katamaran/internal/qmp"
 )
 
 // tailProgress watches the source pod's logs for KATAMARAN_PROGRESS and
@@ -221,7 +220,7 @@ func (n *native) tailProgress(ctx context.Context, id MigrationID, run *nativeRu
 				done = true
 				break
 			}
-			if s := qmp.MigrateStatus(fields["status"]); s == qmp.MigrateStatusFailed || s == qmp.MigrateStatusCancelled {
+			if s := fields["status"]; s == migcontract.MigrateStatusFailed || s == migcontract.MigrateStatusCancelled {
 				done = true
 				break
 			}

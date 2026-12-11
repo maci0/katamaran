@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/maci0/katamaran/internal/qmptest"
+	"github.com/maci0/katamaran/internal/testutil"
 )
 
 // TestSpawnReplayedQEMU_KillsVirtiofsdOnQEMUSpawnFailure pins the
@@ -18,7 +18,7 @@ import (
 // holding the vhost socket for the next retry.
 func TestSpawnReplayedQEMU_KillsVirtiofsdOnQEMUSpawnFailure(t *testing.T) {
 	// Not parallel: mutates package-level spawn/wait stubs and roots.
-	tmpDir := qmptest.TempDir(t)
+	tmpDir := testutil.ShortTempDir(t)
 	srcSandboxRoot := filepath.Join(tmpDir, "vm")
 	srcSandboxDir := filepath.Join(srcSandboxRoot, "src-uuid")
 	if err := os.MkdirAll(srcSandboxDir, 0o755); err != nil {

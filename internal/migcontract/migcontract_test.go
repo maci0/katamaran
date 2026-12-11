@@ -7,6 +7,18 @@ import (
 	"time"
 )
 
+// TestMigrateStatusTerminalSpellings pins the scraped terminal values to
+// QEMU's query-migrate status spellings: the orchestrator ends a progress
+// tail on these, and a drifted spelling would hang the tail until the
+// Job-condition poll notices instead.
+func TestMigrateStatusTerminalSpellings(t *testing.T) {
+	t.Parallel()
+	if MigrateStatusFailed != "failed" || MigrateStatusCancelled != "cancelled" {
+		t.Fatalf("terminal statuses = %q/%q, want failed/cancelled",
+			MigrateStatusFailed, MigrateStatusCancelled)
+	}
+}
+
 func TestIPFamily(t *testing.T) {
 	t.Parallel()
 	if got := IPFamily(netip.MustParseAddr("10.0.0.1")); got != "IPv4" {
