@@ -71,6 +71,18 @@ func TestGoInvocationsPinFetchEnv(t *testing.T) {
 			t.Errorf("Makefile repro-check: tree tar must contain %q (normalized copy)", want)
 		}
 	}
+	// The second-pass tree must be the git-selected file set, not a
+	// tar of `.`: ignored host state (.minikube-build trees, out/,
+	// *.log, .env*) otherwise enters the copy, making the check
+	// slow, host-dependent, and a place secrets land. VERSION must
+	// be passed explicitly for the same reason the copy has no .git:
+	// at an exact-tag commit the copy would re-derive the buildinfo
+	// fallback and stamp differently than the first pass.
+	for _, want := range []string{"git ls-files -z --cached --others --exclude-standard", "$(MAKE) -s -C .repro-tree-b VERSION=$(VERSION) all"} {
+		if !strings.Contains(makefile, want) {
+			t.Errorf("Makefile repro-check: must contain %q (git-selected copy + explicit VERSION for the .git-less second pass)", want)
+		}
+	}
 	lintJS := readRepoFile(t, ".github/actions/lint-js/action.yml")
 	if !strings.Contains(lintJS, "--registry=https://registry.npmjs.org/") {
 		t.Error("lint-js action: npm view must pin --registry=https://registry.npmjs.org/")

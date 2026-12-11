@@ -636,6 +636,15 @@ func TestE2EFetchesArePinned(t *testing.T) {
 	if !strings.Contains(mods, "aa2d7ca53f704af901f6c33c13e4bb1591886700") {
 		t.Errorf("scripts/build-minikube-modules.sh must verify the buildroot tag resolves to the pinned commit")
 	}
+	// The modules builder build must pull the digest-pinned base and
+	// normalize timestamps like the Makefile image targets: without
+	// --pull a stale local base/apt layer is reused silently, and
+	// without SDE the builder image carries the wall clock.
+	for _, want := range []string{"build --pull", "--build-arg SOURCE_DATE_EPOCH=", "ARG SOURCE_DATE_EPOCH=0"} {
+		if !strings.Contains(mods, want) {
+			t.Errorf("scripts/build-minikube-modules.sh: builder build must contain %q (pulled base + SOURCE_DATE_EPOCH)", want)
+		}
+	}
 	mkt := readRepoFile(t, "scripts/minikube-test.sh")
 	for _, want := range []string{"KUBERNETES_VERSION", "--kubernetes-version="} {
 		if !strings.Contains(mkt, want) {
