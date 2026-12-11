@@ -92,7 +92,7 @@ Flags:
   --listen string        Unix socket path for the gRPC server (default "/var/run/katamaran/factory.sock")
   --watch-dir string     Directory to watch for migration-meta.json files (default "/run/vc/vm/")
   --log-format string    Log output format: 'text' or 'json' (default "json")
-  --log-level string     Log level: 'debug', 'info', 'warn', or 'error' (default "info")
+  --log-level string     Log level: 'debug', 'info', 'warn'/'warning', or 'error' (default "info")
 
 Other:
   -o, --output FMT       Output format: auto, text, or json [default: auto]; also -oFMT and --output=FMT. auto stays text on a pipe
@@ -157,7 +157,7 @@ func main() {
 	listen := fs.String("listen", "/var/run/katamaran/factory.sock", "Unix socket path for the gRPC server")
 	watchDir := fs.String("watch-dir", "/run/vc/vm/", "Directory to watch for migration-meta.json files")
 	logFormat := fs.String("log-format", "json", "Log output format: 'text' or 'json'")
-	logLevel := fs.String("log-level", "info", "Log level: 'debug', 'info', 'warn', or 'error'")
+	logLevel := fs.String("log-level", "info", "Log level: 'debug', 'info', 'warn'/'warning', or 'error'")
 	var common buildinfo.CommonFlags
 	common.Register(fs)
 	fs.Usage = func() { printUsage(os.Stderr) }

@@ -75,7 +75,7 @@ Flags:
   --webhook-namespace string      Namespace of the webhook Service, used as TLS SAN (default "kube-system")
   --disable-webhook               Skip starting the validating admission webhook (development only)
   --log-format string             Log output format: 'text' or 'json' (default "json")
-  --log-level string              Log level: 'debug', 'info', 'warn', or 'error' (default "info")
+  --log-level string              Log level: 'debug', 'info', 'warn'/'warning', or 'error' (default "info")
 
 Other:
   -o, --output FMT                Output format: auto, text, or json [default: auto]; also -oFMT and --output=FMT. auto stays text on a pipe
@@ -170,7 +170,7 @@ func main() {
 	webhookNamespace := fs.String("webhook-namespace", "kube-system", "Namespace of the webhook Service (used as TLS SAN)")
 	disableWebhook := fs.Bool("disable-webhook", false, "Skip starting the validating webhook (development only)")
 	logFormat := fs.String("log-format", "json", "Log output format: 'text' or 'json'")
-	logLevel := fs.String("log-level", "info", "Log level: 'debug', 'info', 'warn', or 'error'")
+	logLevel := fs.String("log-level", "info", "Log level: 'debug', 'info', 'warn'/'warning', or 'error'")
 	var common buildinfo.CommonFlags
 	common.Register(fs)
 	fs.Usage = func() { printUsage(os.Stderr) }

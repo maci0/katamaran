@@ -70,7 +70,7 @@ I/O:
 Flags:
   --kubeconfig string    Optional path to kubeconfig (out-of-cluster only)
   --log-format string    Log output format: 'text' or 'json' (default "text")
-  --log-level string     Log level: 'debug', 'info', 'warn', or 'error' (default "info")
+  --log-level string     Log level: 'debug', 'info', 'warn'/'warning', or 'error' (default "info")
 
 Other:
   -o, --output FMT       Output format: auto, text, or json [default: auto]; also -oFMT and --output=FMT. auto stays text on a pipe
@@ -149,7 +149,7 @@ func main() {
 	fs.SetOutput(os.Stderr)
 	kubeconfig := fs.String("kubeconfig", "", "Optional path to kubeconfig (out-of-cluster only)")
 	logFormat := fs.String("log-format", "text", "Log output format: 'text' or 'json'")
-	logLevel := fs.String("log-level", "info", "Log level: 'debug', 'info', 'warn', or 'error'")
+	logLevel := fs.String("log-level", "info", "Log level: 'debug', 'info', 'warn'/'warning', or 'error'")
 	var common buildinfo.CommonFlags
 	common.Register(fs)
 	fs.Usage = func() { printUsage(os.Stderr) }

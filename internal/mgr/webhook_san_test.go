@@ -11,7 +11,9 @@ import (
 // namespace (flag values are validated trimmed but were passed to the
 // cert untrimmed) used to mint SANs with literal spaces that no Service
 // can match, so apiserver admission then failed open under
-// failurePolicy=Ignore instead of refusing to start.
+// failurePolicy=Ignore instead of refusing to start. The implementation
+// lives in internal/mgr since the server extraction; this test stayed
+// behind with the old unexported name.
 func TestGenerateWebhookCertSANs(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {

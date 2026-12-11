@@ -20,7 +20,7 @@
 #     [--auto-downtime-floor-ms <ms>] \
 #     [--multifd-channels <n>] \
 #     [--cni-convergence-delay <seconds>] \
-#     [--log-level debug|info|warn|error] \
+#     [--log-level debug|info|warn|warning|error] \
 #     [--log-format text|json] \
 #     [--context <kubectl-context>] \
 #     [--help]
@@ -133,7 +133,7 @@ usage() {
         echo "                          Lower bound + overhead for auto-downtime in ms (default: 25)"
         echo "  --multifd-channels <n>  Parallel TCP channels for RAM migration (default: 4, 0 to disable)"
         echo "  --cni-convergence-delay <s>  Post-cutover CNI convergence wait in seconds, 0-600 (default: built-in 5s)"
-        echo "  --log-level <level>     Log level for katamaran: debug, info, warn, error"
+        echo "  --log-level <level>     Log level for katamaran: debug, info, warn, warning, error"
         echo "  --log-format <fmt>      Log output format for katamaran: text or json"
         echo "  --context <context>     Kubectl context to use"
         echo ""
@@ -286,8 +286,8 @@ if [[ -n "$CNI_CONVERGENCE_DELAY" && "$CNI_CONVERGENCE_DELAY" -gt 600 ]]; then
     exit 2
 fi
 
-if [[ -n "$LOG_LEVEL" && "$LOG_LEVEL" != "debug" && "$LOG_LEVEL" != "info" && "$LOG_LEVEL" != "warn" && "$LOG_LEVEL" != "error" ]]; then
-    echo "Error: invalid --log-level '$LOG_LEVEL' (valid: debug, info, warn, error)" >&2
+if [[ -n "$LOG_LEVEL" && "$LOG_LEVEL" != "debug" && "$LOG_LEVEL" != "info" && "$LOG_LEVEL" != "warn" && "$LOG_LEVEL" != "warning" && "$LOG_LEVEL" != "error" ]]; then
+    echo "Error: invalid --log-level '$LOG_LEVEL' (valid: debug, info, warn, warning, error)" >&2
     exit 2
 fi
 

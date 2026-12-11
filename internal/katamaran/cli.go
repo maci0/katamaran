@@ -69,7 +69,7 @@ Common flags:
   --shared-storage         Skip NBD drive-mirror (use with shared storage)
   --multifd-channels int   Parallel TCP channels for RAM migration, 0 to disable (default 4)
   --log-format string      Log output format: 'text' or 'json' (default "text")
-  --log-level string       Log level: 'debug', 'info', 'warn', or 'error' (default "info")
+  --log-level string       Log level: 'debug', 'info', 'warn'/'warning', or 'error' (default "info")
 
 Source mode flags:
   --dest-ip string         Destination node IP address (required)
@@ -232,7 +232,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, outputMod
 	cniConvergenceDelay := fs.Duration("cni-convergence-delay", 0, "Post-cutover wait that keeps the IP tunnel alive while the CNI propagates the pod's new node binding (0 uses the compiled-in default of 5s)")
 	multifdChannels := fs.Int("multifd-channels", migcontract.DefaultMultifdChannels, "Parallel TCP channels for RAM migration (0 to disable)")
 	logFormat := fs.String("log-format", "text", "Log output format: 'text' or 'json'")
-	logLevel := fs.String("log-level", "info", "Log level: 'debug', 'info', 'warn', or 'error'")
+	logLevel := fs.String("log-level", "info", "Log level: 'debug', 'info', 'warn'/'warning', or 'error'")
 	podName := fs.String("pod-name", "", "Source pod name (alternative to --qmp/--vm-ip)")
 	podNS := fs.String("pod-namespace", "", "Source pod namespace (required with --pod-name)")
 	destPodName := fs.String("dest-pod-name", "", "Destination pod name (alternative to --qmp)")

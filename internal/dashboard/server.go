@@ -97,7 +97,7 @@ Flags:
   --addr string          HTTP listen address (default ":8080")
   --enable-debug         Enable /debug/pprof/ and /debug/vars endpoints
   --log-format string    Log output format: 'text' or 'json' (default "text")
-  --log-level string     Log level: 'debug', 'info', 'warn', or 'error' (default "info")
+  --log-level string     Log level: 'debug', 'info', 'warn'/'warning', or 'error' (default "info")
 
 Other:
   -o, --output FMT       Output format: auto, text, or json [default: auto]; also -oFMT and --output=FMT. auto stays text on a pipe
@@ -175,7 +175,7 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer, mode s
 
 	addr := fs.String("addr", ":8080", "HTTP listen address")
 	enableDebug := fs.Bool("enable-debug", false, "Enable /debug/pprof/ and /debug/vars endpoints")
-	logLevel := fs.String("log-level", "info", "Log level: 'debug', 'info', 'warn', or 'error'")
+	logLevel := fs.String("log-level", "info", "Log level: 'debug', 'info', 'warn'/'warning', or 'error'")
 	logFormat := fs.String("log-format", "text", "Log output format: 'text' or 'json'")
 	var common buildinfo.CommonFlags
 	common.Format = mode

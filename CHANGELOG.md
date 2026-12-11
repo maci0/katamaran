@@ -36,8 +36,12 @@ workflow refuses to publish a tag that has no section below.
   lost, worker saturation/panics, readiness and reconcile errors, and
   dashboard 5xx/watch failures). Applying that file requires a
   Prometheus Operator, like the ServiceMonitors it already carried.
-- `warning` is accepted as an alias for the `warn` log level, in
-  `--log-level` and in a Migration's `spec.logLevel`.
+- `warning` is accepted as an alias for the `warn` log level in
+  `--log-level` on every binary (`internal/logging`, `deploy/migrate.sh`,
+  and the orchestrator's `logLevel` validation, which forwards the value
+  to the source/dest binaries). The Migration CRD has no `logLevel` field
+  (`config/crd/migration.yaml` predates it), so `spec.logLevel: warning`
+  was never a supported CRD spelling.
 
 ### Breaking changes
 
@@ -71,7 +75,11 @@ workflow refuses to publish a tag that has no section below.
   failing later on the Lease object. Valid values are unaffected.
 - Dashboard `POST /api/migrate` now rejects query-string parameters and
   repeated form fields with 400 instead of reading the first value and
-  ignoring the rest. Put every field in the form body, once.
+  ignoring the rest. Put every field in the form body, once. The stop
+  endpoints (`POST /api/migrate/stop`, `POST /api/ping/stop`,
+  `POST /api/httpgen/stop`) now also reject query-string parameters with
+  400, and every dashboard POST now rejects a repeated form field
+  instead of reading the first value.
 - `--help`/`-h` and `--version`/`-v` on the CLI-contract binaries now exit 2
   with `Error: unexpected arguments` when followed by stray positional
   arguments, instead of printing help/version and exiting 0. Drop the stray
@@ -98,17 +106,21 @@ workflow refuses to publish a tag that has no section below.
 ### Fixed
 
 - Dashboard `POST /api/migrate` answers 403 (not 400) for a disallowed
-  `image`, matching the namespace allowlist; 502 when the destination pod
-  exists but no orchestrator is configured (or the destination lookup fails),
-  instead of the previous 400; and 404 (not 400) naming the
-  pod/node when the source pod or destination node does not exist.
+  `image`, matching the namespace allowlist; 502 (not 400) when the
+  source-pod or destination-node lookup fails upstream in pod mode, and
+  404 (not 400) naming the pod/node when the source pod or destination
+  node does not exist. A missing orchestrator still answers 503, as in
+  0.9.0.
 - `katamaran_migrations_failed_total` now counts every migration that reaches
   a terminal failed phase, including watch-lost migrations the controller
   marks failed itself; it previously undercounted those.
 - Dashboard load-generator starts (`POST /api/ping`, `POST /api/httpgen`)
-  reject a repeated `target` with 400 instead of silently using the first
-  value, matching `GET /api/status` cursors.
-- Require Go 1.26.12, build release images with Go 1.27.5, and update `golang.org/x/net` to v0.64.0 for security fixes.
+  reject a repeated form field (e.g. `target`) with 400 instead of
+  silently using the first value, matching `GET /api/status` cursors.
+- Require Go 1.26.12 (`go.mod`, up from 1.26.9), build release images with
+  Go 1.27.5 (`golang:1.27.5-alpine`, up from floating `golang:1.27-alpine`),
+  and update `golang.org/x/net` to v0.64.0 (from v0.62.0) for security fixes.
+  Hosts building from source now need Go >= 1.26.12.
 - `deploy/migrate.sh` accepts `--cni-convergence-delay <seconds>` (0-600), matching
   the `katamaran` binary, the Migration CRD, and the Native orchestrator; it was
   previously rejected as an unknown option on the shell path.
