@@ -1322,7 +1322,13 @@ func (r *Reconciler) authorizeImage(image string) error {
 	if r.AllowedImage == "" {
 		return fmt.Errorf("trusted migration image is not configured")
 	}
-	if image != r.AllowedImage {
+	// Compare under NFC: the spec image arrives from the apiserver/CR
+	// author (possibly NFD from a macOS client) while AllowedImage comes
+	// from the operator's env (NFC). Byte equality would reject the
+	// trusted image spelled canonically-equivalent; the fold can only
+	// match the exact pinned string, never widen the allowlist (an
+	// image differing in any other code point still fails).
+	if norm.NFC.String(image) != norm.NFC.String(r.AllowedImage) {
 		return fmt.Errorf("spec.image is not allowed")
 	}
 	return nil
