@@ -33,7 +33,7 @@ func atoiOr0(s string) int {
 func TestBuilderPinsMicroarchAndWorkspace(t *testing.T) {
 	for name := range dockerfiles {
 		body := readDockerfile(t, name)
-		for _, want := range []string{"GOAMD64=v1", "GOARM64=v8.0", "GOWORK=off", "GOENV=off"} {
+		for _, want := range []string{"GOAMD64=v1", "GOARM64=v8.0", "GOWORK=off", "GOENV=off", "GOPROXY=off", "GOSUMDB=off"} {
 			if !strings.Contains(body, want) {
 				t.Errorf("%s: builder stage does not pin %q (mirrors Makefile build-%%)", name, want)
 			}
@@ -41,6 +41,9 @@ func TestBuilderPinsMicroarchAndWorkspace(t *testing.T) {
 		for _, line := range strings.Split(body, "\n") {
 			if strings.Contains(line, "go mod download") && !strings.Contains(line, "GOEXPERIMENT=") {
 				t.Errorf("%s: go mod download step must pin GOEXPERIMENT= (mirrors Makefile build-%%): %s", name, strings.TrimSpace(line))
+			}
+			if strings.Contains(line, "go mod download") && !strings.Contains(line, "download -mod=") {
+				t.Errorf("%s: go mod download step must pin -mod=readonly so a go.mod/go.sum mismatch fails instead of editing (mirrors Makefile build-%%): %s", name, strings.TrimSpace(line))
 			}
 		}
 	}
@@ -79,7 +82,7 @@ func TestBuilderGoNotOlderThanGoMod(t *testing.T) {
 	}
 }
 
-var goPinRe = regexp.MustCompile(`(?m)^GO_PIN \?= (\d+)\.(\d+)\.(\d+)`)
+var goPinRe = regexp.MustCompile(`(?m)^GO_PIN (?:\?=|:=) (\d+)\.(\d+)\.(\d+)`)
 
 // TestGoPinMatchesDockerBuilderTags pins the Makefile exact-compiler check
 // (check-go) to the Docker builders: GO_PIN is what make check and build-%

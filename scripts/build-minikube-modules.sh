@@ -215,7 +215,7 @@ RUN make defconfig && \\
     ./utils/config --set-str BR2_PACKAGE_BUSYBOX "" && \\
     make olddefconfig
 
-RUN make toolchain -j\$(nproc) 2>&1 | tail -5 && \\
+RUN make toolchain -j\$(nproc) > /tmp/toolchain-build.log 2>&1 && tail -5 /tmp/toolchain-build.log && \\
     ls output/host/bin/${TUPLE}-gcc && \\
     output/host/bin/${TUPLE}-gcc --version | head -1
 
@@ -278,12 +278,12 @@ ENV PATH="/buildroot/output/host/bin:\${PATH}"
 ENV CROSS_COMPILE=${TUPLE}-
 ENV ARCH=${KERNEL_ARCH}
 
-RUN make ARCH=${KERNEL_ARCH} CROSS_COMPILE=\${CROSS_COMPILE} olddefconfig 2>/dev/null
-RUN make ARCH=${KERNEL_ARCH} CROSS_COMPILE=\${CROSS_COMPILE} -j\$(nproc) modules_prepare > /dev/null 2>&1
+RUN make ARCH=${KERNEL_ARCH} CROSS_COMPILE=\${CROSS_COMPILE} olddefconfig
+RUN make ARCH=${KERNEL_ARCH} CROSS_COMPILE=\${CROSS_COMPILE} -j\$(nproc) modules_prepare
 
 # Build requested modules in-tree.
 RUN make ARCH=${KERNEL_ARCH} CROSS_COMPILE=\${CROSS_COMPILE} KBUILD_MODPOST_WARN=1 \\
-    -j\$(nproc) ${MAKE_TARGETS} 2>&1 | tail -20
+    -j\$(nproc) ${MAKE_TARGETS} > /tmp/module-build.log 2>&1 && tail -20 /tmp/module-build.log
 
 # Collect built modules into /out for easy extraction.
 RUN mkdir -p /out && \\

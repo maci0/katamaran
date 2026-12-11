@@ -100,7 +100,7 @@ var compositeActionFiles = []string{
 // go.mod floor (or any other version) while the test stays green.
 func TestSetupGoUsesPinnedVersion(t *testing.T) {
 	makefile := readRepoFile(t, "Makefile")
-	m := regexp.MustCompile(`(?m)^GO_PIN \?= (.+)$`).FindStringSubmatch(makefile)
+	m := regexp.MustCompile(`(?m)^GO_PIN (?:\?=|:=) (.+)$`).FindStringSubmatch(makefile)
 	if m == nil {
 		t.Fatal("Makefile has no GO_PIN pin")
 	}
@@ -117,6 +117,22 @@ func TestSetupGoUsesPinnedVersion(t *testing.T) {
 		}
 		if pinned != steps {
 			t.Errorf("%s: %d setup-go steps but only %d pin go-version %s (Makefile GO_PIN); every job must run the identical compiler", rel, steps, pinned, pin)
+		}
+		// Every setup-go must pin the exact GO_PIN in the quoted
+		// `'X.Y.Z'` form: an unquoted or partial pin (`go-version: 1.27`,
+		// `go-version: "1.27.5"`, an unquoted 1.27.5) resolves to whatever
+		// the newest patch setup-go knows, so CI would silently run a
+		// different compiler than check-go and the Docker builders ship.
+		// setup-go semantics: `1.27` floats to the latest 1.27.x
+		// available that day, which is exactly the network-date drift
+		// GOTOOLCHAIN=local + GO_PIN exist to exclude. (This loop lived
+		// in TestToolVersionPinsAgree, where `body`, `rel`, and `pin` do
+		// not exist; the package did not compile.)
+		for lineNo, line := range strings.Split(body, "\n") {
+			trimmed := strings.TrimSpace(line)
+			if strings.HasPrefix(trimmed, "go-version:") && !strings.HasPrefix(trimmed, "go-version: "+pin) {
+				t.Errorf("%s:%d: setup-go must pin exactly go-version %s (Makefile GO_PIN), got %q", rel, lineNo+1, pin, trimmed)
+			}
 		}
 	}
 }
@@ -143,7 +159,7 @@ func TestToolVersionPinsAgree(t *testing.T) {
 
 	govulnCI := pin("ci.yml", ci, `(?m)^\s+GOVULNCHECK_VERSION: (\S+)`)
 	govulnRel := pin("release.yml", rel, `(?m)^\s+GOVULNCHECK_VERSION: (\S+)`)
-	govulnMK := pin("Makefile", mk, `(?m)^GOVULNCHECK_VERSION \?= (\S+)`)
+	govulnMK := pin("Makefile", mk, `(?m)^GOVULNCHECK_VERSION (?:\?=|:=) (\S+)`)
 	if govulnRel != govulnCI || govulnMK != govulnCI {
 		t.Errorf("GOVULNCHECK_VERSION drift: ci.yml %s, release.yml %s, Makefile %s; bump all three together", govulnCI, govulnRel, govulnMK)
 	}
@@ -163,20 +179,8 @@ func TestToolVersionPinsAgree(t *testing.T) {
 		if ciVal != relVal {
 			t.Errorf("%s drift: ci.yml %s, release.yml %s; bump both together", key, ciVal, relVal)
 		}
-		// Every setup-go must pin the exact GO_PIN in the quoted
-		// `'X.Y.Z'` form: an unquoted or partial pin (`go-version: 1.27`,
-		// `go-version: "1.27.5"`, an unquoted 1.27.5) resolves to whatever
-		// the newest patch setup-go knows, so CI would silently run a
-		// different compiler than check-go and the Docker builders ship.
-		// setup-go semantics: `1.27` floats to the latest 1.27.x
-		// available that day, which is exactly the network-date drift
-		// GOTOOLCHAIN=local + GO_PIN exist to exclude.
-		for lineNo, line := range strings.Split(body, "\n") {
-			trimmed := strings.TrimSpace(line)
-			if strings.HasPrefix(trimmed, "go-version:") && !strings.HasPrefix(trimmed, "go-version: "+pin) {
-				t.Errorf("%s:%d: setup-go must pin exactly go-version %s (Makefile GO_PIN), got %q", rel, lineNo+1, pin, trimmed)
-			}
-		}
+		// The exact-'X.Y.Z' go-version form check lives in
+		// TestSetupGoUsesPinnedVersion, which owns `pin`.
 	}
 }
 

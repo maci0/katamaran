@@ -26,7 +26,7 @@ export GOWORK := off
 # check-go, and the images all run the identical compiler; repro-check
 # still only proves same-host determinism. GOTOOLCHAIN=local above makes
 # check-go fail loud rather than download the pinned toolchain instead.
-GO_PIN ?= 1.27.5
+GO_PIN := 1.27.5
 check-go:
 	@actual=$$(go env GOVERSION | sed 's/^go//'); \
 	if [ "$$actual" != "$(GO_PIN)" ]; then \
@@ -353,7 +353,7 @@ check-node:
 # The installed binary's version is verified before scanning, mirroring
 # .github/actions/govulncheck: a stale or wrong govulncheck on PATH would
 # otherwise scan at a different vuln-DB vintage than CI and pass green.
-GOVULNCHECK_VERSION ?= v1.7.0
+GOVULNCHECK_VERSION := v1.7.0
 vuln:
 	@if command -v govulncheck >/dev/null 2>&1; then bin=govulncheck; \
 	elif test -x "$$HOME/go/bin/govulncheck"; then bin="$$HOME/go/bin/govulncheck"; \
@@ -415,6 +415,7 @@ FUZZ_LONG_TARGETS := fuzz-qmp-ResponseUnmarshal fuzz-qmp-ClientProtocol \
 	fuzz-mgr-HandleAdmit fuzz-shim-ValidAdoptedSandboxID \
 	fuzz-shim-DecodeAdoptedSandboxID fuzz-clispec-TakeOutputAndGate
 
+.PHONY: $(FUZZ_LONG_TARGETS)
 fuzz-long: $(FUZZ_LONG_TARGETS)
 
 fuzz-qmp-ResponseUnmarshal:
