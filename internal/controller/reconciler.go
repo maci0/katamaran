@@ -198,6 +198,15 @@ type Reconciler struct {
 	mu       sync.Mutex
 	tracking map[types.NamespacedName]*track // migrations currently being watched
 
+	// workers bounds concurrent dispatch/recover goroutines. Each holds
+	// Job watches and pollers for up to StatusTimeout, so one goroutine
+	// per Migration CR with no cap lets a burst of CRs (or a restart
+	// recovering many) accumulate unbounded goroutines and apiserver
+	// watches. When full, reconcileAll skips the CR this tick and the
+	// next poll retries it; no CR is dropped and no tracking entry is
+	// claimed for work that never started.
+	workers chan struct{}
+
 	pending *pendingAdoptionRegistry // ReplicaSet UIDs in source-deleted-adoption-pending window; consulted by webhook
 
 	// finalizerErrs counts consecutive addFinalizer failures per Migration.
@@ -208,6 +217,12 @@ type Reconciler struct {
 
 // track holds the per-migration state the controller needs to handle
 // CR deletion: the cancel func for the dispatch/recover goroutine.
+//
+// maxConcurrentMigrations caps simultaneous dispatch/recover goroutines.
+// Migrations beyond the cap stay untracked and are picked up by a later
+// poll once a slot frees, so the cap delays rather than drops work.
+const maxConcurrentMigrations = 32
+
 type track struct {
 	cancel context.CancelFunc
 }
@@ -227,6 +242,7 @@ func NewReconciler(dyn dynamic.Interface, kube kubernetes.Interface, orch orches
 		// two budgets cannot drift apart.
 		StatusTimeout: migration.JobActiveDeadline,
 		tracking:      map[types.NamespacedName]*track{},
+		workers:       make(chan struct{}, maxConcurrentMigrations),
 		pending:       newPendingAdoptionRegistry(),
 		finalizerErrs: map[types.NamespacedName]int{},
 	}
@@ -306,21 +322,37 @@ func (r *Reconciler) reconcileAll(ctx context.Context) error {
 			phase, _, _ := unstructured.NestedString(obj.Object, "status", "phase")
 			switch {
 			case phase == "":
-				// Brand-new migration, dispatch.
-				if !r.markTracking(key) {
+				// Brand-new migration, dispatch. Claim a worker slot
+				// before tracking so a full pool leaves the CR
+				// untracked for the next poll instead of pinned.
+				if !r.tryAcquireWorker() {
 					continue
 				}
-				go r.dispatch(ctx, key, obj)
+				if !r.markTracking(key) {
+					r.releaseWorker()
+					continue
+				}
+				go func() {
+					defer r.releaseWorker()
+					r.dispatch(ctx, key, obj)
+				}()
 			case !orchestrator.StatusPhase(phase).IsTerminal():
 				// In-flight from a previous controller incarnation. Recover
 				// by inspecting Job state directly.
 				if r.isTracked(key) {
 					continue
 				}
-				if !r.markTracking(key) {
+				if !r.tryAcquireWorker() {
 					continue
 				}
-				go r.recover(ctx, key, obj)
+				if !r.markTracking(key) {
+					r.releaseWorker()
+					continue
+				}
+				go func() {
+					defer r.releaseWorker()
+					r.recover(ctx, key, obj)
+				}()
 			}
 		}
 		opts.Continue = list.GetContinue()
@@ -341,6 +373,32 @@ func (r *Reconciler) markTracking(key types.NamespacedName) bool {
 	}
 	r.tracking[key] = &track{}
 	return true
+}
+
+// tryAcquireWorker takes a dispatch/recover slot without blocking.
+// A nil workers channel (zero-value Reconciler not built via
+// NewReconciler) means unbounded, preserving prior behaviour.
+func (r *Reconciler) tryAcquireWorker() bool {
+	if r.workers == nil {
+		return true
+	}
+	select {
+	case r.workers <- struct{}{}:
+		return true
+	default:
+		return false
+	}
+}
+
+// releaseWorker returns a slot taken by tryAcquireWorker.
+func (r *Reconciler) releaseWorker() {
+	if r.workers == nil {
+		return
+	}
+	select {
+	case <-r.workers:
+	default:
+	}
 }
 
 func (r *Reconciler) isTracked(key types.NamespacedName) bool {
