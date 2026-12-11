@@ -155,8 +155,6 @@ jobs:
           fi
       - uses: ./.github/actions/setup-shellcheck
       - name: Lint shell scripts
-        env:
-          PATH: ${{ env.HOME }}/.local/bin:${{ env.PATH }}
         run: make lint-shell
 
   lint-js:
