@@ -94,6 +94,28 @@ workflow refuses to publish a tag that has no section below.
   orchestrator requests whose `destIP`/`vmIP` address families differ or
   whose `tapIface`/`tapNetns` values fail the destination binary's own
   validation, instead of starting a Job that fails after submission.
+- `katamaran-factory` now requires absolute `--listen`/`--watch-dir` paths
+  (exit 2) instead of silently binding/watching relative to its working
+  directory, where no client ever dials. The shipped defaults are absolute
+  and are unaffected.
+- Unknown-path and wrong-method responses on the dashboard non-API routes
+  and every `katamaran-mgr` listener (debug and webhook) now return the
+  JSON `{"error": ...}` envelope (405 with `Allow` for a known path)
+  instead of net/http's `text/plain` body. Status codes are unchanged;
+  clients parsing the plain-text body must switch to the envelope.
+  Likewise the factory gRPC `Status`/`Config` report `Unavailable` after
+  shutdown instead of a live-looking queue/config.
+- Migration CR `status` is now a closed schema (`additionalProperties:
+  false`): a status key the CRD does not declare is rejected at apply
+  instead of being silently dropped. `spec` stays open, so an unknown key
+  in a user-authored Migration is still pruned, not rejected at apply.
+- `--multifd-channels` above 255 is now rejected at validation (including
+  in the Migration CRD schema, new `maximum: 255`) instead of failing
+  inside QEMU at `migrate-set-parameters`; QEMU's parameter is a uint8.
+  Values 0-255 are unaffected.
+- A caller deadline on `katamaran migrate` now exits 130 (signal) like an
+  interrupt instead of 1; scripts keying on exit 1 for a timed-out run
+  must treat 130 as aborted. Interrupts already exited 130.
 
 - Container-native hardening: adoption pods (pause ships no USER) now carry a
   non-root securityContext and resource requests/limits; the DaemonSet factory
@@ -127,6 +149,17 @@ workflow refuses to publish a tag that has no section below.
 - Test manifests pass the hardening floor: the NFS test server declares a
   pod-level seccomp profile, and the probe check exempts only the e2e pause
   fixtures (`kata-src`/`mig-helper`), which have no probe surface.
+- Repeated dashboard `POST /api/migrate` submissions carrying the same
+  idempotency key now converge on the first submission instead of starting
+  a second migration.
+- Padded `--addr`/`--webhook-addr` values (dashboard, `katamaran-mgr`) and
+  a whitespace-only `KATAMARAN_MIGRATION_ID` are trimmed at startup instead
+  of passing validation then failing in the listener, or stamping a blank
+  correlation id on every log line.
+- Dependency bumps since 0.9.0: `golang.org/x/net` v0.62.0 -> v0.64.0,
+  `golang.org/x/term` v0.47.0 -> v0.48.0, `golang.org/x/sys` v0.49.0 ->
+  v0.50.0 (indirect), `k8s.io/api`/`apimachinery`/`client-go` v0.37.2 ->
+  v0.37.3; GitHub Actions and Docker base-image pins updated.
 
 ## [0.9.0] - 2026-11-13
 
