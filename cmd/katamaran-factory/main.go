@@ -395,8 +395,21 @@ func main() {
 	}
 	if err := os.Chmod(*listen, 0o600); err != nil {
 		_ = lis.Close()
+		_ = os.Remove(*listen)
 		fail(fmt.Errorf("chmod socket %s: %w", *listen, err))
 	}
+	// Unlink the socket file on exit: net.Listen on a unix socket leaves
+	// the path on disk when the listener closes, so a factory that
+	// exits (signal, Quit RPC) otherwise strands a stale socket entry
+	// in the socket dir for every start/stop cycle on a long-lived
+	// node. A supervisor restart rebinds via removeStaleSocket either
+	// way; this keeps clean shutdowns from accumulating dead entries
+	// (and from a stale entry being mistaken for a live factory).
+	defer func() {
+		if err := os.Remove(*listen); err != nil && !os.IsNotExist(err) {
+			slog.Warn("katamaran-factory: removing socket on exit failed", "path", *listen, "error", err)
+		}
+	}()
 
 	srv := factory.NewServer()
 
