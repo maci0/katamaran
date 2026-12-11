@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"os"
@@ -240,7 +241,14 @@ func (a *App) handlePingStart(w http.ResponseWriter, r *http.Request) {
 }
 
 // addPing records a ping latency sample or error to the loadgen log buffer.
+// A non-finite or negative latency (NaN from a future ParseFloat caller, Inf
+// from an overflowing duration ratio, or a clock step) is persisted here and
+// later marshaled by writeJSON, which rejects NaN/Inf: one such sample would
+// make every subsequent /api/status encode fail. Coerce it to an error sample.
 func (a *App) addPing(lat float64, errStr string) {
+	if errStr == "" && (math.IsNaN(lat) || math.IsInf(lat, 0) || lat < 0) {
+		lat, errStr = 0, "Invalid latency"
+	}
 	// Format the timestamp outside the mutex so the lock-hold time stays
 	// proportional to the slice/append work, not RFC3339Nano formatting.
 	// UTC with sub-second precision, matching MigrationHistoryEntry's

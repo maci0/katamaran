@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net"
 	"net/netip"
 	"os"
@@ -556,12 +557,26 @@ func migrationProgressChanged(lastStatus qmp.MigrateStatus, lastRemaining int64,
 // uncapped total would stall a VM for minutes on a converging migration.
 // Reports whether the cap was applied.
 func autoDowntimeMS(rtt time.Duration, floorMS int) (downtimeMS int, clamped bool) {
+	// A negative RTT (clock step between send and receive stamps) must not
+	// subtract from the floor: rtt*2 of -1.5ms is -3ms, giving a downtime
+	// below the validated floor. Treat it as zero, leaving the floor.
+	// Likewise saturate before multiplying: an RTT past MaxDuration/2 wraps
+	// negative in int64 nanoseconds and silently grants the floor minimum.
+	if rtt < 0 {
+		rtt = 0
+	}
+	if rtt > time.Duration(math.MaxInt64/rttMultiplier) {
+		return MaxDowntimeMS, true
+	}
 	budget := rtt * rttMultiplier
 	budgetMS := budget.Milliseconds()
 	if budget%time.Millisecond != 0 {
 		budgetMS++
 	}
 	total := budgetMS + int64(floorMS)
+	if total < 0 {
+		total = 0
+	}
 	if total > MaxDowntimeMS {
 		return MaxDowntimeMS, true
 	}
@@ -569,12 +584,22 @@ func autoDowntimeMS(rtt time.Duration, floorMS int) (downtimeMS int, clamped boo
 }
 
 // ramProgressPct returns the transferred share of total RAM in percent,
-// guarded against a zero Total.
+// guarded against a non-positive Total (QMP reports absent RAM as 0, and a
+// negative Total would flip the sign) and clamped to [0,100]: QEMU can
+// report Transferred > Total while the last pages settle, and a log line
+// reading 150% or -50% breaks the same contract transferPercent enforces.
 func ramProgressPct(info qmp.MigrateInfo) float64 {
-	if info.RAM.Total == 0 {
+	if info.RAM.Total <= 0 {
 		return 0
 	}
-	return float64(info.RAM.Transferred) / float64(info.RAM.Total) * 100
+	pct := float64(info.RAM.Transferred) / float64(info.RAM.Total) * 100
+	if pct < 0 {
+		return 0
+	}
+	if pct > 100 {
+		return 100
+	}
+	return pct
 }
 
 // migrationTerminalError checks if a migration status indicates a terminal
@@ -696,7 +721,16 @@ func waitForStorageSync(ctx context.Context, client *qmp.Client, jobIDs ...strin
 			js.ready = false
 			allReady = false
 			if job.Len > 0 {
+				// Clamp like ramProgressPct: QMP can report Offset > Len
+				// (job finalizing), and an unclamped pct would log past 100%
+				// and poison lastLoggedPct so the next sample never reaches
+				// the +5 threshold again. A negative Offset likewise.
 				pct := float64(job.Offset) / float64(job.Len) * 100
+				if pct < 0 {
+					pct = 0
+				} else if pct > 100 {
+					pct = 100
+				}
 				if pct-js.lastLoggedPct >= 5 || js.lastLoggedPct < 0 {
 					attrs := []any{"job_id", jobID, "progress_pct", pct, "offset", job.Offset, "len", job.Len}
 					if !js.lastLogTime.IsZero() && job.Offset > js.lastOffset {

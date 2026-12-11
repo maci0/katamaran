@@ -494,7 +494,12 @@ func (run *nativeRun) closeUpdates() {
 func (n *native) waitForJobPod(ctx context.Context, jobName, desc string, reqTimeout int, pick func(corev1.Pod) string) (string, error) {
 	timeout := n.podWaitTimeout
 	if reqTimeout > 0 {
-		timeout = time.Duration(reqTimeout) * time.Second
+		// Saturating conversion, not a bare multiplication: Validate caps
+		// this at 3600s for Apply, but Resume never re-validates the Request
+		// it rebuilds from the CR, and a value past ~9.2e9 would wrap the
+		// Duration negative, expiring the context instantly (the same
+		// failure secondsAsDuration guards against for Job deadlines).
+		timeout = secondsAsDuration(int64(reqTimeout))
 	}
 	deadline, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
