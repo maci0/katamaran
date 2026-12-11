@@ -131,6 +131,12 @@ func (a *App) handleLoadgenStop(w http.ResponseWriter, r *http.Request) {
 	if !parseFormPOST(w, r, "Load generator stop request") {
 		return
 	}
+	// Same query rejection as the start endpoints' merged r.Form check:
+	// stop takes no parameters in either transport, so an unknown or
+	// repeated query parameter is a client bug, not ignored input.
+	if !rejectQueryParams(w, r, formFieldSet(), "Load generator stop request") {
+		return
+	}
 	if !rejectUnknownPostFormFields(w, r, formFieldSet(), "Load generator stop request") {
 		return
 	}

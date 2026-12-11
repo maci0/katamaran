@@ -193,7 +193,36 @@ func TestHandlePingStart_RepeatedTargetRejected(t *testing.T) {
 				t.Fatalf("expected 400 for repeated target, got %v: %s", w.Code, w.Body.String())
 			}
 			if !strings.Contains(w.Body.String(), "target") {
-				t.Fatalf("error should name target, got %s", w.Body.String())
+				t.Fatalf("error should name the target, got %s", w.Body.String())
+			}
+		})
+	}
+}
+
+// TestStopEndpoints_UnknownQueryRejected pins that the parameterless stop
+// POSTs reject an unknown query parameter like every sibling POST
+// (/api/migrate, the loadgen starts), instead of stopping work while
+// silently dropping the stray parameter.
+func TestStopEndpoints_UnknownQueryRejected(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, url string }{
+		{"migrate stop unknown", "/api/migrate/stop?bogus=1"},
+		{"migrate stop repeated", "/api/migrate/stop?x=1&x=2"},
+		{"ping stop unknown", "/api/ping/stop?bogus=1"},
+		{"ping stop repeated", "/api/ping/stop?x=1&x=2"},
+		{"httpgen stop unknown", "/api/httpgen/stop?bogus=1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			app := &App{}
+			req := httptest.NewRequest(http.MethodPost, tc.url, nil)
+			w := httptest.NewRecorder()
+			app.newMux(false).ServeHTTP(w, req)
+			if w.Code != http.StatusBadRequest {
+				t.Fatalf("expected 400 for stray query on %s, got %v (%s)", tc.url, w.Code, w.Body.String())
+			}
+			if !strings.Contains(w.Body.String(), "Unknown form field") {
+				t.Fatalf("expected error to name the unknown field, got %s", w.Body.String())
 			}
 		})
 	}

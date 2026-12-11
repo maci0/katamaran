@@ -631,6 +631,12 @@ func (a *App) handleMigrateStop(w http.ResponseWriter, r *http.Request) {
 	if !parseFormPOST(w, r, "Migration stop request") {
 		return
 	}
+	// Same query rejection as /api/migrate: a stray query parameter is a
+	// client bug, not ignored input. Without it, ?bogus=1 stops the
+	// migration while every sibling POST names the unknown field.
+	if !rejectQueryParams(w, r, formFieldSet(), "Migration stop request") {
+		return
+	}
 	if !rejectUnknownPostFormFields(w, r, formFieldSet(), "Migration stop request") {
 		return
 	}
