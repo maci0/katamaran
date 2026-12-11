@@ -326,7 +326,7 @@
     var chartLoadState = 'idle';
     var chartLoadTimeoutMs = 10000;
     function ensureChart() {
-        if (chartLoadState !== 'idle') return;
+        if (chartLoadState !== 'idle') { return; }
         chartLoadState = 'loading';
         var placeholder = document.getElementById('chart-empty');
         placeholder.textContent = 'Loading latency chart…';
@@ -344,7 +344,7 @@
             placeholder.style.display = '';
         }
         script.onerror = failed;
-        script.onload = function() {
+        script.onload = () => {
             clearTimeout(timer);
             script.onload = script.onerror = null;
             initializeChart();
@@ -397,11 +397,11 @@
                         bodyColor: '#e2e8f0',
                         padding: 10,
                         displayColors: false,
-                        callbacks: { label: function(c) { if (c.dataset.label === 'Error') return 'Timeout / Unreachable'; return c.parsed.y.toFixed(2) + ' ms'; } }
+                        callbacks: { label: (c) => { if (c.dataset.label === 'Error') { return 'Timeout / Unreachable';  }return `${c.parsed.y.toFixed(2)} ms`; } }
                     }
                 },
                 scales: {
-                    y: { beginAtZero: true, suggestedMax: 5, grid: { color: 'rgba(71,85,105,0.3)', drawBorder: false }, ticks: { color: '#94a3b8', font: { size: 11 }, callback: function(v) { return v + 'ms'; } }, border: { display: false } },
+                    y: { beginAtZero: true, suggestedMax: 5, grid: { color: 'rgba(71,85,105,0.3)', drawBorder: false }, ticks: { color: '#94a3b8', font: { size: 11 }, callback: (v) => `${v}ms` }, border: { display: false } },
                     x: { grid: { display: false }, ticks: { color: '#94a3b8', font: { size: 11 }, maxTicksLimit: 12, maxRotation: 0 }, border: { display: false } }
                 }
             }
@@ -416,7 +416,7 @@
         var container = document.getElementById('toast-container');
         var toast = document.createElement('div');
         var bgColor = type === 'error' ? 'bg-red-600/90' : type === 'success' ? 'bg-emerald-700/90' : type === 'info' ? 'bg-hull-700/90' : 'bg-slate-700/90';
-        toast.className = 'pointer-events-auto px-4 py-2.5 rounded-lg text-sm text-white shadow-lg backdrop-blur w-full flex items-center ' + bgColor + ' toast-enter';
+        toast.className = `pointer-events-auto px-4 py-2.5 rounded-lg text-sm text-white shadow-lg backdrop-blur w-full flex items-center ${bgColor} toast-enter`;
         toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
         var textSpan = document.createElement('span');
         textSpan.className = 'flex-1 min-w-0 break-words';
@@ -427,39 +427,39 @@
         closeBtn.className = 'toast-close';
         closeBtn.setAttribute('aria-label', 'Dismiss notification');
         closeBtn.textContent = '\u00D7';
-        closeBtn.addEventListener('click', function() { dismissToast(toast); });
+        closeBtn.addEventListener('click', () => { dismissToast(toast); });
         toast.appendChild(closeBtn);
         container.appendChild(toast);
         var duration = type === 'error' ? 7000 : 4000;
-        toast._timer = setTimeout(function() { dismissToast(toast); }, duration);
-        toast.addEventListener('mouseenter', function() { clearTimeout(toast._timer); });
-        toast.addEventListener('mouseleave', function() { toast._timer = setTimeout(function() { dismissToast(toast); }, duration); });
-        toast.addEventListener('focusin', function() { clearTimeout(toast._timer); });
-        toast.addEventListener('focusout', function() { toast._timer = setTimeout(function() { dismissToast(toast); }, duration); });
+        toast._timer = setTimeout(() => { dismissToast(toast); }, duration);
+        toast.addEventListener('mouseenter', () => { clearTimeout(toast._timer); });
+        toast.addEventListener('mouseleave', () => { toast._timer = setTimeout(() => { dismissToast(toast); }, duration); });
+        toast.addEventListener('focusin', () => { clearTimeout(toast._timer); });
+        toast.addEventListener('focusout', () => { toast._timer = setTimeout(() => { dismissToast(toast); }, duration); });
     }
     function dismissToast(toast) {
-        if (toast._dismissed) return;
+        if (toast._dismissed) { return; }
         toast._dismissed = true;
         clearTimeout(toast._timer);
         toast.className = toast.className.replace('toast-enter', 'toast-exit');
-        setTimeout(function() { toast.remove(); }, 200);
+        setTimeout(() => { toast.remove(); }, 200);
     }
 
     function apiCall(url, opts) {
         opts = opts || {};
-        if (!opts.method) opts.method = 'POST';
-        return fetch(url, opts).then(function(r) {
+        if (!opts.method) { opts.method = 'POST'; }
+        return fetch(url, opts).then((r) => {
             if (!r.ok) {
-                return r.text().then(function(t) {
+                return r.text().then((t) => {
                     var msg;
                     try { msg = JSON.parse(t).error; } catch {}
-                    msg = msg || t || 'Request failed (' + r.status + ')';
+                    msg = msg || t || `Request failed (${r.status})`;
                     showToast(msg, 'error');
                     throw new Error(msg);
                 });
             }
             return r;
-        }).catch(function(err) {
+        }).catch((err) => {
             if (err instanceof TypeError) {
                 showToast('Connection failed \u2014 is the server running?', 'error');
             }
@@ -470,27 +470,27 @@
         clearFieldError(field);
         var p = document.createElement('p');
         p.className = 'text-xs text-red-400 mt-0.5';
-        p.id = field.id + '-error';
+        p.id = `${field.id}-error`;
         p.setAttribute('role', 'alert');
         p.textContent = msg;
         field.parentNode.appendChild(p);
         var desc = field.getAttribute('aria-describedby') || '';
         if (desc.indexOf(p.id) === -1) {
-            field.setAttribute('aria-describedby', (desc + ' ' + p.id).trim());
+            field.setAttribute('aria-describedby', (`${desc} ${p.id}`).trim());
         }
     }
     function clearFieldError(field) {
-        var errorId = field.id + '-error';
+        var errorId = `${field.id}-error`;
         var el = document.getElementById(errorId);
-        if (el) el.remove();
+        if (el) { el.remove(); }
         var desc = field.getAttribute('aria-describedby') || '';
         desc = desc.replace(errorId, '').replace(/\s+/g, ' ').trim();
-        if (desc) field.setAttribute('aria-describedby', desc);
-        else field.removeAttribute('aria-describedby');
+        if (desc) { field.setAttribute('aria-describedby', desc); }
+        else { field.removeAttribute('aria-describedby'); }
     }
     function revealField(field) {
-        var parent = field.closest && field.closest('details');
-        if (parent && !parent.open) parent.open = true;
+        var parent = field.closest?.('details');
+        if (parent && !parent.open) { parent.open = true; }
     }
     function markFieldInvalid(field, msg) {
         field.classList.add('border-red-500/70');
@@ -504,9 +504,9 @@
         clearFieldError(field);
     }
     function isIPv4(value) {
-        if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(value)) return false;
-        return value.split('.').every(function(part) {
-            if (part.length > 1 && part.charAt(0) === '0') return false;
+        if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(value)) { return false; }
+        return value.split('.').every((part) => {
+            if (part.length > 1 && part.charAt(0) === '0') { return false; }
             var n = Number(part);
             return String(n) === part && n >= 0 && n <= 255;
         });
@@ -521,30 +521,30 @@
     // hextet. Zone identifiers stay rejected: the server accepts them but
     // QEMU's colon-delimited URIs cannot carry one.
     function isIPv6(value) {
-        if (value.indexOf('%') !== -1) return false;
+        if (value.indexOf('%') !== -1) { return false; }
         var halves = value.split('::');
-        if (halves.length > 2) return false;
+        if (halves.length > 2) { return false; }
         var groups = [];
         for (var h = 0; h < halves.length; h++) {
-            if (halves[h] === '') continue;
+            if (halves[h] === '') { continue; }
             var parts = halves[h].split(':');
             for (var i = 0; i < parts.length; i++) {
-                if (parts[i] === '') return false;
+                if (parts[i] === '') { return false; }
                 groups.push(parts[i]);
             }
         }
         var v4 = groups.length > 0 && groups[groups.length - 1].indexOf('.') !== -1;
         if (v4) {
-            if (!isIPv4(groups.pop())) return false;
+            if (!isIPv4(groups.pop())) { return false; }
             groups.push('0', '0');
         }
         var compressed = halves.length === 2;
-        if (!compressed && groups.length !== 8) return false;
+        if (!compressed && groups.length !== 8) { return false; }
         // "::" is the unspecified address: a compression standing for all
         // eight zero hextets, so the compressed form may carry none.
-        if (compressed && groups.length > 7) return false;
+        if (compressed && groups.length > 7) { return false; }
         for (var g = 0; g < groups.length; g++) {
-            if (!/^[0-9a-fA-F]{1,4}$/.test(groups[g])) return false;
+            if (!/^[0-9a-fA-F]{1,4}$/.test(groups[g])) { return false; }
         }
         return true;
     }
@@ -567,39 +567,39 @@
         return true;
     }
     function fieldRequiredMessage(field) {
-        var label = document.querySelector('label[for="' + field.id + '"]');
+        var label = document.querySelector(`label[for="${field.id}"]`);
         var labelText = label ? label.textContent.replace('*', '').replace(/\s+/g, ' ').trim() : '';
-        if (field.tagName === 'SELECT') return 'Choose ' + (labelText || 'an option');
-        return 'Enter ' + (labelText || 'a value');
+        if (field.tagName === 'SELECT') { return `Choose ${labelText || 'an option'}`; }
+        return `Enter ${labelText || 'a value'}`;
     }
     function getField(id) {
         return document.getElementById(id);
     }
     function syncSourcePodFields() {
         var podSel = getField('source_pod_select');
-        var o = podSel && podSel.selectedOptions ? podSel.selectedOptions[0] : null;
-        var hasSelection = !!(podSel && podSel.value && o);
+        var o = podSel?.selectedOptions ? podSel.selectedOptions[0] : null;
+        var hasSelection = !!(podSel?.value && o);
         getField('source_pod_name').value = hasSelection ? (o.dataset.name || '') : '';
         getField('source_pod_namespace').value = hasSelection ? (o.dataset.namespace || '') : '';
     }
     function syncDestNodeField() {
         var nodeSel = getField('dest_node_select');
         var manual = getField('dest_node_manual');
-        if (nodeSel && nodeSel.value && manual.dataset.manual !== 'true') {
+        if (nodeSel?.value && manual.dataset.manual !== 'true') {
             manual.value = nodeSel.value;
         }
         return manual.value.trim();
     }
     function manualModeTouched() {
-        return ['source_node', 'dest_node_manual', 'qmp_source', 'qmp_dest', 'dest_ip', 'vm_ip'].some(function(id) {
+        return ['source_node', 'dest_node_manual', 'qmp_source', 'qmp_dest', 'dest_ip', 'vm_ip'].some((id) => {
             var field = getField(id);
-            return field && field.value.trim();
+            return field?.value.trim();
         });
     }
     function requireField(field, msg, firstInvalidRef) {
         if (!field.value.trim()) {
             markFieldInvalid(field, msg || fieldRequiredMessage(field));
-            if (!firstInvalidRef.field) firstInvalidRef.field = field;
+            if (!firstInvalidRef.field) { firstInvalidRef.field = field; }
             return false;
         }
         clearFieldState(field);
@@ -612,10 +612,10 @@
     // it and the server replays the first 202 instead of re-migrating.
     var migrateIdemKey = '';
     if (migrationForm && typeof migrationForm.addEventListener === 'function') {
-        migrationForm.addEventListener('input', function() { migrateIdemKey = ''; migrationForm._migrateIdemKey = ''; });
+        migrationForm.addEventListener('input', () => { migrateIdemKey = ''; migrationForm._migrateIdemKey = ''; });
     }
 
-    migrationForm.addEventListener('submit', function(e) {
+    migrationForm.addEventListener('submit', (e) => {
         e.preventDefault();
         var form = e.target;
         syncSourcePodFields();
@@ -631,18 +631,18 @@
         if (sourcePodSelected) {
             if (!destNode) {
                 markFieldInvalid(destNodeSelect, 'Choose a destination node, or enter one in Advanced');
-                if (!firstInvalidRef.field) firstInvalidRef.field = destNodeSelect;
+                if (!firstInvalidRef.field) { firstInvalidRef.field = destNodeSelect; }
             } else {
                 clearFieldState(destNodeManual);
             }
-            var selectedSource = sourcePodSelect.selectedOptions && sourcePodSelect.selectedOptions[0];
+            var selectedSource = sourcePodSelect.selectedOptions?.[0];
             // NFC-compare node names: an NFD spelling from a manual
             // entry must still match the source node (apiserver
             // values are NFC), mirroring orchestrator.Validate.
-            if (selectedSource && selectedSource.dataset.node && destNode.normalize('NFC') === selectedSource.dataset.node.normalize('NFC')) {
+            if (selectedSource?.dataset.node && destNode.normalize('NFC') === selectedSource.dataset.node.normalize('NFC')) {
                 var destField = destNodeSelect.value ? destNodeSelect : destNodeManual;
                 markFieldInvalid(destField, 'Choose a destination node different from the source pod node');
-                if (!firstInvalidRef.field) firstInvalidRef.field = destField;
+                if (!firstInvalidRef.field) { firstInvalidRef.field = destField; }
             }
         } else if (usingManualMode) {
             requireField(getField('source_node'), 'Enter a source node', firstInvalidRef);
@@ -654,14 +654,14 @@
             requireField(getField('tap'), 'Enter the tap interface', firstInvalidRef);
             if (getField('source_node').value.trim() && destNode && getField('source_node').value.trim().normalize('NFC') === destNode.normalize('NFC')) {
                 markFieldInvalid(destNodeManual, 'Enter a destination node different from the source node');
-                if (!firstInvalidRef.field) firstInvalidRef.field = destNodeManual;
+                if (!firstInvalidRef.field) { firstInvalidRef.field = destNodeManual; }
             }
         } else {
             markFieldInvalid(sourcePodSelect, 'Choose a source pod, or open Advanced and enter source details');
-            if (!firstInvalidRef.field) firstInvalidRef.field = sourcePodSelect;
+            if (!firstInvalidRef.field) { firstInvalidRef.field = sourcePodSelect; }
         }
         var requiredFields = form.querySelectorAll('[required]');
-        requiredFields.forEach(function(field) {
+        requiredFields.forEach((field) => {
             requireField(field, fieldRequiredMessage(field), firstInvalidRef);
         });
         if (firstInvalidRef.field) {
@@ -711,15 +711,15 @@
         // Key storage lives on the form so a sliced submit handler still
         // mints/reuses it; the outer input listener clears both.
         if (typeof migrateIdemKey === 'undefined' || !migrateIdemKey) {
-            migrateIdemKey = (migrationForm && migrationForm._migrateIdemKey) || '';
+            migrateIdemKey = (migrationForm?._migrateIdemKey) || '';
         }
         if (!migrateIdemKey) {
             var cr = (typeof window !== 'undefined' && window.crypto) || (typeof crypto !== 'undefined' ? crypto : null);
-            migrateIdemKey = (cr && cr.randomUUID) ? cr.randomUUID() : (Date.now() + '-' + Math.random().toString(36).slice(2));
-            if (migrationForm) migrationForm._migrateIdemKey = migrateIdemKey;
+            migrateIdemKey = (cr?.randomUUID) ? cr.randomUUID() : (`${Date.now()}-${Math.random().toString(36).slice(2)}`);
+            if (migrationForm) { migrationForm._migrateIdemKey = migrateIdemKey; }
         }
         apiCall('/api/migrate', { method: 'POST', headers: { 'Idempotency-Key': migrateIdemKey }, body: new URLSearchParams(new FormData(form)) })
-            .then(function(r) {
+            .then((r) => {
                 if (r) {
                     showToast('Migration started', 'success');
                 } else {
@@ -744,21 +744,20 @@
             vmIpField.focus();
             return;
         }
-        var btn = this;
-        btn.disabled = true;
-        btn.textContent = 'Starting\u2026';
-        btn.setAttribute('aria-busy', 'true');
-        btn.setAttribute('aria-label', 'Starting ICMP ping load generator');
+        this.disabled = true;
+        this.textContent = 'Starting\u2026';
+        this.setAttribute('aria-busy', 'true');
+        this.setAttribute('aria-label', 'Starting ICMP ping load generator');
         loadgenType = 'ICMP';
         loadgenTarget = vmIp;
-        apiCall('/api/ping?target=' + encodeURIComponent(vmIp))
-            .then(function(r) {
+        apiCall(`/api/ping?target=${encodeURIComponent(vmIp)}`)
+            .then((r) => {
                 if (r) {
                     showToast('Ping load generator started', 'success');
                 } else {
-                    btn.disabled = false;
-                    btn.textContent = '\u25C9 ICMP Ping';
-                    btn.removeAttribute('aria-busy');
+                    this.disabled = false;
+                    this.textContent = '\u25C9 ICMP Ping';
+                    this.removeAttribute('aria-busy');
                     loadgenType = '';
                     loadgenTarget = '';
                 }
@@ -772,40 +771,38 @@
             vmIpField.focus();
             return;
         }
-        var btn = this;
-        btn.disabled = true;
-        btn.textContent = 'Starting\u2026';
-        btn.setAttribute('aria-busy', 'true');
-        btn.setAttribute('aria-label', 'Starting HTTP load generator');
+        this.disabled = true;
+        this.textContent = 'Starting\u2026';
+        this.setAttribute('aria-busy', 'true');
+        this.setAttribute('aria-label', 'Starting HTTP load generator');
         loadgenType = 'HTTP';
         loadgenTarget = vmIp;
-        apiCall('/api/httpgen?target=' + encodeURIComponent(vmIp))
-            .then(function(r) {
+        apiCall(`/api/httpgen?target=${encodeURIComponent(vmIp)}`)
+            .then((r) => {
                 if (r) {
                     showToast('HTTP load generator started', 'success');
                 } else {
-                    btn.disabled = false;
-                    btn.textContent = '\u21C5 HTTP Load';
-                    btn.removeAttribute('aria-busy');
+                    this.disabled = false;
+                    this.textContent = '\u21C5 HTTP Load';
+                    this.removeAttribute('aria-busy');
                     loadgenType = '';
                     loadgenTarget = '';
                 }
             });
     });
     document.getElementById('btn-stop-load').addEventListener('click', function() {
-        var btn = this;
-        btn.disabled = true;
-        btn.textContent = 'Stopping\u2026';
-        btn.setAttribute('aria-busy', 'true');
-        btn.setAttribute('aria-label', 'Stopping load generator');
+        this.disabled = true;
+        this.textContent = 'Stopping\u2026';
+        this.setAttribute('aria-busy', 'true');
+        this.setAttribute('aria-label', 'Stopping load generator');
         var endpoint = loadgenType === 'HTTP' ? '/api/httpgen/stop' : '/api/ping/stop';
-        apiCall(endpoint).then(function(r) {
+        apiCall(endpoint).then((r) => {
             if (r) {
                 showToast('Load generator stopped', 'success');
             } else {
-                btn.disabled = false;
-                btn.textContent = '\u25A0 Stop Load';
-                btn.removeAttribute('aria-busy');
+                this.disabled = false;
+                this.textContent = '\u25A0 Stop Load';
+                this.removeAttribute('aria-busy');
             }
         });
     });
@@ -815,15 +812,15 @@
         lastFocusedBeforeModal = document.activeElement;
         modal.classList.remove('hidden');
         document.body.style.overflow = 'hidden';
-        _inertEls.forEach(function(s) { var el = document.querySelector(s); if (el) el.setAttribute('inert', ''); });
+        _inertEls.forEach((s) => { var el = document.querySelector(s); if (el) { el.setAttribute('inert', '');  }});
         document.getElementById('confirm-cancel').focus();
     }
     function focusFallback(target) {
         var candidates = [target, lastFocusedBeforeModal, document.getElementById('btn-stop-mig'), document.getElementById('btn-migrate'), document.getElementById('main-content')];
         for (var i = 0; i < candidates.length; i++) {
             var candidate = candidates[i];
-            if (!candidate) continue;
-            if (candidate.disabled) continue;
+            if (!candidate) { continue; }
+            if (candidate.disabled) { continue; }
             candidate.focus();
             break;
         }
@@ -832,20 +829,20 @@
     function closeModal(focusTarget) {
         document.getElementById('confirm-modal').classList.add('hidden');
         document.body.style.overflow = '';
-        _inertEls.forEach(function(s) { var el = document.querySelector(s); if (el) el.removeAttribute('inert'); });
+        _inertEls.forEach((s) => { var el = document.querySelector(s); if (el) { el.removeAttribute('inert');  }});
         focusFallback(focusTarget || document.getElementById('btn-stop-mig'));
     }
-    document.getElementById('btn-stop-mig').addEventListener('click', function() {
+    document.getElementById('btn-stop-mig').addEventListener('click', () => {
         openModal();
     });
-    document.getElementById('confirm-ok').addEventListener('click', function() {
+    document.getElementById('confirm-ok').addEventListener('click', () => {
         closeModal(document.getElementById('main-content'));
         var btn = document.getElementById('btn-stop-mig');
         btn.disabled = true;
         btn.textContent = 'Stopping\u2026';
         btn.setAttribute('aria-busy', 'true');
         btn.setAttribute('aria-label', 'Stopping migration');
-        apiCall('/api/migrate/stop').then(function(r) {
+        apiCall('/api/migrate/stop').then((r) => {
             if (r) {
                 showToast('Migration stop requested', 'success');
             } else {
@@ -855,18 +852,18 @@
             }
         });
     });
-    document.getElementById('confirm-cancel').addEventListener('click', function() {
+    document.getElementById('confirm-cancel').addEventListener('click', () => {
         closeModal();
     });
     document.getElementById('confirm-modal').addEventListener('click', function(e) {
         if (e.target === this) { closeModal(); }
     });
-    document.addEventListener('keydown', function(e) {
+    document.addEventListener('keydown', (e) => {
         var modal = document.getElementById('confirm-modal');
         if (modal.classList.contains('hidden')) {
             if (e.key === 'Escape') {
                 var container = document.getElementById('toast-container');
-                var last = container && container.lastElementChild;
+                var last = container?.lastElementChild;
                 if (last) { dismissToast(last); e.preventDefault(); }
             }
             return;
@@ -885,8 +882,8 @@
     var pingSamples = [];
     var lastPingSeq = 0;
 
-    document.getElementById('btn-clear-logs').addEventListener('click', function() {
-        while (logsDiv.firstChild) logsDiv.removeChild(logsDiv.firstChild);
+    document.getElementById('btn-clear-logs').addEventListener('click', () => {
+        while (logsDiv.firstChild) { logsDiv.removeChild(logsDiv.firstChild); }
         var cleared = document.createElement('div');
         cleared.className = 'text-slate-400';
         cleared.textContent = 'Cleared.';
@@ -901,11 +898,11 @@
         // Non-finite/non-numeric counts (malformed status payload) render
         // as 0 B instead of "NaN B"/"Infinity GiB"; negative counts stay
         // in bytes, matching the backend clamp.
-        if (!Number.isFinite(n)) n = 0;
-        if (n >= (1<<30)) return (n/(1<<30)).toFixed(2) + ' GiB';
-        if (n >= (1<<20)) return (n/(1<<20)).toFixed(1) + ' MiB';
-        if (n >= (1<<10)) return (n/(1<<10)).toFixed(1) + ' KiB';
-        return n + ' B';
+        if (!Number.isFinite(n)) { n = 0; }
+        if (n >= (1<<30)) { return `${(n/(1<<30)).toFixed(2)} GiB`; }
+        if (n >= (1<<20)) { return `${(n/(1<<20)).toFixed(1)} MiB`; }
+        if (n >= (1<<10)) { return `${(n/(1<<10)).toFixed(1)} KiB`; }
+        return `${n} B`;
     }
     // Elapsed-time label for the history table. A migration is budgeted in
     // hours (the Job templates allow 4h), so rendering every duration past
@@ -916,20 +913,20 @@
         // Negative/non-finite durations (clock step, malformed history
         // entry) would render "-2m -1s": JS % keeps the dividend's sign,
         // so % 60 of a negative is negative. Clamp to zero.
-        if (!Number.isFinite(ms) || ms < 0) ms = 0;
-        if (ms < 1000) return ms + 'ms';
-        if (ms < 60000) return (ms / 1000).toFixed(1) + 's';
+        if (!Number.isFinite(ms) || ms < 0) { ms = 0; }
+        if (ms < 1000) { return `${ms}ms`; }
+        if (ms < 60000) { return `${(ms / 1000).toFixed(1)}s`; }
         var totalSeconds = Math.round(ms / 1000);
         var hours = Math.floor(totalSeconds / 3600);
         var mins = Math.floor((totalSeconds % 3600) / 60);
         var secs = totalSeconds % 60;
-        if (hours > 0) return hours + 'h ' + mins + 'm ' + secs + 's';
-        return mins + 'm ' + secs + 's';
+        if (hours > 0) { return `${hours}h ${mins}m ${secs}s`; }
+        return `${mins}m ${secs}s`;
     }
     function renderProgress(p) {
         var card = document.getElementById('progress-card');
         var track = document.getElementById('progress-track');
-        if (!p || !p.ram_total) {
+        if (!p?.ram_total) {
             card.classList.add('hidden');
             track.setAttribute('aria-valuenow', '0');
             track.setAttribute('aria-valuetext', 'No RAM transfer progress');
@@ -945,8 +942,8 @@
             document.getElementById('progress-pct').textContent = 'done';
             track.setAttribute('aria-valuenow', '100');
             track.setAttribute('aria-valuetext', 'RAM transfer complete');
-            meta = humanBytes(p.ram_total) + ' VM RAM';
-            if (p.downtime_ms) meta += ' · ' + p.downtime_ms + 'ms downtime';
+            meta = `${humanBytes(p.ram_total)} VM RAM`;
+            if (p.downtime_ms) { meta += ` · ${p.downtime_ms}ms downtime`; }
         } else {
             // Divide before scaling. ram_transferred * 100 overflows the
             // exact integer range of a JS number (2^53) once a transfer
@@ -955,13 +952,13 @@
             // by a whole percent. The quotient of two exact integers is
             // itself exact.
             var pct = Math.min(100, Math.max(0, Math.round(p.ram_transferred / p.ram_total * 100)));
-            bar.style.width = pct + '%';
+            bar.style.width = `${pct}%`;
             bar.classList.remove('bg-emerald-500');
             bar.classList.add('bg-hull-500');
-            document.getElementById('progress-pct').textContent = pct + '%';
-            meta = humanBytes(p.ram_transferred) + ' / ' + humanBytes(p.ram_total);
+            document.getElementById('progress-pct').textContent = `${pct}%`;
+            meta = `${humanBytes(p.ram_transferred)} / ${humanBytes(p.ram_total)}`;
             track.setAttribute('aria-valuenow', String(pct));
-            track.setAttribute('aria-valuetext', pct + '% complete, ' + meta);
+            track.setAttribute('aria-valuetext', `${pct}% complete, ${meta}`);
         }
         document.getElementById('progress-phase').textContent = p.phase;
         document.getElementById('progress-meta').textContent = meta;
@@ -973,23 +970,23 @@
     // "k", letting a non-ASCII spelling classify as a keyword it
     // never spelled. Non-ASCII input simply falls through unmatched.
     function asciiLower(s) {
-        return s.replace(/[A-Z]/g, function(c) { return String.fromCharCode(c.charCodeAt(0) + 32); });
+        return s.replace(/[A-Z]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 32));
     }
     function classifyLog(line) {
         var l = asciiLower(line);
-        if (l.indexOf('error') !== -1 || l.indexOf('failed') !== -1 || l.indexOf('fatal') !== -1) return 'text-red-400';
-        if (l.indexOf('warning') !== -1 || l.indexOf('warn') !== -1) return 'text-amber-400';
-        if (l.indexOf('success') !== -1 || l.indexOf('complete') !== -1 || l.indexOf('finished successfully') !== -1) return 'text-emerald-400';
-        if (l.indexOf('>>>') !== -1) return 'text-hull-400 font-semibold';
+        if (l.indexOf('error') !== -1 || l.indexOf('failed') !== -1 || l.indexOf('fatal') !== -1) { return 'text-red-400'; }
+        if (l.indexOf('warning') !== -1 || l.indexOf('warn') !== -1) { return 'text-amber-400'; }
+        if (l.indexOf('success') !== -1 || l.indexOf('complete') !== -1 || l.indexOf('finished successfully') !== -1) { return 'text-emerald-400'; }
+        if (l.indexOf('>>>') !== -1) { return 'text-hull-400 font-semibold'; }
         return 'text-slate-300';
     }
 
     var wasMigrating = false;
 
-    ['source_pod_select', 'dest_node_select', 'source_node', 'dest_node_manual', 'qmp_source', 'qmp_dest', 'tap', 'image'].forEach(function(id) {
+    ['source_pod_select', 'dest_node_select', 'source_node', 'dest_node_manual', 'qmp_source', 'qmp_dest', 'tap', 'image'].forEach((id) => {
         var field = getField(id);
-        if (!field) return;
-        var clearIfFilled = function() {
+        if (!field) { return; }
+        var clearIfFilled = () => {
             if (field.value.trim()) {
                 clearFieldState(field);
             }
@@ -1012,18 +1009,18 @@
         downtimeInput.classList.toggle('opacity-50', disabled);
         downtimeInput.classList.toggle('cursor-not-allowed', disabled);
     }
-    autoDowntimeChk.addEventListener('change', function() {
+    autoDowntimeChk.addEventListener('change', () => {
         syncDowntimeEnabled();
-        if (autoDowntimeChk.checked) clearFieldState(downtimeInput);
+        if (autoDowntimeChk.checked) { clearFieldState(downtimeInput); }
     });
     syncDowntimeEnabled();
-    ['dest_ip', 'vm_ip'].forEach(function(id) {
+    ['dest_ip', 'vm_ip'].forEach((id) => {
         var field = document.getElementById(id);
-        field.addEventListener('input', function() {
+        field.addEventListener('input', () => {
             var value = field.value.trim();
-            if (!value || isIPAddress(value)) clearFieldState(field);
+            if (!value || isIPAddress(value)) { clearFieldState(field); }
         });
-        field.addEventListener('blur', function() {
+        field.addEventListener('blur', () => {
             var value = field.value.trim();
             if (value && !isIPAddress(value)) {
                 markFieldInvalid(field, 'Enter a valid IP address');
@@ -1036,7 +1033,7 @@
     function beforeUnloadHandler(e) { e.preventDefault(); e.returnValue = ''; }
 
     async function refreshStatus() {
-        if (document.hidden || fetchInFlight) return;
+        if (document.hidden || fetchInFlight) { return; }
         fetchInFlight = true;
         try {
             var fetchOpts = {};
@@ -1044,16 +1041,16 @@
                 fetchOpts.signal = AbortSignal.timeout(5000);
             }
             var params = new URLSearchParams();
-            if (lastLogSeq > 0) params.set('logs_after', String(lastLogSeq));
-            if (lastPingSeq > 0) params.set('pings_after', String(lastPingSeq));
-            var statusURL = '/api/status' + (params.toString() ? '?' + params.toString() : '');
+            if (lastLogSeq > 0) { params.set('logs_after', String(lastLogSeq)); }
+            if (lastPingSeq > 0) { params.set('pings_after', String(lastPingSeq)); }
+            var statusURL = `/api/status${params.toString() ? `?${params.toString()}` : ''}`;
             var res = await fetch(statusURL, fetchOpts);
-            if (!res.ok) throw new Error('Status request failed (' + res.status + ')');
+            if (!res.ok) { throw new Error(`Status request failed (${res.status})`); }
             var data = await res.json();
             var wasDisconnected = fetchFailures >= 2;
             fetchFailures = 0;
             document.getElementById('connection-banner').classList.add('hidden');
-            if (wasDisconnected) showToast('Connection restored', 'success');
+            if (wasDisconnected) { showToast('Connection restored', 'success'); }
             var badge = document.getElementById('status-badge');
             var verEl = document.getElementById('version-text');
             var migrateBtn = document.getElementById('btn-migrate');
@@ -1061,33 +1058,33 @@
             var pingBtn = document.getElementById('btn-ping');
             var httpBtn = document.getElementById('btn-http');
             var stopLoadBtn = document.getElementById('btn-stop-load');
-            if (data.version && verEl.textContent !== data.version) verEl.textContent = 'v' + data.version;
+            if (data.version && verEl.textContent !== data.version) { verEl.textContent = `v${data.version}`; }
             renderProgress(data.migration_progress);
             var indicator = document.getElementById('loadgen-indicator');
-            if (data.pings_reset) pingSamples = [];
+            if (data.pings_reset) { pingSamples = []; }
             if (data.pings && data.pings.length > 0) {
                 Array.prototype.push.apply(pingSamples, data.pings);
-                if (pingSamples.length > 500) pingSamples.splice(0, pingSamples.length - 500);
+                if (pingSamples.length > 500) { pingSamples.splice(0, pingSamples.length - 500); }
             }
-            if (typeof data.pings_next === 'number') lastPingSeq = data.pings_next;
+            if (typeof data.pings_next === 'number') { lastPingSeq = data.pings_next; }
             var hasPings = pingSamples.length > 0;
 
             var statusTimer = document.getElementById('status-timer');
             function setBadge(label, cls) {
-                if (badge.textContent !== label) badge.textContent = label;
-                if (badge.className !== cls) badge.className = cls;
+                if (badge.textContent !== label) { badge.textContent = label; }
+                if (badge.className !== cls) { badge.className = cls; }
             }
             if (data.migrating) {
                 var elapsed = data.migration_elapsed_seconds || 0;
                 // Clamp before splitting: a negative elapsed (clock step)
                 // floors to -2m and % 60 keeps its sign, rendering "-2m -1s".
-                if (!Number.isFinite(elapsed) || elapsed < 0) elapsed = 0;
+                if (!Number.isFinite(elapsed) || elapsed < 0) { elapsed = 0; }
                 elapsed = Math.floor(elapsed);
                 var mins = Math.floor(elapsed / 60);
                 var secs = elapsed % 60;
-                var timeStr = mins > 0 ? mins + 'm ' + secs + 's' : secs + 's';
+                var timeStr = mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
                 setBadge('Migrating', 'px-3 py-1 rounded-full text-xs font-semibold bg-hull-600/30 text-hull-300 animate-pulse transition-all duration-300');
-                statusTimer.textContent = '\u2014 ' + timeStr;
+                statusTimer.textContent = `\u2014 ${timeStr}`;
             } else if (data.loadgen_running) {
                 setBadge('Loadgen Active', 'px-3 py-1 rounded-full text-xs font-semibold bg-emerald-600/30 text-emerald-300 animate-pulse transition-all duration-300');
                 statusTimer.textContent = '';
@@ -1111,7 +1108,7 @@
             pingBtn.disabled = data.loadgen_running;
             httpBtn.disabled = data.loadgen_running;
             stopLoadBtn.disabled = !data.loadgen_running;
-            document.querySelectorAll('#migration-form input, #migration-form select').forEach(function(f) { f.disabled = data.migrating; });
+            document.querySelectorAll('#migration-form input, #migration-form select').forEach((f) => { f.disabled = data.migrating; });
             syncDowntimeEnabled(data.migrating);
             migrateBtn.textContent = data.migrating ? 'Migration in progress…' : '\u25B6 Start Migration';
             migrateBtn.setAttribute('aria-label', data.migrating ? 'Migration in progress' : 'Start migration');
@@ -1149,12 +1146,12 @@
             // toast is informative without forcing the user to read the log.
             if (wasMigrating && !data.migrating) {
                 if (data.last_migration_result === 'success') {
-                    var dt = data.migration_progress && data.migration_progress.downtime_ms;
-                    var msg = 'Migration completed' + (dt ? ' (' + dt + 'ms downtime)' : '');
+                    var dt = data.migration_progress?.downtime_ms;
+                    var msg = `Migration completed${dt ? ` (${dt}ms downtime)` : ''}`;
                     showToast(msg, 'success');
                 } else {
-                    var errDetail = data.last_migration_error ? ': ' + data.last_migration_error : '';
-                    showToast('Migration finished with errors' + errDetail, 'error');
+                    var errDetail = data.last_migration_error ? `: ${data.last_migration_error}` : '';
+                    showToast(`Migration finished with errors${errDetail}`, 'error');
                 }
             }
             wasMigrating = data.migrating;
@@ -1162,7 +1159,7 @@
             var resultEl = document.getElementById('last-result');
             var resultDetail = document.getElementById('last-result-detail');
             function setResultDetail(text) {
-                if (resultDetail.textContent !== text) resultDetail.textContent = text;
+                if (resultDetail.textContent !== text) { resultDetail.textContent = text; }
             }
             if (!data.migrating && data.last_migration_result) {
                 if (data.last_migration_result === 'success') {
@@ -1175,7 +1172,7 @@
                     resultEl.className = 'text-xs text-red-400';
                     if (data.last_migration_error) {
                         resultEl.title = data.last_migration_error;
-                        setResultDetail('Last migration failed: ' + data.last_migration_error);
+                        setResultDetail(`Last migration failed: ${data.last_migration_error}`);
                     } else {
                         resultEl.removeAttribute('title');
                         setResultDetail('Last migration failed.');
@@ -1189,26 +1186,26 @@
             }
 
             if (data.logs_reset || (data.migration_id && data.migration_id !== activeLogMigrationID)) {
-                while (logsDiv.firstChild) logsDiv.removeChild(logsDiv.firstChild);
+                while (logsDiv.firstChild) { logsDiv.removeChild(logsDiv.firstChild); }
                 activeLogMigrationID = data.migration_id || '';
             }
             if (data.logs && data.logs.length > 0) {
                 var newCount = data.logs.length;
                 if (lastLogSeq === 0) {
-                    while (logsDiv.firstChild) logsDiv.removeChild(logsDiv.firstChild);
+                    while (logsDiv.firstChild) { logsDiv.removeChild(logsDiv.firstChild); }
                 }
                 var atBottom = logsDiv.scrollHeight - logsDiv.scrollTop - logsDiv.clientHeight < 40;
-                data.logs.forEach(function(l) {
+                data.logs.forEach((l) => {
                     var div = document.createElement('div');
                     div.textContent = l;
-                    div.className = 'log-line ' + classifyLog(l);
+                    div.className = `log-line ${classifyLog(l)}`;
                     logsDiv.appendChild(div);
                 });
-                if (atBottom) logsDiv.scrollTop = logsDiv.scrollHeight;
+                if (atBottom) { logsDiv.scrollTop = logsDiv.scrollHeight; }
                 var srAnnounce = document.getElementById('log-sr-announce');
-                if (srAnnounce) srAnnounce.textContent = newCount + ' new log line' + (newCount !== 1 ? 's' : '');
+                if (srAnnounce) { srAnnounce.textContent = `${newCount} new log line${newCount !== 1 ? 's' : ''}`; }
             }
-            if (typeof data.logs_next === 'number') lastLogSeq = data.logs_next;
+            if (typeof data.logs_next === 'number') { lastLogSeq = data.logs_next; }
 
             var chartEmpty = document.getElementById('chart-empty');
             var sentLabel = document.getElementById('stat-sent-label');
@@ -1230,8 +1227,8 @@
                 // negative latency (stale or malformed /api/status payload)
                 // would poison avg/max ("NaN ms") and the chart axis. Such
                 // samples are still counted in pings.length / errors below.
-                var latencies = pings.filter(function(p) { return !p.error && Number.isFinite(p.latency) && p.latency >= 0; }).map(function(p) { return p.latency; });
-                var errors = pings.filter(function(p) { return p.error; }).length;
+                var latencies = pings.filter((p) => !p.error && Number.isFinite(p.latency) && p.latency >= 0).map((p) => p.latency);
+                var errors = pings.filter((p) => p.error).length;
 
                 document.getElementById('stat-sent').textContent = pings.length;
                 var lostDisplay = lostEl.querySelector('[aria-hidden]');
@@ -1239,7 +1236,7 @@
                 lostDisplay.textContent = errors;
                 lostSr.textContent = errors + (loadgenType === 'HTTP' ? ' failed request' : ' dropped packet') + (errors !== 1 ? 's' : '');
                 if (errors > 0) {
-                    lostDisplay.textContent = '\u26A0 ' + errors;
+                    lostDisplay.textContent = `\u26A0 ${errors}`;
                     lostEl.className = 'text-2xl font-bold text-red-400 mt-1 tabular-nums';
                 } else {
                     lostDisplay.textContent = '0';
@@ -1248,36 +1245,36 @@
 
                 var chartBox = document.getElementById('latencyChart').parentElement;
                 if (latencies.length > 0) {
-                    var avg = latencies.reduce(function(a,b){return a+b;},0) / latencies.length;
+                    var avg = latencies.reduce((a,b)=> a+b,0) / latencies.length;
                     // Reduce, not Math.max.apply: spreading a large sample
                     // array as call arguments overflows the stack past
                     // ~100k entries and would break the whole status poll.
-                    var maxVal = latencies.reduce(function(a,b){return Math.max(a,b);}, 0);
-                    document.getElementById('stat-avg').textContent = avg.toFixed(2) + ' ms';
-                    document.getElementById('stat-max').textContent = maxVal.toFixed(2) + ' ms';
-                    chartBox.setAttribute('aria-label', 'Latency chart: ' + pings.length + ' samples, avg ' + avg.toFixed(2) + 'ms, max ' + maxVal.toFixed(2) + 'ms, ' + errors + ' dropped');
+                    var maxVal = latencies.reduce((a,b)=> Math.max(a,b), 0);
+                    document.getElementById('stat-avg').textContent = `${avg.toFixed(2)} ms`;
+                    document.getElementById('stat-max').textContent = `${maxVal.toFixed(2)} ms`;
+                    chartBox.setAttribute('aria-label', `Latency chart: ${pings.length} samples, avg ${avg.toFixed(2)}ms, max ${maxVal.toFixed(2)}ms, ${errors} dropped`);
                 } else {
                     document.getElementById('stat-avg').textContent = '\u2014';
                     document.getElementById('stat-max').textContent = '\u2014';
-                    chartBox.setAttribute('aria-label', 'Latency chart: ' + pings.length + ' samples, all timed out');
+                    chartBox.setAttribute('aria-label', `Latency chart: ${pings.length} samples, all timed out`);
                 }
 
-                var typePrefix = loadgenType ? loadgenType + ': ' : '';
-                var targetSuffix = loadgenTarget ? ' \u2192 ' + loadgenTarget : '';
-                indicator.textContent = data.loadgen_running ? typePrefix + pings.length + ' samples' + targetSuffix : typePrefix + pings.length + ' samples (stopped)';
+                var typePrefix = loadgenType ? `${loadgenType}: ` : '';
+                var targetSuffix = loadgenTarget ? ` \u2192 ${loadgenTarget}` : '';
+                indicator.textContent = data.loadgen_running ? `${typePrefix + pings.length} samples${targetSuffix}` : `${typePrefix + pings.length} samples (stopped)`;
                 if (latencyChart) {
-                    latencyChart.data.labels = pings.map(function(p){var d = new Date(p.time); return Number.isNaN(d.getTime()) ? p.time : (d.toLocaleTimeString(undefined, {timeZoneName: 'short'}) + ' (' + d.toISOString().slice(11,19) + 'Z)');});
-                    latencyChart.data.datasets[0].data = pings.map(function(p){return p.error ? null : p.latency;});
+                    latencyChart.data.labels = pings.map((p)=> {var d = new Date(p.time); return Number.isNaN(d.getTime()) ? p.time : (`${d.toLocaleTimeString(undefined, {timeZoneName: 'short'})} (${d.toISOString().slice(11,19)}Z)`);});
+                    latencyChart.data.datasets[0].data = pings.map((p)=> p.error ? null : p.latency);
 
                     var maxLat = latencies.length > 0 ? maxVal * 1.5 : 10;
-                    var errPts = pings.map(function(p){return p.error ? maxLat : null;});
+                    var errPts = pings.map((p)=> p.error ? maxLat : null);
                     if (latencyChart.data.datasets.length === 1) {
                         latencyChart.data.datasets.push({
                             label: 'Error',
                             data: errPts,
                             borderColor: 'transparent',
                             backgroundColor: '#ef444480',
-                            pointRadius: pings.map(function(p){return p.error ? 5 : 0;}),
+                            pointRadius: pings.map((p)=> p.error ? 5 : 0),
                             pointBackgroundColor: '#ef4444',
                             pointBorderColor: '#ef444440',
                             pointBorderWidth: 6,
@@ -1288,7 +1285,7 @@
                         });
                     } else {
                         latencyChart.data.datasets[1].data = errPts;
-                        latencyChart.data.datasets[1].pointRadius = pings.map(function(p){return p.error ? 5 : 0;});
+                        latencyChart.data.datasets[1].pointRadius = pings.map((p)=> p.error ? 5 : 0);
                     }
                     latencyChart.update();
                 }
@@ -1316,13 +1313,13 @@
             // Update migration history table.
             var histBody = document.getElementById('history-body');
             if (data.history && data.history.length > 0) {
-                while (histBody.firstChild) histBody.removeChild(histBody.firstChild);
-                data.history.forEach(function(h) {
+                while (histBody.firstChild) { histBody.removeChild(histBody.firstChild); }
+                data.history.forEach((h) => {
                     var tr = document.createElement('tr');
                     tr.className = 'border-b border-slate-700/30';
                     function addCell(text, cls) {
                         var td = document.createElement('td');
-                        td.className = 'px-4 py-2' + (cls ? ' ' + cls : '');
+                        td.className = `px-4 py-2${cls ? ` ${cls}` : ''}`;
                         td.textContent = text;
                         tr.appendChild(td);
                     }
@@ -1333,7 +1330,7 @@
                     addCell(Array.from(fullId).slice(0, 8).join(''), 'font-mono');
                     if (fullId) {
                         tr.lastChild.title = fullId;
-                        tr.lastChild.setAttribute('aria-label', 'Migration ID ' + fullId);
+                        tr.lastChild.setAttribute('aria-label', `Migration ID ${fullId}`);
                     }
                     var resultTd = document.createElement('td');
                     resultTd.className = 'px-4 py-2';
@@ -1370,10 +1367,10 @@
                     addCell(startedText);
                     var dur = humanDuration(h.duration_ms);
                     addCell(dur, 'text-right');
-                    addCell(h.downtime_ms > 0 ? h.downtime_ms + ' ms' : '—', 'text-right');
-                    var ram = h.ram_total > 0 ? humanBytes(h.ram_transferred) + '/' + humanBytes(h.ram_total) : '—';
+                    addCell(h.downtime_ms > 0 ? `${h.downtime_ms} ms` : '—', 'text-right');
+                    var ram = h.ram_total > 0 ? `${humanBytes(h.ram_transferred)}/${humanBytes(h.ram_total)}` : '—';
                     addCell(ram, 'text-right');
-                    if (h.error) tr.title = h.error;
+                    if (h.error) { tr.title = h.error; }
                     histBody.appendChild(tr);
                 });
             }
@@ -1388,12 +1385,12 @@
             fetchInFlight = false;
         }
     }
-    document.addEventListener('visibilitychange', function() {
-        if (!document.hidden) refreshStatus();
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) { refreshStatus(); }
     });
     function setPickerPlaceholder(selectId, text) {
         var sel = document.getElementById(selectId);
-        if (sel && sel.options.length > 0) sel.options[0].textContent = text;
+        if (sel && sel.options.length > 0) { sel.options[0].textContent = text; }
     }
     async function populatePickers() {
         try {
@@ -1405,12 +1402,12 @@
             podsResp = responses[0];
             nodesResp = responses[1];
             if (!podsResp.ok || !nodesResp.ok) {
-                if (!podsResp.ok) setPickerPlaceholder('source_pod_select', '— failed to load pods (HTTP ' + podsResp.status + '); use Advanced —');
-                if (!nodesResp.ok) setPickerPlaceholder('dest_node_select', '— failed to load nodes (HTTP ' + nodesResp.status + '); enter one in Advanced —');
+                if (!podsResp.ok) { setPickerPlaceholder('source_pod_select', `— failed to load pods (HTTP ${podsResp.status}); use Advanced —`); }
+                if (!nodesResp.ok) { setPickerPlaceholder('dest_node_select', `— failed to load nodes (HTTP ${nodesResp.status}); enter one in Advanced —`); }
                 var failed = [];
-                if (!podsResp.ok) failed.push('pods');
-                if (!nodesResp.ok) failed.push('nodes');
-                showToast('Could not load ' + failed.join(' and ') + ' from the API. Advanced fields remain available.', 'error');
+                if (!podsResp.ok) { failed.push('pods'); }
+                if (!nodesResp.ok) { failed.push('nodes'); }
+                showToast(`Could not load ${failed.join(' and ')} from the API. Advanced fields remain available.`, 'error');
                 return;
             }
             var pods = await podsResp.json();
@@ -1432,8 +1429,8 @@
             for (var i = 0; i < pods.length; i++) {
                 var p = pods[i];
                 var opt = document.createElement('option');
-                opt.value = p.namespace + '/' + p.name;
-                opt.textContent = p.namespace + '/' + p.name + ' @ ' + p.node + ' (' + (p.pod_ip || 'no ip') + ')';
+                opt.value = `${p.namespace}/${p.name}`;
+                opt.textContent = `${p.namespace}/${p.name} @ ${p.node} (${p.pod_ip || 'no ip'})`;
                 opt.dataset.namespace = p.namespace;
                 opt.dataset.name = p.name;
                 opt.dataset.node = p.node;
@@ -1441,18 +1438,18 @@
                 podSel.appendChild(opt);
             }
             var nodesByName = {};
-            podSel.addEventListener('change', function() {
+            podSel.addEventListener('change', () => {
                 syncSourcePodFields();
                 var o = podSel.selectedOptions[0];
-                document.getElementById('vm_ip').value = (o && o.dataset.podIp) || '';
-                if (podSel.value) clearFieldState(podSel);
-                if (o && o.dataset.podIp) clearFieldState(document.getElementById('vm_ip'));
+                document.getElementById('vm_ip').value = (o?.dataset.podIp) || '';
+                if (podSel.value) { clearFieldState(podSel); }
+                if (o?.dataset.podIp) { clearFieldState(document.getElementById('vm_ip')); }
                 var destSel = document.getElementById('dest_node_select');
                 for (var j = 0; j < destSel.options.length; j++) {
                     var dOpt = destSel.options[j];
-                    dOpt.hidden = !!(o && o.dataset.node && dOpt.value.normalize('NFC') === o.dataset.node.normalize('NFC'));
+                    dOpt.hidden = !!(o?.dataset.node && dOpt.value.normalize('NFC') === o.dataset.node.normalize('NFC'));
                 }
-                if (o && o.dataset.node && destSel.value && destSel.value.normalize('NFC') === o.dataset.node.normalize('NFC')) {
+                if (o?.dataset.node && destSel.value && destSel.value.normalize('NFC') === o.dataset.node.normalize('NFC')) {
                     destSel.value = '';
                     document.getElementById('dest_node_manual').value = '';
                     document.getElementById('dest_ip').value = '';
@@ -1469,7 +1466,7 @@
                 nodesByName[n.name.normalize('NFC')] = n.internal_ip;
                 var nOpt = document.createElement('option');
                 nOpt.value = n.name;
-                nOpt.textContent = n.name + ' (' + n.internal_ip + ')';
+                nOpt.textContent = `${n.name} (${n.internal_ip})`;
                 nodeSel.appendChild(nOpt);
             }
             // Repopulate the dest-pod dropdown with kata pods on the chosen node.
@@ -1480,51 +1477,51 @@
                 var selectedNode = nodeSel.value;
                 document.getElementById('dest_pod_name').value = '';
                 document.getElementById('dest_pod_namespace').value = '';
-                while (destPodSel.firstChild) destPodSel.removeChild(destPodSel.firstChild);
+                while (destPodSel.firstChild) { destPodSel.removeChild(destPodSel.firstChild); }
                 var placeholder = document.createElement('option');
                 placeholder.value = '';
                 placeholder.textContent = selectedNode ? '— optional: pick a dest pod —' : '— pick a node first —';
                 destPodSel.appendChild(placeholder);
-                if (!selectedNode) return;
+                if (!selectedNode) { return; }
                 var matches = 0;
                 for (var m = 0; m < pods.length; m++) {
                     var dp = pods[m];
-                    if (!dp.node || dp.node.normalize('NFC') !== selectedNode.normalize('NFC')) continue;
+                    if (!dp.node || dp.node.normalize('NFC') !== selectedNode.normalize('NFC')) { continue; }
                     matches++;
                     var dpOpt = document.createElement('option');
-                    dpOpt.value = dp.namespace + '/' + dp.name;
-                    dpOpt.textContent = dp.namespace + '/' + dp.name + ' (' + (dp.pod_ip || 'no ip') + ')';
+                    dpOpt.value = `${dp.namespace}/${dp.name}`;
+                    dpOpt.textContent = `${dp.namespace}/${dp.name} (${dp.pod_ip || 'no ip'})`;
                     dpOpt.dataset.namespace = dp.namespace;
                     dpOpt.dataset.name = dp.name;
                     destPodSel.appendChild(dpOpt);
                 }
-                if (matches === 0) placeholder.textContent = '— no kata pods on this node —';
+                if (matches === 0) { placeholder.textContent = '— no kata pods on this node —'; }
             }
-            nodeSel.addEventListener('change', function() {
+            nodeSel.addEventListener('change', () => {
                 destManual.dataset.manual = '';
                 destManual.value = nodeSel.value;
                 document.getElementById('dest_ip').value = nodesByName[nodeSel.value.normalize('NFC')] || '';
-                if (nodeSel.value) clearFieldState(nodeSel);
-                if (destManual.value) clearFieldState(destManual);
-                if (nodesByName[nodeSel.value.normalize('NFC')]) clearFieldState(document.getElementById('dest_ip'));
+                if (nodeSel.value) { clearFieldState(nodeSel); }
+                if (destManual.value) { clearFieldState(destManual); }
+                if (nodesByName[nodeSel.value.normalize('NFC')]) { clearFieldState(document.getElementById('dest_ip')); }
                 // Reset hidden dest-pod inputs whenever the node changes; the user
                 // must re-pick a pod (or leave it blank) for the new node.
                 document.getElementById('dest_pod_name').value = '';
                 document.getElementById('dest_pod_namespace').value = '';
                 refreshDestPods();
             });
-            destManual.addEventListener('input', function() {
+            destManual.addEventListener('input', () => {
                 destManual.dataset.manual = destManual.value.trim() ? 'true' : '';
                 if (destManual.dataset.manual === 'true') {
                     nodeSel.value = '';
                     refreshDestPods();
                 }
-                if (destManual.value.trim()) clearFieldState(destManual);
+                if (destManual.value.trim()) { clearFieldState(destManual); }
             });
-            destPodSel.addEventListener('change', function() {
+            destPodSel.addEventListener('change', () => {
                 var dpo = destPodSel.selectedOptions[0];
-                document.getElementById('dest_pod_name').value = (dpo && dpo.dataset.name) || '';
-                document.getElementById('dest_pod_namespace').value = (dpo && dpo.dataset.namespace) || '';
+                document.getElementById('dest_pod_name').value = (dpo?.dataset.name) || '';
+                document.getElementById('dest_pod_namespace').value = (dpo?.dataset.namespace) || '';
             });
         } catch (e) {
             console.error('populatePickers failed:', e);
@@ -1532,9 +1529,9 @@
             setPickerPlaceholder('dest_node_select', '— failed to load nodes; enter one in Advanced —');
             showToast('Could not reach API to list pods/nodes. Advanced fields remain available.', 'error');
         } finally {
-            ['source_pod_select', 'dest_node_select'].forEach(function(id) {
+            ['source_pod_select', 'dest_node_select'].forEach((id) => {
                 var el = document.getElementById(id);
-                if (el) el.removeAttribute('aria-busy');
+                if (el) { el.removeAttribute('aria-busy'); }
             });
         }
     }

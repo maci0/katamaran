@@ -27,6 +27,8 @@
         "noUselessSwitchCase": "error",
         "noUselessThisAlias": "error",
         "noUselessUndefinedInitialization": "error",
+        "useArrowFunction": "error",
+        "useOptionalChain": "error",
         "useRegexLiterals": "error"
       },
       "correctness": {
@@ -54,7 +56,8 @@
         "noNonNullAssertion": "error",
         "noUnusedTemplateLiteral": "error",
         "useBlockStatements": "error",
-        "useConst": "error"
+        "useConst": "error",
+        "useTemplate": "error"
       },
       "suspicious": {
         "noAssignInExpressions": "error",
@@ -96,6 +99,7 @@
             "noBannedTypes": "error",
             "noCommaOperator": "error",
             "noExtraBooleanCast": "error",
+            "noImportantStyles": "off",
             "noUselessCatch": "error",
             "noUselessConstructor": "error",
             "noUselessEmptyExport": "error",
@@ -104,6 +108,8 @@
             "noUselessSwitchCase": "error",
             "noUselessThisAlias": "error",
             "noUselessUndefinedInitialization": "error",
+            "useArrowFunction": "error",
+            "useOptionalChain": "error",
             "useRegexLiterals": "error"
           },
           "correctness": {
@@ -131,8 +137,9 @@
           "style": {
             "noNonNullAssertion": "error",
             "noUnusedTemplateLiteral": "error",
-            "useBlockStatements": "warn",
-            "useConst": "error"
+            "useBlockStatements": "error",
+            "useConst": "error",
+            "useTemplate": "error"
           },
           "suspicious": {
             "noAssignInExpressions": "error",

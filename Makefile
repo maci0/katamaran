@@ -126,13 +126,15 @@ vet:
 # scripts/ cannot silently escape analysis. -S style pins the severity floor
 # explicitly (shellcheck's default already reports style and below, but a
 # config-file or alias change must not silently narrow the gate); the
-# optional checks the tree passes are enabled, add-default-case excluded
-# because a missing default is not a defect in these scripts' case uses.
+# optional checks the tree passes are enabled (prefer-local,
+# check-unassigned-catch, avoid-printf verified clean), add-default-case
+# excluded because a missing default is not a defect in these scripts'
+# case uses, require-variable-braces (SC2250) excluded as style-only noise.
 lint-shell: check-shellcheck
 	@set -e; files=$$(git ls-files '*.sh'); \
 	if [ -z "$$files" ]; then \
 		printf 'git ls-files returned no .sh files; run from a git checkout\n' >&2; exit 1; fi; \
-	shellcheck -x -S style --enable=avoid-negated-conditions,avoid-nullary-conditions,deprecate-which,quote-safe-variables,require-double-brackets,useless-use-of-cat $$files
+	shellcheck -x -S style --enable=avoid-negated-conditions,avoid-nullary-conditions,deprecate-which,quote-safe-variables,require-double-brackets,useless-use-of-cat,prefer-local,check-unassigned-catch,avoid-printf $$files
 
 # shellcheck is pinned to 0.9.0 in CI (checksum-verified tarball, not the
 # runner's package: diagnostics differ across builds). Locally it comes from
@@ -151,10 +153,11 @@ check-shellcheck:
 
 # Lint the hand-written dashboard JS, inline in internal/dashboard/index.html
 # and in its *.test.cjs harness (biome.json scopes the file set and excludes
-# the vendored bundles under internal/dashboard/assets). The overrides in
-# biome.json record the downgrades the legacy inline script cannot yet meet
-# (brace-less statements warn there, error in the harness); everything else
-# runs at error severity. The formatter (biome.json, matched to the harness's
+# the vendored bundles under internal/dashboard/assets). Everything runs
+# at error severity, brace-less statements included; the one override off
+# is noImportantStyles in the inline script, whose single !important is
+# the prefers-reduced-motion transition guard (removing it would let
+# transitions override the reduced-motion rule). The formatter (biome.json, matched to the harness's
 # existing style) gates index.test.cjs only: the inline script in index.html
 # predates biome and reformatting it is separate work. `make lint-js
 # WRITE=1` applies the formatter instead of only checking.
