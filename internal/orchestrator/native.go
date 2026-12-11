@@ -82,11 +82,20 @@ type nativeRun struct {
 	srcJob                string
 	destJob               string
 	podWaitTimeoutSeconds int // per-request override; 0 = use orchestrator default
-	updates               chan StatusUpdate
-	cancel                context.CancelFunc
-	finished              chan struct{}
-	closeOnce             sync.Once
-	sendMu                sync.RWMutex
+	// updates is the single producer-side intake. A per-run dispatcher
+	// goroutine fans each update out to every Watch subscriber's own
+	// channel, so two Watch callers cannot steal updates from each
+	// other. Subscribers receive the recorded history first.
+	updates    chan StatusUpdate
+	cancel     context.CancelFunc
+	finished   chan struct{}
+	closeOnce  sync.Once
+	sendMu     sync.RWMutex
+	dispatchMu sync.Mutex
+	history    []StatusUpdate
+	subs       map[chan StatusUpdate]struct{}
+	dispOnce   sync.Once
+	dispDone   bool
 
 	// resultMu guards the fields below. tailProgress writes them when it
 	// scrapes a KATAMARAN_RESULT marker; poll reads them when emitting
@@ -370,6 +379,7 @@ func (n *native) startRun(id MigrationID, srcName, destName string, req Request,
 	n.inflight[id] = run
 	n.mu.Unlock()
 
+	run.ensureDispatcher()
 	run.updates <- StatusUpdate{ID: id, Phase: PhaseSubmitted, When: n.clockOrReal()}
 	for _, u := range staged {
 		run.updates <- u
@@ -504,6 +514,60 @@ func (run *nativeRun) closeUpdates() {
 	})
 }
 
+// ensureDispatcher starts the fan-out goroutine once.
+func (run *nativeRun) ensureDispatcher() {
+	run.dispOnce.Do(func() { go run.dispatch() })
+}
+
+// dispatch is the single consumer of run.updates. It records every
+// update in history and forwards it to each subscriber channel.
+// A full subscriber drops that update only (never blocks producers
+// or other subscribers); a late joiner replays history.
+func (run *nativeRun) dispatch() {
+	for u := range run.updates {
+		run.dispatchMu.Lock()
+		run.history = append(run.history, u)
+		for ch := range run.subs {
+			select {
+			case ch <- u:
+			default:
+			}
+		}
+		run.dispatchMu.Unlock()
+	}
+	run.dispatchMu.Lock()
+	run.dispDone = true
+	for ch := range run.subs {
+		close(ch)
+	}
+	run.subs = nil
+	run.dispatchMu.Unlock()
+}
+
+// subscribe registers a Watch channel preloaded with recorded history.
+// If dispatch already finished, the preloaded channel is closed.
+func (run *nativeRun) subscribe() <-chan StatusUpdate {
+	run.ensureDispatcher()
+	ch := make(chan StatusUpdate, 16)
+	run.dispatchMu.Lock()
+	defer run.dispatchMu.Unlock()
+	for _, u := range run.history {
+		select {
+		case ch <- u:
+		default:
+		}
+	}
+	if run.dispDone {
+		close(ch)
+		return ch
+	}
+	if run.subs == nil {
+		run.subs = map[chan StatusUpdate]struct{}{}
+	}
+	run.subs[ch] = struct{}{}
+	return ch
+}
+
 // waitForJobPod polls until pick returns a non-empty value for any pod under
 // jobName, then returns it. Shared backbone for firstSourcePod (returns the
 // first pod name as soon as any pod appears) and waitForDestNodeName (returns
@@ -574,8 +638,11 @@ func (n *native) firstSourcePod(ctx context.Context, jobName string, reqTimeout 
 	})
 }
 
-// Watch returns the channel of status updates for id. ErrUnknownID if the
-// migration completed and was reaped before Watch was called.
+// Watch returns a dedicated channel of status updates for id. Each
+// caller gets its own channel (fan-out in nativeRun.dispatch), so
+// concurrent Watch callers each observe Submitted..terminal instead
+// of splitting one stream between them. ErrUnknownID if the migration
+// completed and was reaped before Watch was called.
 func (n *native) Watch(_ context.Context, id MigrationID) (<-chan StatusUpdate, error) {
 	n.mu.Lock()
 	run, ok := n.inflight[id]
@@ -583,7 +650,7 @@ func (n *native) Watch(_ context.Context, id MigrationID) (<-chan StatusUpdate, 
 	if !ok {
 		return nil, ErrUnknownID
 	}
-	return run.updates, nil
+	return run.subscribe(), nil
 }
 
 // Resume re-runs the source-pod-resolution + dest-Job-creation step

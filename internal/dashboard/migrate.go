@@ -691,14 +691,23 @@ func (a *App) historySnapshot() []MigrationHistoryEntry {
 	a.migrationMutex.Lock()
 	defer a.migrationMutex.Unlock()
 	if a.historyCache != nil && a.historyCacheRev == a.historyRev {
-		return a.historyCache
+		// Hand out a copy: the cache slice is shared state, and a
+		// caller mutating its result (sort/filter in place) would
+		// corrupt the cache for every later reader. The entries
+		// themselves are value structs, so a shallow copy suffices.
+		cached := make([]MigrationHistoryEntry, len(a.historyCache))
+		copy(cached, a.historyCache)
+		return cached
 	}
 	hist := make([]MigrationHistoryEntry, len(a.migrationHistory))
 	copy(hist, a.migrationHistory)
 	slices.Reverse(hist)
 	a.historyCache = hist
 	a.historyCacheRev = a.historyRev
-	return hist
+	// Return a copy distinct from the cached slice (see cache hit above).
+	out := make([]MigrationHistoryEntry, len(hist))
+	copy(out, hist)
+	return out
 }
 
 // setMigrationResult updates the final status and error message of the completed migration.

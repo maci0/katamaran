@@ -103,6 +103,30 @@ func TestAppStatusConcurrentWithWriters(t *testing.T) {
 	}
 }
 
+// TestHistorySnapshotCallerMutationDoesNotCorruptCache: mutating a
+// returned snapshot must not affect later snapshots (shared cache slice).
+func TestHistorySnapshotCallerMutationDoesNotCorruptCache(t *testing.T) {
+	t.Parallel()
+	app := &App{startTime: time.Now(), clock: time.Now}
+	app.setMigrationResult("success", "")
+	first := app.historySnapshot()
+	if len(first) != 1 {
+		t.Fatalf("len = %d, want 1", len(first))
+	}
+	first[0].MigrationID = "mutated"
+	first[0].Result = "error"
+	second := app.historySnapshot()
+	if second[0].MigrationID == "mutated" || second[0].Result == "error" {
+		t.Fatalf("caller mutation leaked into cache: %+v", second[0])
+	}
+	app.setMigrationResult("success", "")
+	third := app.historySnapshot()
+	third[0].Result = "mutated"
+	if app.historySnapshot()[0].Result == "mutated" {
+		t.Fatal("cache-miss copy aliases cache")
+	}
+}
+
 // TestAppLoadgenStartStopConcurrent races the load-generator guard. In
 // production the starters run on net/http request goroutines, the stopper on
 // another, and the generator itself on a third once it has been accepted. The
