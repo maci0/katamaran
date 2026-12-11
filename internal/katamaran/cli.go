@@ -167,7 +167,7 @@ func specDoc() clispec.Doc {
 // Run contains all CLI logic: flag parsing, validation, and migration execution.
 // It is separate from cmd/katamaran so validation paths can be tested without os.Exit.
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	mode, rest, code, handled := clispec.Gate(args, stdout, stderr, "katamaran", buildinfo.Version, specDoc())
+	mode, rest, code, handled := clispec.Gate(args, stdout, stderr, "katamaran", buildinfo.Version, specDoc(), printUsage)
 	if !handled {
 		code = run(ctx, rest, stdout, stderr, mode)
 	}

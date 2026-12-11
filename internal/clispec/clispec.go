@@ -130,12 +130,14 @@ func globalArgs() []Arg {
 		Type:        "string",
 		Enum:        []string{"auto", "text", "json"},
 		Default:     "auto",
-		Description: "Before the command. auto stays text when piped. Log format stays on stderr.",
+		Description: "Output format: auto, text, or json. auto stays text when piped. Log format stays on stderr.",
 	}}
 }
 
 // TakeOutput removes -o / --output from args. mode is auto when the flag is
 // absent. bad is set when the value is missing or not auto, text, or json.
+// On a bad value the mode from an earlier valid flag is preserved, so a
+// caller that already asked for json still gets the json error envelope.
 func TakeOutput(args []string) (mode string, rest []string, bad string) {
 	mode = "auto"
 	rest = make([]string, 0, len(args))
@@ -147,11 +149,12 @@ func TakeOutput(args []string) (mode string, rest []string, bad string) {
 		}
 		value, ok, consumed, err := outputValue(arg, args, i)
 		if err != "" {
-			return "auto", nil, err
+			return mode, nil, err
 		}
 		if ok {
+			value = strings.ToLower(value)
 			if value != "auto" && value != "text" && value != "json" {
-				return "auto", nil, "Error: --output requires auto, text, or json"
+				return mode, nil, "Error: --output requires auto, text, or json"
 			}
 			mode = value
 			i += consumed
@@ -164,35 +167,60 @@ func TakeOutput(args []string) (mode string, rest []string, bad string) {
 
 func outputValue(arg string, args []string, i int) (value string, ok bool, consumed int, bad string) {
 	switch {
-	case arg == "-o" || arg == "--output":
+	case arg == "-o" || arg == "--output" || arg == "-output":
 		if i+1 >= len(args) {
 			return "", false, 0, "Error: --output requires auto, text, or json"
 		}
 		return args[i+1], true, 1, ""
 	case strings.HasPrefix(arg, "--output="):
 		return strings.TrimPrefix(arg, "--output="), true, 0, ""
+	case strings.HasPrefix(arg, "-output="):
+		return strings.TrimPrefix(arg, "-output="), true, 0, ""
 	case len(arg) > 2 && arg[0] == '-' && arg[1] == 'o' && !strings.HasPrefix(arg, "--"):
-		return arg[2:], true, 0, ""
+		return strings.TrimPrefix(arg[2:], "="), true, 0, ""
 	default:
 		return "", false, 0, ""
 	}
 }
 
-// Gate handles schema, the version word, and a rejected --output.
-// handled is true when the caller should exit with code.
-// The caller prints the error envelope via Finish.
-func Gate(args []string, stdout, stderr io.Writer, name, version string, doc Doc) (mode string, rest []string, code int, handled bool) {
+// Gate handles schema, the version word, the help word, and a rejected
+// --output. handled is true when the caller should exit with code.
+// The caller prints the error envelope via Finish. usage prints the
+// binary's own help text; it may be nil, in which case help falls back to a
+// one-line usage string.
+func Gate(args []string, stdout, stderr io.Writer, name, version string, doc Doc, usage ...func(io.Writer)) (mode string, rest []string, code int, handled bool) {
+	usageFn := func(w io.Writer) { fmt.Fprintf(w, "usage: %s [command]\n", name) }
+	if len(usage) > 0 && usage[0] != nil {
+		usageFn = usage[0]
+	}
 	mode, rest, bad := TakeOutput(args)
 	if bad != "" {
 		fmt.Fprintln(stderr, bad)
-		return "auto", nil, 2, true
+		return mode, nil, 2, true
+	}
+	if len(rest) > 0 && rest[0] == "help" {
+		switch {
+		case len(rest) == 1:
+			usageFn(stdout)
+			return mode, nil, 0, true
+		case len(rest) == 2 && rest[1] == "schema":
+			fmt.Fprintf(stdout, "usage: %s schema [command]\n", name)
+			return mode, nil, 0, true
+		case len(rest) == 2 && rest[1] == "version":
+			fmt.Fprintf(stdout, "usage: %s version\n", name)
+			return mode, nil, 0, true
+		default:
+			fmt.Fprintf(stderr, "Error: unknown help topic: %s\n\n", strings.Join(rest[1:], " "))
+			usageFn(stderr)
+			return mode, nil, 2, true
+		}
 	}
 	if len(rest) > 0 && rest[0] == "schema" {
 		return mode, nil, Emit(stdout, stderr, doc, rest[1:]), true
 	}
 	if len(rest) > 0 && rest[0] == "version" {
 		if len(rest) != 1 {
-			fmt.Fprintln(stderr, "Error: unexpected arguments")
+			fmt.Fprintf(stderr, "Error: unexpected arguments: %s\n", strings.Join(rest[1:], " "))
 			return mode, nil, 2, true
 		}
 		writeVersion(stdout, mode, name, version)
@@ -211,19 +239,25 @@ func writeVersion(stdout io.Writer, mode, name, version string) {
 
 // Emit writes the spec, or a usage line for schema --help.
 func Emit(stdout, stderr io.Writer, doc Doc, path []string) int {
-	for _, part := range path {
+	for i, part := range path {
 		if part == "--help" || part == "-h" || part == "help" {
-			fmt.Fprintf(stdout, "usage: %s schema [command]\n", doc.Name)
-			return 0
+			if len(path) == 1 {
+				fmt.Fprintf(stdout, "usage: %s schema [command]\n", doc.Name)
+				return 0
+			}
+			fmt.Fprintf(stderr, "Error: unexpected arguments: %s\n", strings.Join(path[i+1:], " "))
+			fmt.Fprintf(stderr, "usage: %s schema [command]\n", doc.Name)
+			return 2
 		}
 		if strings.HasPrefix(part, "-") {
+			fmt.Fprintf(stderr, "Error: unknown flag: %s\n", part)
 			fmt.Fprintf(stderr, "usage: %s schema [command]\n", doc.Name)
 			return 2
 		}
 	}
 	body, err := Render(doc, path)
 	if err != nil {
-		fmt.Fprintln(stderr, "unknown command path")
+		fmt.Fprintf(stderr, "Error: unknown command: %s\nusage: %s schema [command]\n", strings.Join(path, " "), doc.Name)
 		return 2
 	}
 	_, _ = stdout.Write(body)

@@ -51,6 +51,11 @@ Positional arguments:
   <qmp-socket>   Path to the QEMU QMP unix socket
   <disk-image>   Path to the backing image to attach
 
+Exit codes:
+  0   Disk attached
+  1   Runtime error (QMP socket or attach failure)
+  2   Argument error
+
 Options:
   -o, --output FMT   Output format: auto, text, or json [default: auto]; also -oFMT and --output=FMT. auto stays text on a pipe
   -v, --version      Show version and exit
@@ -72,7 +77,7 @@ func specDoc() clispec.Doc {
 // conversation. Extracted from main() so the argument handling is testable
 // without os.Exit.
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	mode, rest, code, handled := clispec.Gate(args, stdout, stderr, "qmp-hotplug-disk", buildinfo.Version, specDoc())
+	mode, rest, code, handled := clispec.Gate(args, stdout, stderr, "qmp-hotplug-disk", buildinfo.Version, specDoc(), printUsage)
 	if !handled {
 		code = run(ctx, rest, stdout, stderr, mode)
 	}
@@ -96,10 +101,20 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, mode stri
 	}
 
 	if *helpFlag || *helpFlagShort {
+		if fs.NArg() > 0 {
+			fmt.Fprintf(stderr, "Error: unexpected arguments: %s\n\n", strings.Join(fs.Args(), " "))
+			printUsage(stderr)
+			return 2
+		}
 		printUsage(stdout)
 		return 0
 	}
 	if *versionFlag || *versionShort {
+		if fs.NArg() > 0 {
+			fmt.Fprintf(stderr, "Error: unexpected arguments: %s\n\n", strings.Join(fs.Args(), " "))
+			printUsage(stderr)
+			return 2
+		}
 		if mode == "json" {
 			fmt.Fprintf(stdout, "{\"version\":%q}\n", buildinfo.Version)
 		} else {

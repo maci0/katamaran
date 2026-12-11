@@ -125,7 +125,7 @@ func exitCLI(code int) {
 }
 
 func main() {
-	mode, args, code, handled := clispec.Gate(os.Args[1:], os.Stdout, os.Stderr, "katamaran-mgr", buildinfo.Version, specDoc())
+	mode, args, code, handled := clispec.Gate(os.Args[1:], os.Stdout, os.Stderr, "katamaran-mgr", buildinfo.Version, specDoc(), printUsage)
 	cliOutputMode = mode
 	if handled {
 		exitCLI(code)

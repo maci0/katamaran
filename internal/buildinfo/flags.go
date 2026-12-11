@@ -35,10 +35,20 @@ func (c *CommonFlags) Register(fs *flag.FlagSet) {
 // binary's own usage text.
 func (c *CommonFlags) Act(fs *flag.FlagSet, name string, stdout, stderr io.Writer, usage func(io.Writer)) (exitCode int, handled bool) {
 	if c.help || c.helpSh {
+		if fs.NArg() > 0 {
+			_, _ = fmt.Fprintf(stderr, "Error: unexpected arguments: %s\n\n", strings.Join(fs.Args(), " "))
+			usage(stderr)
+			return 2, true
+		}
 		usage(stdout)
 		return 0, true
 	}
 	if c.version || c.short {
+		if fs.NArg() > 0 {
+			_, _ = fmt.Fprintf(stderr, "Error: unexpected arguments: %s\n\n", strings.Join(fs.Args(), " "))
+			usage(stderr)
+			return 2, true
+		}
 		if c.Format == "json" {
 			_, _ = fmt.Fprintf(stdout, "{\"version\":%q}\n", Version)
 		} else {

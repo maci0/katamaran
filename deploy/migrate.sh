@@ -192,7 +192,7 @@ while [[ $# -gt 0 ]]; do
         --log-level) need_arg "$1" "${2:-}"; LOG_LEVEL="$2"; shift 2 ;;
         --log-format) need_arg "$1" "${2:-}"; LOG_FORMAT="$2"; shift 2 ;;
         --context) need_arg "$1" "${2:-}"; KUBECTL_CONTEXT="$2"; shift 2 ;;
-        --help|-h) usage 0 ;;
+        --help|-h|help) usage 0 ;;
         *) echo "Error: unknown option: $1" >&2; usage 2 ;;
     esac
 done

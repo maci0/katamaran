@@ -3,6 +3,7 @@ package clispec
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"strings"
 	"testing"
 )
@@ -108,5 +109,58 @@ func TestTakeOutputLeavesTheRest(t *testing.T) {
 	_, _, bad = TakeOutput([]string{"-o"})
 	if bad == "" {
 		t.Fatal("missing value")
+	}
+}
+
+func TestTakeOutputSpellings(t *testing.T) {
+	for _, args := range [][]string{
+		{"-o=json", "version"},
+		{"-oJSON", "version"},
+		{"-output", "json", "version"},
+		{"-output=json", "version"},
+		{"--output", "JSON", "version"},
+	} {
+		mode, rest, bad := TakeOutput(args)
+		if bad != "" || mode != "json" || strings.Join(rest, " ") != "version" {
+			t.Fatalf("TakeOutput(%v) = mode=%s rest=%v bad=%q", args, mode, rest, bad)
+		}
+	}
+	mode, _, bad := TakeOutput([]string{"-o", "json", "-o", "bogus"})
+	if bad == "" || mode != "json" {
+		t.Fatalf("bad-after-json mode=%s bad=%q", mode, bad)
+	}
+}
+
+func TestGateHelpWord(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	_, _, code, handled := Gate([]string{"help"}, &stdout, &stderr, "widget", "v0.8.0", testDoc(), func(w io.Writer) {
+		_, _ = io.WriteString(w, "full help\n")
+	})
+	if !handled || code != 0 || stdout.String() != "full help\n" {
+		t.Fatalf("help handled=%v code=%d stdout=%q stderr=%s", handled, code, stdout.String(), stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	_, _, code, _ = Gate([]string{"help", "bogus"}, &stdout, &stderr, "widget", "v0.8.0", testDoc())
+	if code != 2 || stdout.Len() != 0 || !strings.Contains(stderr.String(), "unknown help topic") {
+		t.Fatalf("help bogus code=%d stdout=%q stderr=%s", code, stdout.String(), stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	_, _, code, _ = Gate([]string{"version", "extra"}, &stdout, &stderr, "widget", "v0.8.0", testDoc())
+	if code != 2 || !strings.Contains(stderr.String(), "unexpected arguments: extra") {
+		t.Fatalf("version extra code=%d stderr=%s", code, stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	_, _, code, _ = Gate([]string{"schema", "nope"}, &stdout, &stderr, "widget", "v0.8.0", testDoc())
+	if code != 2 || !strings.Contains(stderr.String(), "unknown command: nope") {
+		t.Fatalf("schema nope code=%d stderr=%s", code, stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	_, _, code, _ = Gate([]string{"schema", "--bogus"}, &stdout, &stderr, "widget", "v0.8.0", testDoc())
+	if code != 2 || !strings.Contains(stderr.String(), "unknown flag: --bogus") {
+		t.Fatalf("schema --bogus code=%d stderr=%s", code, stderr.String())
 	}
 }
