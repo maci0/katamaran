@@ -22,6 +22,25 @@ const targetDNSTimeout = 5 * time.Second
 
 var errUnsafeTargetIP = errors.New("target resolves to a blocked IP address")
 
+// fullwidthColon is U+FF1A FULLWIDTH COLON. An operator pasting a target
+// from a CJK IME (or a fullwidth-formatting document) produces it in
+// place of ASCII ':'; it is not a port separator to SplitHostPort, so
+// the target is rejected as a malformed hostname. Folding it to ':' at
+// ingestion makes the pasted form validate like the ASCII form typed.
+// The fold is colon-only: other fullwidth characters (e.g. fullwidth
+// letters in the host) stay rejected, matching the ASCII-only host
+// grammar safeTargetIPs enforces downstream.
+const fullwidthColon = "\uff1a"
+
+// foldFullwidthColon maps U+FF1A to ASCII ':' for target ingestion.
+// ASCII input is returned unchanged (no allocation).
+func foldFullwidthColon(s string) string {
+	if !strings.Contains(s, fullwidthColon) {
+		return s
+	}
+	return strings.ReplaceAll(s, fullwidthColon, ":")
+}
+
 func splitTarget(target string) (host, port string, hasPort bool, ok bool) {
 	if h, p, err := net.SplitHostPort(target); err == nil {
 		return h, p, true, true

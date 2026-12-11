@@ -338,7 +338,9 @@ func (a *App) validateLoadgenTarget(w http.ResponseWriter, r *http.Request, labe
 	if !rejectUnknownFormFields(w, r, loadgenFormKeySet, label) {
 		return "", nil, false
 	}
-	target = r.FormValue("target")
+	// Fold a fullwidth colon (CJK IME paste) to ASCII so the validated
+	// target and the dialed/pinged target are the same string.
+	target = foldFullwidthColon(r.FormValue("target"))
 	if target == "" {
 		slog.Warn("Load generator request rejected: missing target", "request_id", requestIDFromContext(r.Context()))
 		jsonError(w, r, "Missing required field: target", http.StatusBadRequest)
