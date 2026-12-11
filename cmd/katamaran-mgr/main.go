@@ -324,7 +324,9 @@ func main() {
 		stop()
 		servers.Wait()
 	}()
-	servers.Go(func() { mgr.ServeDebug(ctx, *addr, *enableDebug, mgr.APIServerReachable(kube), fail) })
+	// mgr stays off internal/controller: this wiring adapts the
+	// controller's progress snapshot to mgr.ProgressSnapshot.
+	servers.Go(func() { mgr.ServeDebug(ctx, *addr, *enableDebug, mgr.APIServerReachable(kube), progressSnapshot, fail) })
 	// Cert is generated per-process. The serving cert is used by
 	// serveWebhook below; the matching CA bundle is patched onto
 	// the ValidatingWebhookConfiguration only by the leader (see
@@ -454,6 +456,25 @@ func resolvePodWaitTimeout(fs *flag.FlagSet, flagValue time.Duration) (time.Dura
 		return 0, fmt.Errorf("KATAMARAN_POD_WAIT_TIMEOUT must be greater than 0, got %s", d)
 	}
 	return d, nil
+}
+
+// progressSnapshot adapts controller.MigrationProgressSnapshot to the
+// mgr transport's ProgressSnapshot seam, keeping internal/mgr free of
+// an internal/controller import.
+func progressSnapshot() map[string]mgr.ProgressEntry {
+	snap := controller.MigrationProgressSnapshot()
+	out := make(map[string]mgr.ProgressEntry, len(snap))
+	for id, e := range snap {
+		out[id] = mgr.ProgressEntry{
+			Phase:             e.Phase,
+			RAMTransferred:    e.RAMTransferred,
+			RAMTotal:          e.RAMTotal,
+			DowntimeMS:        e.DowntimeMS,
+			AppliedDowntimeMS: e.AppliedDowntimeMS,
+			RTTMS:             e.RTTMS,
+		}
+	}
+	return out
 }
 
 func runReconciler(ctx context.Context, rec *controller.Reconciler) {

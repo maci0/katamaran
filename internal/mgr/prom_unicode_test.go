@@ -5,8 +5,6 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
-
-	"github.com/maci0/katamaran/internal/controller"
 )
 
 // A CR-writer-controlled migration id / phase carrying control or invalid
@@ -14,7 +12,7 @@ import (
 // and \n in label values and rejects the scrape otherwise.
 func TestWriteProgressMetricsEscapesLabelValues(t *testing.T) {
 	t.Parallel()
-	snap := map[string]controller.MigrationProgressEntry{
+	snap := map[string]ProgressEntry{
 		"mig\x01\xff\"x": {Phase: "bad\nphase", RAMTransferred: 1},
 	}
 	var buf bytes.Buffer

@@ -209,7 +209,7 @@ const WebhookConfigName = "katamaran-mgr"
 // (cmd/katamaran-mgr); tests can substitute a stub without building a
 // reconciler. Keeping the transport on this interface is what lets
 // internal/mgr stay off internal/controller for its HTTP surface
-// (debug.go's metrics snapshot still reads controller progress).
+// (debug.go's metrics snapshot arrives as a ProgressSnapshot instead).
 type AdmissionDecider interface {
 	ShouldDenyPodCreateForUser(pod *corev1.Pod, creator string) string
 }

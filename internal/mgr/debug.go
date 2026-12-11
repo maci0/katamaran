@@ -12,7 +12,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/maci0/katamaran/internal/controller"
 	"github.com/maci0/katamaran/internal/httpserve"
 	"github.com/maci0/katamaran/internal/logging"
 	"k8s.io/client-go/kubernetes"
@@ -24,15 +23,35 @@ import (
 // response write.
 const readinessDependencyTimeout = 2 * time.Second
 
+// ProgressEntry is one per-migration progress sample rendered as
+// Prometheus gauges by WriteProgressMetrics. It mirrors the fields
+// internal/controller tracks per migration (see MigrationProgressEntry
+// there); cmd/katamaran-mgr adapts controller.MigrationProgressSnapshot
+// to ProgressSnapshot at wiring time, so this transport package stays
+// off internal/controller — same seam AdmissionDecider uses for the
+// webhook surface.
+type ProgressEntry struct {
+	Phase             string
+	RAMTransferred    int64
+	RAMTotal          int64
+	DowntimeMS        int64
+	AppliedDowntimeMS int64
+	RTTMS             int64
+}
+
+// ProgressSnapshot returns the current per-migration progress samples.
+// A nil snapshot renders no per-migration series.
+type ProgressSnapshot func() map[string]ProgressEntry
+
 // ServeDebug exposes /healthz, /readyz, and /metrics. /debug/vars (expvar)
 // is added only when enableDebug is set: it dumps runtime memstats and
 // every published counter as JSON, and the same endpoint on the dashboard
 // stays behind --enable-debug. Failure to listen is fatal because
 // Kubernetes uses these probes for liveness.
-func ServeDebug(ctx context.Context, addr string, enableDebug bool, ready DependencyCheck, fail func(error)) {
+func ServeDebug(ctx context.Context, addr string, enableDebug bool, ready DependencyCheck, progress ProgressSnapshot, fail func(error)) {
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           httpserve.PlainHeaders(DebugMux(ctx, enableDebug, ready)),
+		Handler:           httpserve.PlainHeaders(DebugMuxWithProgress(ctx, enableDebug, ready, progress)),
 		ReadHeaderTimeout: 5 * time.Second,
 		MaxHeaderBytes:    64 << 10, // same cap as the dashboard server; bounds header memory on the long-lived listener
 		ReadTimeout:       10 * time.Second,
@@ -56,8 +75,17 @@ type DependencyCheck func(context.Context) error
 // dashboard_readiness_failures_total.
 var ReadinessFailuresTotal = expvar.NewInt("katamaran_readiness_failures_total")
 
-// DebugMux returns the health, readiness, and metrics handlers ServeDebug serves.
+// DebugMux returns the health, readiness, and metrics handlers ServeDebug
+// serves, without per-migration progress series. Production wiring uses
+// DebugMuxWithProgress (via ServeDebug) and passes the controller's
+// progress snapshot in.
 func DebugMux(ctx context.Context, enableDebug bool, ready DependencyCheck) *http.ServeMux {
+	return DebugMuxWithProgress(ctx, enableDebug, ready, nil)
+}
+
+// DebugMuxWithProgress is DebugMux plus the per-migration progress
+// gauges on /metrics, sourced from progress (nil = no such series).
+func DebugMuxWithProgress(ctx context.Context, enableDebug bool, ready DependencyCheck, progress ProgressSnapshot) *http.ServeMux {
 	mux := http.NewServeMux()
 	// Probes arrive concurrently, so the escalation counter is atomic.
 	var consecutiveReadinessFailures atomic.Int64
@@ -107,7 +135,7 @@ func DebugMux(ctx context.Context, enableDebug bool, ready DependencyCheck) *htt
 		// in Prometheus text without the runtime dump.
 		mux.Handle("GET /debug/vars", expvar.Handler())
 	}
-	mux.HandleFunc("GET /metrics", ServePrometheusMetrics)
+	mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, r *http.Request) { ServePrometheusMetrics(w, r, progress) })
 	mux.HandleFunc("/", httpserve.MuxFallback(debugMuxAllowedMethods(enableDebug)))
 
 	return mux
@@ -148,7 +176,7 @@ func APIServerReachable(kube kubernetes.Interface) DependencyCheck {
 
 // ServePrometheusMetrics writes controller expvar counters in Prometheus
 // text-exposition format without adding a metrics dependency.
-func ServePrometheusMetrics(w http.ResponseWriter, _ *http.Request) {
+func ServePrometheusMetrics(w http.ResponseWriter, _ *http.Request, progress ...ProgressSnapshot) {
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 
@@ -193,7 +221,9 @@ func ServePrometheusMetrics(w http.ResponseWriter, _ *http.Request) {
 	writeLabeledExpvarMap(w, "katamaran_migrations_results_total", "Completed migrations by outcome.", "outcome", "katamaran_migrations_results_by_outcome")
 	writeLabeledExpvarMap(w, "katamaran_webhook_fail_open_by_reason_total", "Admission webhook fail-opens by reason (panic, content_type, read_body, body_too_large, decode_review, no_request, decode_pod).", "reason", "katamaran_webhook_fail_open_by_reason")
 
-	WriteProgressMetrics(w, controller.MigrationProgressSnapshot())
+	if len(progress) > 0 && progress[0] != nil {
+		WriteProgressMetrics(w, progress[0]())
+	}
 }
 
 // writeLabeledExpvarMap renders one expvar.Map as a labeled Prometheus
@@ -213,12 +243,12 @@ func writeLabeledExpvarMap(w io.Writer, name, help, labelName, expvarName string
 }
 
 // WriteProgressMetrics writes per-migration progress gauges in Prometheus text format. An empty snapshot writes nothing.
-func WriteProgressMetrics(w io.Writer, snap map[string]controller.MigrationProgressEntry) {
+func WriteProgressMetrics(w io.Writer, snap map[string]ProgressEntry) {
 	if len(snap) == 0 {
 		return
 	}
 	ids := slices.Sorted(maps.Keys(snap))
-	emitIntGauge := func(name, help string, get func(controller.MigrationProgressEntry) int64) {
+	emitIntGauge := func(name, help string, get func(ProgressEntry) int64) {
 		fmt.Fprintf(w, "# HELP %s %s\n", name, help)
 		fmt.Fprintf(w, "# TYPE %s gauge\n", name)
 		for _, id := range ids {
@@ -226,18 +256,18 @@ func WriteProgressMetrics(w io.Writer, snap map[string]controller.MigrationProgr
 		}
 	}
 	emitIntGauge("katamaran_migration_ram_transferred_bytes", "RAM bytes transferred so far.",
-		func(e controller.MigrationProgressEntry) int64 { return e.RAMTransferred })
+		func(e ProgressEntry) int64 { return e.RAMTransferred })
 	emitIntGauge("katamaran_migration_ram_total_bytes", "Total RAM bytes to transfer.",
-		func(e controller.MigrationProgressEntry) int64 { return e.RAMTotal })
+		func(e ProgressEntry) int64 { return e.RAMTotal })
 	fmt.Fprint(w, "# HELP katamaran_migration_phase Current migration phase.\n")
 	fmt.Fprint(w, "# TYPE katamaran_migration_phase gauge\n")
 	for _, id := range ids {
 		fmt.Fprintf(w, "katamaran_migration_phase{migration_id=%s,phase=%s} 1\n", httpserve.PromLabelValue(id), httpserve.PromLabelValue(snap[id].Phase))
 	}
 	emitIntGauge("katamaran_migration_downtime_ms", "Actual VM pause duration in milliseconds.",
-		func(e controller.MigrationProgressEntry) int64 { return e.DowntimeMS })
+		func(e ProgressEntry) int64 { return e.DowntimeMS })
 	emitIntGauge("katamaran_migration_applied_downtime_ms", "Configured downtime limit in milliseconds.",
-		func(e controller.MigrationProgressEntry) int64 { return e.AppliedDowntimeMS })
+		func(e ProgressEntry) int64 { return e.AppliedDowntimeMS })
 	emitIntGauge("katamaran_migration_rtt_ms", "Measured round-trip time in milliseconds.",
-		func(e controller.MigrationProgressEntry) int64 { return e.RTTMS })
+		func(e ProgressEntry) int64 { return e.RTTMS })
 }

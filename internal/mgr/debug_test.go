@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/maci0/katamaran/internal/controller"
 	"github.com/maci0/katamaran/internal/httpserve"
 )
 
@@ -195,7 +194,7 @@ func TestServeHTTPListenFailure(t *testing.T) {
 
 func TestWriteProgressMetricsOrder(t *testing.T) {
 	t.Parallel()
-	snap := map[string]controller.MigrationProgressEntry{
+	snap := map[string]ProgressEntry{
 		"mig-b": {Phase: "Transferring", RAMTransferred: 2, RAMTotal: 10, DowntimeMS: 20, AppliedDowntimeMS: 200, RTTMS: 2},
 		"mig-c": {Phase: "Succeeded"},
 		"mig-a": {Phase: "Failed", RAMTransferred: 1, RAMTotal: 10, DowntimeMS: 10, AppliedDowntimeMS: 100, RTTMS: 1},
