@@ -811,7 +811,7 @@ func (r *Reconciler) dispatch(ctx context.Context, key types.NamespacedName, obj
 		lastError = msg
 		r.patchStatusTerminal(ctx, key, string(id), string(orchestrator.PhaseFailed), msg, "")
 	}
-	attrs := []any{"migration", key.String(), "migration_id", id, "final_phase", lastPhase, "elapsed", r.clock().Sub(start).Round(time.Microsecond)}
+	attrs := []any{"migration", key.String(), "migration_id", id, "final_phase", lastPhase, "duration_ms", logging.DurationMS(r.clock().Sub(start))}
 	if lastMessage != "" {
 		attrs = append(attrs, "message", lastMessage)
 	}

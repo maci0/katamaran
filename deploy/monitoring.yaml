@@ -90,7 +90,7 @@ spec:
         component: webhook
       annotations:
         summary: "Admission webhook failing open (allow on internal error)"
-        description: "katamaran_webhook_fail_open_total increased in the last 5m. With failurePolicy=Ignore every affected Pod create is allowed without the adoption-pending check; inspect katamaran-mgr logs for 'Admission webhook failing open'."
+        description: "katamaran_webhook_fail_open_total increased in the last 5m. With failurePolicy=Ignore every affected Pod create is allowed without the adoption-pending check; pivot to katamaran_webhook_fail_open_by_reason_total{reason} (panic = code bug, body_too_large/decode_* = apiserver-side change) and katamaran-mgr logs filtered by reason=\"…\" on 'Admission webhook failing open'."
     - alert: KatamaranWebhookApproachingTimeout
       expr: increase(katamaran_webhook_duration_ms_bucket_total{bucket="gte_3s"}[10m]) >= 3
       for: 2m

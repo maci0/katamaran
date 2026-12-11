@@ -8,8 +8,10 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
-	"time"
+
 	"unicode/utf8"
+
+	"github.com/maci0/katamaran/internal/logging"
 )
 
 const maxCommandOutputBytes = 64 * 1024
@@ -115,6 +117,6 @@ func runCmd(ctx context.Context, name string, args ...string) error {
 		}
 		return fmt.Errorf("executing %s %v: %w", name, args, err)
 	}
-	slog.Debug("Command completed", "command", name, "elapsed", migrationNow().Sub(start).Round(time.Millisecond))
+	slog.Debug("Command completed", "command", name, "duration_ms", logging.DurationMS(migrationNow().Sub(start)))
 	return nil
 }

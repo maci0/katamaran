@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net/netip"
-	"time"
 
+	"github.com/maci0/katamaran/internal/logging"
 	"github.com/maci0/katamaran/internal/migcontract"
 )
 
@@ -161,7 +161,7 @@ func setupTunnel(ctx context.Context, dest, vm netip.Addr, tunnelMode TunnelMode
 	if err != nil {
 		return errors.Join(fmt.Errorf("adding route for %s through tunnel: %w", vmStr, err), rollbackTunnel(ctx, tunnelName))
 	}
-	slog.Info("Tunnel setup complete", "tunnel", tunnelName, "mode", mode, "dest", destStr, "vm", vmStr, "elapsed", migrationNow().Sub(tunnelStart).Round(time.Millisecond))
+	slog.Info("Tunnel setup complete", "tunnel", tunnelName, "mode", mode, "dest", destStr, "vm", vmStr, "duration_ms", logging.DurationMS(migrationNow().Sub(tunnelStart)))
 	return nil
 }
 
