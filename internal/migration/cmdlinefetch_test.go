@@ -214,8 +214,8 @@ func assertPodLogRequest(t *testing.T, r *http.Request, ns, pod string) {
 }
 
 func TestFetchCmdlineFromPodLogCachesVMConfigMarkers(t *testing.T) {
-	podLogVMConfig.vmConfig, podLogVMConfig.agentConfig = nil, nil
-	t.Cleanup(func() { podLogVMConfig.vmConfig, podLogVMConfig.agentConfig = nil, nil })
+	podLogVMConfig.ref, podLogVMConfig.vmConfig, podLogVMConfig.agentConfig = "", nil, nil
+	t.Cleanup(func() { podLogVMConfig.ref, podLogVMConfig.vmConfig, podLogVMConfig.agentConfig = "", nil, nil })
 
 	cmdline := []byte("/usr/bin/qemu\x00-name\x00sb")
 	vmConfig := []byte(`{"HypervisorType":"qemu"}`)
@@ -244,5 +244,30 @@ func TestFetchCmdlineFromPodLogCachesVMConfigMarkers(t *testing.T) {
 	}
 	if requests != 1 {
 		t.Fatalf("pod-log requests = %d, want 1 (no second full-log transfer)", requests)
+	}
+}
+
+// The harvest cache is keyed on the source pod ref: a fetch for a
+// different pod must not be served the first pod's VMConfig, it must
+// take the one-shot path against its own pod log.
+func TestFetchVMConfigFromPodLogCacheMissOnDifferentRef(t *testing.T) {
+	podLogVMConfig.ref, podLogVMConfig.vmConfig, podLogVMConfig.agentConfig = "myns/first-pod",
+		[]byte(`{"HypervisorType":"first"}`), []byte(`{"Debug":false}`)
+	t.Cleanup(func() { podLogVMConfig.ref, podLogVMConfig.vmConfig, podLogVMConfig.agentConfig = "", nil, nil })
+
+	otherVM := []byte(`{"HypervisorType":"other"}`)
+	requests := 0
+	setupAPIServer(t, func(w http.ResponseWriter, r *http.Request) {
+		assertPodLogRequest(t, r, "myns", "other-pod")
+		requests++
+		_, _ = fmt.Fprintf(w, "KATAMARAN_VMCONFIG_B64=%s\n", base64.StdEncoding.EncodeToString(otherVM))
+	})
+
+	gotVM, _ := fetchVMConfigFromPodLog(context.Background(), "myns/other-pod")
+	if !bytes.Equal(gotVM, otherVM) {
+		t.Fatalf("VMConfig = %s, want %s (cached value from first-pod must not leak)", gotVM, otherVM)
+	}
+	if requests != 1 {
+		t.Fatalf("pod-log requests = %d, want 1 (cache miss must fetch)", requests)
 	}
 }

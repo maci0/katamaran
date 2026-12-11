@@ -317,3 +317,34 @@ func assertVM(t *testing.T, got *cachepb.GrpcVM, want MigrationState) {
 		t.Fatalf("GrpcVM.Hypervisor = %s, want %s", got.Hypervisor, want.HypervisorState)
 	}
 }
+
+// A queued offer older than queuedVMTTL must expire instead of being
+// handed to the next adopting shim: its QEMU pid may be dead or reused.
+func TestServerGetBaseVMExpiresStaleOffers(t *testing.T) {
+	t.Parallel()
+
+	srv := NewServer()
+	stale := MigrationState{ID: "stale", QEMUPid: 999}
+	srv.OfferVM(stale)
+	srv.mu.Lock()
+	srv.queue[0].offered = time.Now().Add(-queuedVMTTL - time.Second)
+	srv.mu.Unlock()
+
+	if _, err := srv.GetBaseVM(context.Background(), &emptypb.Empty{}); status.Code(err) != codes.Unavailable {
+		t.Fatalf("GetBaseVM on expired offer: err=%v, want Unavailable", err)
+	}
+
+	// A fresh offer after the stale one expires is served normally, and a
+	// re-offer of the same ID refreshes its deadline.
+	fresh := MigrationState{ID: "fresh", QEMUPid: 1000}
+	srv.OfferVM(fresh)
+	srv.mu.Lock()
+	srv.queue[0].offered = time.Now().Add(-queuedVMTTL - time.Second)
+	srv.mu.Unlock()
+	srv.OfferVM(fresh)
+	got, err := srv.GetBaseVM(context.Background(), &emptypb.Empty{})
+	if err != nil {
+		t.Fatalf("GetBaseVM after re-offer refresh: %v", err)
+	}
+	assertVM(t, got, fresh)
+}

@@ -18,6 +18,7 @@ import (
 	"os"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/maci0/katamaran/internal/factory/cachepb"
 	"github.com/maci0/katamaran/internal/migrationmeta"
@@ -33,6 +34,46 @@ import (
 // fresh migration-meta.json is far more likely to correspond to a still-
 // running surviving QEMU than an old one.
 const maxQueuedVMs = 8
+
+// queuedVMTTL bounds how long an offered VM stays adoptable. The watcher
+// already prunes its seen-set when a sandbox dir disappears, but the queue
+// itself never expired entries: with vm_cache disabled nothing pops the
+// queue, and a stale offer (dead QEMU pid, reused pid) would be handed to
+// the next adopting shim indefinitely. 5 min matches the dest Job's
+// adoption window (the reconciler waits 5s for the factory, then creates
+// the adoption pod) with generous headroom for slow nodes, while bounding
+// staleness for a queue that is never drained.
+const queuedVMTTL = 5 * time.Minute
+
+// queuedVM pairs an offered state with the moment it was offered so
+// GetBaseVM/Status can drop expired entries instead of serving a VM
+// whose QEMU may no longer exist.
+type queuedVM struct {
+	state   MigrationState
+	offered time.Time
+}
+
+// expiryLocked drops queue entries older than queuedVMTTL and returns the
+// dropped IDs for logging. Caller holds s.mu. A re-offer of the same ID
+// refreshes `offered` (and replaces state), so only genuinely stale
+// entries expire; FIFO order is otherwise preserved.
+func (s *Server) expiryLocked(now time.Time) []string {
+	var dropped []string
+	keep := s.queue[:0]
+	for _, q := range s.queue {
+		if now.Sub(q.offered) > queuedVMTTL {
+			dropped = append(dropped, q.state.ID)
+			continue
+		}
+		keep = append(keep, q)
+	}
+	// Zero the tail so dropped entries' strings are not retained.
+	for i := len(keep); i < len(s.queue); i++ {
+		s.queue[i] = queuedVM{}
+	}
+	s.queue = keep
+	return dropped
+}
 
 // Process-wide factory counters. The factory has no metrics HTTP endpoint
 // (it is a node-local gRPC daemon on a Unix socket), so the shutdown log
@@ -74,7 +115,7 @@ type Server struct {
 	cachepb.UnimplementedCacheServiceServer
 
 	mu                        sync.Mutex
-	queue                     []MigrationState
+	queue                     []queuedVM
 	quit                      chan struct{}
 	quitOnce                  sync.Once
 	vmConfig                  []byte // JSON-serialized VMConfig for Config() RPC
@@ -110,6 +151,8 @@ func NewServer() *Server {
 func (s *Server) OfferVM(state MigrationState) {
 	droppedID := ""
 	s.mu.Lock()
+	now := time.Now()
+	dropped := s.expiryLocked(now)
 	// A re-offer of a VM already queued (watcher rescan after a lost
 	// stat, or a reused sandbox path republished with new content) is
 	// not a second VM: one migrated QEMU can be adopted once. Replace
@@ -118,10 +161,11 @@ func (s *Server) OfferVM(state MigrationState) {
 	// replaces with the same content.
 	if state.ID != "" {
 		for i := range s.queue {
-			if s.queue[i].ID == state.ID {
-				s.queue[i] = state
+			if s.queue[i].state.ID == state.ID {
+				s.queue[i] = queuedVM{state: state, offered: now}
 				depth := len(s.queue)
 				s.mu.Unlock()
+				s.logExpired(dropped)
 				fOffered.Add(1)
 				slog.Info("VM offered to factory", "id", state.ID, "qemu_pid", state.QEMUPid, "queue_depth", depth)
 				return
@@ -131,13 +175,14 @@ func (s *Server) OfferVM(state MigrationState) {
 	if len(s.queue) >= maxQueuedVMs {
 		// Zero the dropped slot before re-slicing so its ID string is not
 		// retained by the underlying array.
-		droppedID = s.queue[0].ID
-		s.queue[0] = MigrationState{}
+		droppedID = s.queue[0].state.ID
+		s.queue[0] = queuedVM{}
 		s.queue = s.queue[1:]
 	}
-	s.queue = append(s.queue, state)
+	s.queue = append(s.queue, queuedVM{state: state, offered: now})
 	depth := len(s.queue)
 	s.mu.Unlock()
+	s.logExpired(dropped)
 	// Logging happens after unlocking: slog writes to stderr, and a slow
 	// log consumer must not stall the watcher or gRPC handlers behind s.mu.
 	fOffered.Add(1)
@@ -147,6 +192,14 @@ func (s *Server) OfferVM(state MigrationState) {
 			"dropped_id", droppedID, "incoming_id", state.ID, "queued", depth)
 	}
 	slog.Info("VM offered to factory", "id", state.ID, "qemu_pid", state.QEMUPid, "queue_depth", depth)
+}
+
+// logExpired reports queue entries dropped by expiryLocked. Called
+// without s.mu held so a slow log consumer cannot stall handlers.
+func (s *Server) logExpired(dropped []string) {
+	for _, id := range dropped {
+		slog.Warn("Factory VM queue entry expired before adoption", "id", id, "ttl", queuedVMTTL.String())
+	}
 }
 
 // Config returns the stored VMConfig + AgentConfig from the most recent
@@ -225,15 +278,18 @@ func (s *Server) GetBaseVM(ctx context.Context, _ *emptypb.Empty) (*cachepb.Grpc
 		}
 		return nil, status.Error(codes.Canceled, err.Error())
 	}
+	dropped := s.expiryLocked(time.Now())
 	if len(s.queue) == 0 {
 		s.mu.Unlock()
+		s.logExpired(dropped)
 		fEmptyQueue.Add(1)
 		return nil, status.Error(codes.Unavailable, "no migrated VM available; shim should cold-create")
 	}
-	state := s.queue[0]
-	s.queue[0] = MigrationState{}
+	state := s.queue[0].state
+	s.queue[0] = queuedVM{}
 	s.queue = s.queue[1:]
 	s.mu.Unlock()
+	s.logExpired(dropped)
 
 	fServed.Add(1)
 	slog.Info("Serving VM to shim", "id", state.ID, "qemu_pid", state.QEMUPid)
@@ -249,9 +305,11 @@ func (s *Server) GetBaseVM(ctx context.Context, _ *emptypb.Empty) (*cachepb.Grpc
 // Status returns the number of VMs currently queued and the server's PID.
 func (s *Server) Status(_ context.Context, _ *emptypb.Empty) (*cachepb.GrpcStatus, error) {
 	s.mu.Lock()
+	dropped := s.expiryLocked(time.Now())
 	n := len(s.queue)
 	vms := make([]*cachepb.GrpcVMStatus, n)
-	for i, st := range s.queue {
+	for i, q := range s.queue {
+		st := q.state
 		vms[i] = &cachepb.GrpcVMStatus{
 			Pid:    st.QEMUPid,
 			Cpu:    st.CPU,
@@ -259,6 +317,7 @@ func (s *Server) Status(_ context.Context, _ *emptypb.Empty) (*cachepb.GrpcStatu
 		}
 	}
 	s.mu.Unlock()
+	s.logExpired(dropped)
 	return &cachepb.GrpcStatus{
 		Pid:      int64(os.Getpid()),
 		Vmstatus: vms,

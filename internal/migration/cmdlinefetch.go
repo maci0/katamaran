@@ -103,9 +103,13 @@ func ValidateDNSSubdomain(s string) bool {
 
 // podLogVMConfig holds the VMConfig markers harvested alongside the
 // cmdline in the same followed stream, so writeMigrationMeta reuses this
-// scan instead of re-transferring the whole source log. One migration
-// runs per dest process, so package-level state is safe (like replayPIDs).
+// scan instead of re-transferring the whole source log, keyed on the
+// normalized source pod ref they were harvested from. The key is not
+// decoration: a dest process serving a different source pod must miss
+// here, not inherit the previous pod's VMConfig. The single slot is
+// enough: harvest and meta-write are sequential in one migration.
 var podLogVMConfig struct {
+	ref         string
 	vmConfig    []byte
 	agentConfig []byte
 }
@@ -264,6 +268,7 @@ func fetchCmdlineFromPodLog(ctx context.Context, ref string) (string, error) {
 			if derr != nil {
 				return "", fmt.Errorf("decode KATAMARAN_CMDLINE_B64: %w", derr)
 			}
+			podLogVMConfig.ref = pc.ns + "/" + pc.pod
 			podLogVMConfig.vmConfig, podLogVMConfig.agentConfig = decodePodLogVMConfigMarkers(markers)
 			slog.Info("Decoded source QEMU cmdline from pod log", "attempt", attempt, "bytes", len(decoded))
 			return writeCmdlineTempFile(decoded)
@@ -304,10 +309,13 @@ func logPodLogRetry(message string, attempt int, attrs ...any) {
 // binary as KATAMARAN_VMCONFIG_B64 and KATAMARAN_AGENTCONFIG_B64 markers.
 // Returns nil slices if not found (best-effort, non-fatal).
 func fetchVMConfigFromPodLog(ctx context.Context, ref string) (vmConfig, agentConfig []byte) {
-	// Reuse markers harvested by fetchCmdlineFromPodLog's followed stream:
-	// a second full-log transfer (up to maxPodLogScanBytes) only to
-	// re-read lines already scanned is wasted network + apiserver proxy I/O.
-	if podLogVMConfig.vmConfig != nil {
+	// Reuse markers harvested by fetchCmdlineFromPodLog's followed stream
+	// only for the same source pod: re-reading lines already scanned is
+	// wasted network + apiserver proxy I/O, but markers harvested from a
+	// different pod describe a different VM and must never be served
+	// here. parsePodRef failure falls through: newPodLogClient below
+	// re-validates and reports it.
+	if ns, pod, perr := parsePodRef(ref); perr == nil && podLogVMConfig.ref == ns+"/"+pod && podLogVMConfig.vmConfig != nil {
 		return podLogVMConfig.vmConfig, podLogVMConfig.agentConfig
 	}
 	pc, err := newPodLogClient(ref)
