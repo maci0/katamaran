@@ -374,7 +374,7 @@ check-node:
 GOVULNCHECK_VERSION := v1.7.0
 vuln:
 	@if command -v govulncheck >/dev/null 2>&1; then bin=govulncheck; \
-	elif test -x "$$HOME/go/bin/govulncheck"; then bin="$$HOME/go/bin/govulncheck"; \
+	elif test -x "$$(go env GOPATH)/bin/govulncheck"; then bin="$$(go env GOPATH)/bin/govulncheck"; \
 	else \
 		printf 'govulncheck not found; CI pins %s:\n' "$(GOVULNCHECK_VERSION)" >&2; \
 		printf '  go install golang.org/x/vuln/cmd/govulncheck@617f44b718537dccdea1915395650e0529e3b72e  # %s\n' "$(GOVULNCHECK_VERSION)" >&2; \
