@@ -9,12 +9,11 @@ edit `AGENTS.md`.
 lint-yaml, build all binaries) must pass before a change is done. Fix failures
 without weakening the gate.
 
-`node` (version in `.node-version`), `biome` (version in `biome.json`'s
-`$schema`), `yamllint` (version in the `lint-yaml` CI job's
-`YAMLLINT_VERSION`), and `shellcheck` (version in the `shellcheck` CI job's
-`SHELLCHECK_VERSION`) must be on `PATH`: the repo ships no `package.json`, so
-nothing installs them, and `test`, `lint-js`, `lint-yaml`, and `lint-shell`
-fail loud when one is absent.
+`node` (`.node-version`), `biome` (`biome.json` `$schema`), `yamllint`
+(`lint-yaml` job's `YAMLLINT_VERSION`), `shellcheck` (`shellcheck` job's
+`SHELLCHECK_VERSION`) must be on `PATH` — no `package.json` installs them;
+`test`/`lint-js`/`lint-yaml`/`lint-shell` fail loud without them. `test`
+also needs `CGO_ENABLED=1` + a C compiler (`-race`).
 
 ## Constraints
 
@@ -28,13 +27,14 @@ fail loud when one is absent.
 - `make repro-check` builds everything twice under a different locale and
   timezone and diffs the result. The binaries must stay byte-identical; a diff
   means host state reached the build.
-- The four shipped images (`Dockerfile`, `Dockerfile.dashboard`,
-  `Dockerfile.factory`, `Dockerfile.mgr`) are checked by
-  `internal/images/images_test.go`: digest-pinned bases, exec-form ENTRYPOINT
-  and HEALTHCHECK where present, `STOPSIGNAL SIGTERM`, pinned
-  `SOURCE_DATE_EPOCH`, the OCI title/source/documentation/description/version
-  labels, and a `USER` in the runtime stage unless the file carries a
-  `No USER:` rationale.
+- The four shipped images (`Dockerfile{,.dashboard,.factory,.mgr}`) are
+  checked by `internal/images`: digest-pinned bases, exec-form `ENTRYPOINT`;
+  exec-form `HEALTHCHECK` where present (required on the three daemons,
+  forbidden on the CLI image), `STOPSIGNAL SIGTERM`, pinned
+  `SOURCE_DATE_EPOCH`, OCI title/source/documentation/description/version/
+  licenses (`GPL-3.0-or-later`) labels, numeric `USER 1000:1000` (or
+  `No USER:` rationale), exact `apk==` pins, `LICENSE` shipped beside
+  binaries (`nsenter` in the node image).
 - `cmd/containerd-shim-katamaran-adopted-v2` is experimental. It is not a user CLI.
 - User-facing commands accept `schema` and `-o` / `--output` `auto|text|json` before the command. `auto` is text on TTY and pipe alike. Log format stays on stderr. `KATAMARAN_*` marker lines and orchestrator status lines stay unchanged in every output mode. `containerd-shim-katamaran-adopted-v2` is the exception above: no `schema`/`-o`.
 - Dashboard assets are vendored under `internal/dashboard/assets/` and served
@@ -53,29 +53,40 @@ fail loud when one is absent.
   `.yamllint`, which keeps the defect rules (syntax, key-duplicates, brackets,
   trailing-spaces) and disables only the stylistic ones, each with a stated
   reason.
-- `deploy/job-rbac.yaml` is the only file that declares the
-  `katamaran-source` ServiceAccount the Job templates pin, and
-  `deploy/metrics-services.yaml` is the only file that declares the metrics
-  Services. `deploy/manager.yaml` owns the webhook Service. Two files emitting
-  the same object makes the applier's ordering decide which one's teardown
-  removes it, so each object has exactly one owner. `internal/manifests` fails
-  the gate if a referenced ServiceAccount gains a second owner in `deploy/`,
-  or if any non-CRD manifest in `deploy/`, `config/crd/`, `demo/`,
-  `internal/orchestrator/templates/`, or `scripts/manifests/` stops decoding
-  into a typed API object (CRDs get `TestCRDsAreWellFormed` instead). No
-  other file may declare those objects either.
-- Migration timeouts and buffer sizes are named constants, not literals. Keep
-  the controller's `StatusTimeout` and both Jobs' `activeDeadlineSeconds` equal
-  in duration and above `storageSyncTimeout + migrationTimeout`, with headroom
-  for Job startup and CNI convergence, to avoid aborting healthy migrations.
+- One owner per object — two files emitting it makes apply/teardown
+  ordering decide the winner: `deploy/job-rbac.yaml` owns `katamaran-source`
+  SA (templates pin it), `deploy/metrics-services.yaml` the metrics Services,
+  `deploy/manager.yaml` the webhook Service. Never redeclare elsewhere.
+  `internal/manifests` enforces only part: *referenced* SAs get exactly one
+  `deploy/` owner (`TestServiceAccountReferencesResolve`); Services are
+  checked for resolvability (`TestServiceMonitorsSelectADeclaredService`,
+  `TestWebhookServicesResolve`), not uniqueness — keep metrics/webhook
+  single-owner by review. Typed-decode (`TestManifestsDecodeTyped`) covers
+  `deploy/`, `config/crd/`, `demo/`, templates, `scripts/manifests/`
+  except CRD-group kinds (`katamaran.io`, `monitoring.coreos.com`,
+  CRD kind, kind configs); CRDs use `TestCRDsAreWellFormed`.
+- Migration timeouts/buffers are named constants, never literals. One
+  budget: `migration.JobActiveDeadline` (4h) = controller `StatusTimeout`
+  (`reconciler.go`, set from it) = both Jobs' `activeDeadlineSeconds`;
+  must exceed `storageSyncTimeout` (2h) + `migrationTimeout` (1h) with
+  startup/CNI headroom. Pinned by `TestJobDeadlineAgreesWithTemplates` +
+  `TestJobDeadlineMatchesStatusTimeout` — change the constant and YAML
+  together, never one side.
 
 ## Release
 
-Only when explicitly asked to release: rename the `## [Unreleased]` heading in
-`CHANGELOG.md` to `## [<version>] - YYYY-MM-DD` (bare semver, no `v`, the
-`## [<version>]` prefix `release.yml` matches), add a fresh empty
-`## [Unreleased]` above it, point `[Unreleased]` at
-`compare/v<version>...HEAD` and add `[<version>]: compare/v<prev>...v<version>`
-for the previous release, and push the matching `v*` tag after the gate passes.
-`.github/workflows/release.yml` verifies, publishes multi-arch GHCR images, and
-creates the GitHub Release from the matching changelog section.
+Recurring review warranted — this file + `CLAUDE.md` (symlink) carry
+checkable, drifting contracts (gate tools, image/manifest owners, timeout
+budget, release steps). Re-verify each claim against `Makefile`,
+workflows, Dockerfiles, and tests on every pass; prompt-review owns
+scheduling it.
+
+Only when explicitly asked to release: bump `internal/buildinfo.Version`
+to `v<version>` (release.yml refuses a tag that disagrees — prerelease
+suffix included), rename `CHANGELOG.md` `## [Unreleased]` to
+`## [<version>] - YYYY-MM-DD` (bare semver), fresh empty `## [Unreleased]`
+above, footer links `[Unreleased]: …/compare/v<version>...HEAD` +
+`[<version>]: …/compare/v<prev>...v<version>`, update `SECURITY.md`
+supported-version table (pinned by `TestSupportedVersionMatchesRelease`),
+then push `v*` tag after gate passes. `release.yml` verifies all of it,
+publishes multi-arch GHCR images, cuts the GitHub Release.
