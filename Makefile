@@ -1,4 +1,4 @@
-.PHONY: all build $(BUILD_TARGETS) check check-node test smoke fuzz fuzz-long repro-check image dashboard mgr factory clean vet lint-shell lint-js lint-yaml check-yamllint help
+.PHONY: all build $(BUILD_TARGETS) check check-node check-race test test-pkg smoke fuzz fuzz-long repro-check image dashboard mgr factory clean vet vuln lint-shell lint-js lint-yaml check-shellcheck check-yamllint check-biome help
 
 # GOTOOLCHAIN=local pins local builds to the installed compiler (go.mod's
 # `go` directive fails loud below the required version), matching the
@@ -51,11 +51,21 @@ vet:
 # Lint every tracked shell script. git ls-files keeps this in sync with the
 # tree (same rationale as the gofmt check above) so a script added outside
 # scripts/ cannot silently escape analysis.
-lint-shell:
+lint-shell: check-shellcheck
 	@set -e; files=$$(git ls-files '*.sh'); \
 	if [ -z "$$files" ]; then \
 		printf 'git ls-files returned no .sh files; run from a git checkout\n' >&2; exit 1; fi; \
 	shellcheck -x --enable=add-default-case,avoid-negated-conditions,avoid-nullary-conditions,deprecate-which,quote-safe-variables,require-double-brackets,useless-use-of-cat $$files
+
+# shellcheck is pinned to 0.9.0 in CI (checksum-verified tarball, not the
+# runner's package: diagnostics differ across builds). Locally it comes from
+# PATH like biome/yamllint; name the version when missing instead of a bare
+# "shellcheck: command not found".
+check-shellcheck:
+	@command -v shellcheck >/dev/null 2>&1 || { \
+		printf 'shellcheck not found on PATH; the shell lint requires 0.9.0 (pinned in CI):\n' >&2; \
+		printf '  https://github.com/koalaman/shellcheck/releases/tag/v0.9.0\n' >&2; \
+		exit 1; }
 
 # Lint the hand-written dashboard JS, inline in internal/dashboard/index.html
 # and in its *.test.cjs harness (biome.json scopes the file set and excludes
@@ -92,8 +102,8 @@ lint-yaml: check-yamllint
 # found" buried in the target.
 check-yamllint:
 	@command -v yamllint >/dev/null 2>&1 || { \
-		printf 'yamllint not found on PATH; the YAML lint requires it:\n' >&2; \
-		printf '  pipx install yamllint   # or: pip install --user yamllint\n' >&2; \
+		printf 'yamllint not found on PATH; the YAML lint requires 1.38.0 (pinned in CI):\n' >&2; \
+		printf '  pipx install yamllint==1.38.0   # or: pip install --user yamllint==1.38.0\n' >&2; \
 		exit 1; }
 
 check:
@@ -121,9 +131,24 @@ repro-check:
 # Run unit tests with race detector. -v keeps per-test lines (including
 # SKIP reasons) in the gate log: a test that skips itself on a missing
 # host prerequisite must say so in the output, not pass in silence.
-test: check-node
+test: check-node check-race
 	go test ./... -count=1 -timeout 120s -race -v
 	node --test internal/dashboard/*.test.cjs
+
+# Single-package / single-test loop (PKG= required, TEST= optional -run regex):
+#   make test-pkg PKG=./internal/qmp/
+#   make test-pkg PKG=./internal/qmp/ TEST='^TestNewClient_FullHandshake$$'
+test-pkg: check-node check-race
+	@test -n "$(PKG)" || { printf 'usage: make test-pkg PKG=./internal/<pkg>/ [TEST=<regex>]\n' >&2; exit 1; }
+	go test $(PKG) $(if $(TEST),-run '$(TEST)') -race -count=1 -timeout 120s -v
+
+# -race needs cgo: a C compiler, its headers, and CGO_ENABLED=1. Name the
+# missing piece instead of go's "cgo: ... compiler not found" / link errors.
+check-race:
+	@if [ "$$(go env CGO_ENABLED)" != "1" ]; then \
+		printf 'go test -race requires CGO_ENABLED=1 (got %s); set CGO_ENABLED=1 (see docs/TESTING.md prerequisites)\n' "$$(go env CGO_ENABLED)" >&2; exit 1; fi
+	@command -v "$$(go env CC)" >/dev/null 2>&1 || { \
+		printf 'go test -race requires a C compiler (%s not on PATH); install gcc/clang and C headers\n' "$$(go env CC)" >&2; exit 1; }
 
 # internal/dashboard's asset and form parser tests are Node's built-in test
 # runner. Node is the only non-Go toolchain the gate needs, so fail loud
@@ -131,6 +156,18 @@ test: check-node
 check-node:
 	@command -v node >/dev/null 2>&1 || { \
 		printf 'node not found on PATH; the dashboard unit tests require it (see .node-version)\n' >&2; exit 1; }
+
+# Vulnerability scan at the version CI pins (GOVULNCHECK_VERSION in
+# ci.yml/release.yml). Deliberately not part of `check`: it needs network
+# (vuln DB) and a locally installed binary, so the offline default loop
+# stays reproducible. CI runs it as its own step; `make vuln` reproduces it.
+GOVULNCHECK_VERSION ?= v1.7.0
+vuln:
+	@command -v govulncheck >/dev/null 2>&1 || test -x "$$HOME/go/bin/govulncheck" || { \
+		printf 'govulncheck not found; CI pins %s:\n' "$(GOVULNCHECK_VERSION)" >&2; \
+		printf '  go install golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)\n' >&2; \
+		exit 1; }
+	@if command -v govulncheck >/dev/null 2>&1; then govulncheck ./...; else "$$HOME/go/bin/govulncheck" ./...; fi
 
 # Run smoke tests (no VMs required)
 smoke:
@@ -204,6 +241,8 @@ help:
 	@echo "  check               Verify modules, run local checks, build all binaries"
 	@echo "  repro-check         Build everything twice and diff the binaries"
 	@echo "  test                Run unit tests with race detector"
+	@echo "  test-pkg            Run one package: make test-pkg PKG=./internal/qmp/ [TEST=<regex>]"
+	@echo "  vuln                Run govulncheck at the CI-pinned version (not in check; needs network)"
 	@echo "  smoke               Run smoke tests (no VMs required)"
 	@echo "  fuzz                Run fuzz test seed corpus (instant)"
 	@echo "  fuzz-long           Run actual fuzzing for 30s per target"

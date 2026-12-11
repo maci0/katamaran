@@ -344,32 +344,14 @@ func writeShimLog(f *os.File, maxBytes int64, record []byte) (err error) {
 	if err != nil {
 		return err
 	}
-	if int64(len(record)) > maxBytes {
-		record = record[int64(len(record))-maxBytes:]
-		// The cut can land inside a multi-byte sequence, leaving the kept
-		// window starting on a continuation byte. Drop the partial head so
-		// shim.log stays decodable instead of opening every retained record
-		// with a replacement character.
-		for len(record) > 0 && !utf8.RuneStart(record[0]) {
-			record = record[1:]
-		}
-		if !utf8.Valid(record) {
-			record = []byte(strings.ToValidUTF8(string(record), "\uFFFD"))
-		}
-	}
+	record = boundLogRecord(record, maxBytes)
 	// Residual invalid bytes (e.g. a lone \xff from a child diagnostic)
 	// would make the whole file fail utf8.Valid for any reader. Replace
 	// them with U+FFFD, preserving the valid suffix, then re-apply the
 	// byte bound: U+FFFD is 3 bytes against 1 for a bad byte, so the
 	// cleaned record can exceed maxBytes.
 	if !utf8.Valid(record) {
-		record = []byte(strings.ToValidUTF8(string(record), "�"))
-	}
-	if int64(len(record)) > maxBytes {
-		record = record[int64(len(record))-maxBytes:]
-		for len(record) > 0 && !utf8.RuneStart(record[0]) {
-			record = record[1:]
-		}
+		record = boundLogRecord([]byte(strings.ToValidUTF8(string(record), "�")), maxBytes)
 	}
 	if fi.Size() > maxBytes-int64(len(record)) {
 		if err = f.Truncate(0); err != nil {
@@ -378,6 +360,24 @@ func writeShimLog(f *os.File, maxBytes int64, record []byte) (err error) {
 	}
 	_, err = writeFull(f, record)
 	return err
+}
+
+// boundLogRecord trims record to its last maxBytes bytes. The cut can
+// land inside a multi-byte sequence; drop continuation bytes at the head
+// so the log stays decodable. Invalid bytes expand to U+FFFD (3 bytes),
+// so the trim recurses until the bound holds.
+func boundLogRecord(record []byte, maxBytes int64) []byte {
+	if int64(len(record)) > maxBytes {
+		record = record[int64(len(record))-maxBytes:]
+		for len(record) > 0 && !utf8.RuneStart(record[0]) {
+			record = record[1:]
+		}
+		if !utf8.Valid(record) {
+			record = []byte(strings.ToValidUTF8(string(record), "�"))
+			record = boundLogRecord(record, maxBytes)
+		}
+	}
+	return record
 }
 
 // writeFull writes p and reports a short write as io.ErrShortWrite. A

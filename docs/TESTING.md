@@ -50,7 +50,7 @@ Use Linux (amd64 or arm64, as tested in CI) with:
 - Go at least the version in `go.mod` (currently 1.26.12), including `gofmt`.
 - Git, GNU Make, Bash, and standard Unix utilities.
 - GCC or Clang and C development headers for `go test -race`; CGO must be enabled (`go env CGO_ENABLED` should print `1`).
-- ShellCheck 0.9.0 or newer for `make lint-shell` (CI uses Ubuntu 24.04's package).
+- ShellCheck 0.9.0 for `make lint-shell` (CI pins v0.9.0 via a checksum-verified tarball, not the runner's package). `make check-shellcheck` fails loud naming the version when it is missing.
 - Biome 2.5.14 for `make lint-js`, which lints the dashboard's hand-written
   JavaScript (CI pins the same version via `npx`).
 - yamllint 1.38.0 or newer for `make lint-yaml`, which lints every tracked
@@ -67,18 +67,21 @@ cd katamaran
 make check
 ```
 
-`make check` verifies downloaded modules, runs `vet`, race-enabled tests, smoke tests, fuzz seeds, ShellCheck, Biome, and yamllint, then builds all six binaries in `bin/`. `make help` lists individual targets. Keep Go's default temporary directory or use a short `TMPDIR`: the tests create Unix sockets, whose paths are limited by Linux.
+`make check` verifies downloaded modules, runs `vet`, race-enabled tests, smoke tests, fuzz seeds, ShellCheck, Biome, and yamllint, then builds all seven binaries in `bin/`. `make help` lists individual targets. Keep Go's default temporary directory or use a short `TMPDIR`: the tests create Unix sockets, whose paths are limited by Linux.
 
 For an edit-test loop, run only the package or named test you changed:
 
 ```bash
+make test-pkg PKG=./internal/qmp/
+make test-pkg PKG=./internal/qmp/ TEST='^TestNewClient_FullHandshake$$'
+# Equivalent raw forms:
 go test ./internal/qmp/ -race -count=1 -timeout 120s
 go test ./internal/qmp/ -run '^TestNewClient_FullHandshake$' -race -count=1 -timeout 120s -v
 ```
 
 Replace the package path with any directory under `internal/` or `cmd/`. Re-run `make check` before opening a pull request against `main`. Add regression tests alongside the code in `*_test.go`; new fuzz targets also belong in the Makefile's `fuzz-long` target.
 
-The local gate uses the same Make targets as CI. CI additionally runs the suite on both architectures, `govulncheck` v1.7.0, dependency review for pull requests, and multi-architecture container builds and image smoke tests. Those checks are not part of `make check`.
+The local gate uses the same Make targets as CI. CI additionally runs the suite on both architectures, `govulncheck` v1.7.0, dependency review for pull requests, and multi-architecture container builds and image smoke tests. Those checks are not part of `make check`. `make vuln` reproduces the govulncheck step locally (CI-pinned v1.7.0; needs network for the vuln DB, so it stays out of the offline default gate).
 
 ### E2E prerequisites
 

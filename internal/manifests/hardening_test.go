@@ -133,6 +133,16 @@ func TestWorkloadsDeclareHardening(t *testing.T) {
 	}
 }
 
+// noProbeContainers are long-running workloads with no probe surface that
+// a probe could meaningfully check: the e2e pause placeholders
+// (scripts/manifests/pod-{src,dest}.yaml) only hold a pod IP / netns for
+// the harness; pause listens on nothing, so any tcp/exec probe would be
+// fake health. Keyed by manifest like privilegedContainers.
+var noProbeContainers = map[string]map[string]bool{
+	"scripts/manifests/pod-src.yaml":  {"pause": true},
+	"scripts/manifests/pod-dest.yaml": {"pause": true},
+}
+
 // TestLongRunningWorkloadsDeclareProbes pins the probe floor for every
 // long-running workload: each container carries a liveness and a
 // readiness probe, or a startup probe when it has no HTTP surface (the
@@ -178,7 +188,7 @@ func TestLongRunningWorkloadsDeclareProbes(t *testing.T) {
 				_, hasLive := c["livenessProbe"]
 				_, hasReady := c["readinessProbe"]
 				_, hasStartup := c["startupProbe"]
-				if probeExemptContainers[rel][name] {
+				if probeExemptContainers[rel][name] || noProbeContainers[rel][name] {
 					continue
 				}
 				if !hasLive || (!hasReady && !hasStartup) {
