@@ -21,6 +21,7 @@ import (
 
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	nodev1 "k8s.io/api/node/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -2075,7 +2076,7 @@ func TestCreateAdoptionPod_PreservesWorkloadLabels(t *testing.T) {
 				"pod-template-hash":           "abc123",
 			}
 			dyn := fakedyn.NewSimpleDynamicClient(runtime.NewScheme())
-			r := NewReconciler(dyn, fakekube.NewSimpleClientset(src), &fakeOrch{}, nil)
+			r := NewReconciler(dyn, fakekube.NewSimpleClientset(src, &nodev1.RuntimeClass{ObjectMeta: metav1.ObjectMeta{Name: "katamaran-adopted"}, Handler: "katamaran-adopted"}), &fakeOrch{}, nil)
 			r.pending.Mark("rs-labels", "migration-labels")
 			req := orchestrator.Request{SourcePod: &orchestrator.PodRef{Namespace: src.Namespace, Name: src.Name}}
 			var labels map[string]string
@@ -2126,7 +2127,36 @@ func TestCreateAdoptionPod_PreservesWorkloadLabels(t *testing.T) {
 			if !strings.Contains(c.Image, "@sha256:") {
 				t.Errorf("adoption pod image %q is not digest-pinned", c.Image)
 			}
+			if pod.Spec.RuntimeClassName == nil || *pod.Spec.RuntimeClassName != "katamaran-adopted" {
+				t.Errorf("adoption pod runtimeClassName = %v, want katamaran-adopted (RuntimeClass installed)", pod.Spec.RuntimeClassName)
+			}
 		})
+	}
+}
+
+// Without the opt-in katamaran-adopted RuntimeClass (INSTALL.md never
+// installs it), createAdoptionPod must fall back to kata-qemu instead
+// of referencing a RuntimeClass that can never resolve — the pod would
+// otherwise sit Pending and the migrated VM dies with the dest Job.
+func TestCreateAdoptionPod_FallsBackToKataQemuWithoutRuntimeClass(t *testing.T) {
+	src := sourcePodOwnedBy("ReplicaSet", "rs-fallback")
+	dyn := fakedyn.NewSimpleDynamicClient(runtime.NewScheme())
+	r := NewReconciler(dyn, fakekube.NewSimpleClientset(src), &fakeOrch{}, nil)
+	req := orchestrator.Request{SourcePod: &orchestrator.PodRef{Namespace: src.Namespace, Name: src.Name}}
+	if err := r.createAdoptionPod(context.Background(), req, "adopted-fallback", "worker-b", src.Labels, src.OwnerReferences); err != nil {
+		t.Fatal(err)
+	}
+	podGVR := schema.GroupVersionResource{Version: "v1", Resource: "pods"}
+	created, err := dyn.Resource(podGVR).Namespace(src.Namespace).Get(context.Background(), "adopted-fallback", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pod corev1.Pod
+	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(created.Object, &pod); err != nil {
+		t.Fatal(err)
+	}
+	if pod.Spec.RuntimeClassName == nil || *pod.Spec.RuntimeClassName != "kata-qemu" {
+		t.Errorf("adoption pod runtimeClassName = %v, want kata-qemu fallback", pod.Spec.RuntimeClassName)
 	}
 }
 

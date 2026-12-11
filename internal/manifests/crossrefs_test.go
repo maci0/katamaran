@@ -72,6 +72,53 @@ func TestScriptManifestsPinTheirNamespace(t *testing.T) {
 	}
 }
 
+// TestAdoptionRuntimeClassesResolve pins every RuntimeClass name the
+// reconciler can stamp on an adoption pod to a RuntimeClass manifest in
+// the tree. createAdoptionPod stamps katamaran-adopted when that class
+// is installed and kata-qemu otherwise; a rename on either side would
+// leave adoption pods Pending on a class that can never resolve, with
+// no apply-time error. kata-qemu itself is cluster-provided (Kata
+// install), so only the adopting class declared here is pinned.
+func TestAdoptionRuntimeClassesResolve(t *testing.T) {
+	root := repoRoot(t)
+	src, err := os.ReadFile(filepath.Join(root, "internal/controller/reconciler.go"))
+	if err != nil {
+		t.Fatalf("read reconciler.go: %v", err)
+	}
+	if !strings.Contains(string(src), "adoptionRuntimeClass") {
+		t.Fatal("reconciler.go no longer resolves the adoption RuntimeClass; update this test with the code")
+	}
+
+	declared := map[string]string{}
+	for _, path := range manifestFiles(t) {
+		rel, _ := filepath.Rel(root, path)
+		for _, obj := range decodeAll(t, path) {
+			if obj.GetKind() == "RuntimeClass" {
+				declared[obj.GetName()] = filepath.Join(rel)
+			}
+		}
+	}
+	if got := declared["katamaran-adopted"]; got != filepath.Join("config", "crd", "runtimeclass-adopted.yaml") {
+		t.Errorf("RuntimeClass katamaran-adopted declared in %q, want config/crd/runtimeclass-adopted.yaml; createAdoptionPod stamps it on adoption pods", got)
+	}
+	handlerChecked := false
+	for _, path := range manifestFiles(t) {
+		for _, obj := range decodeAll(t, path) {
+			if obj.GetKind() != "RuntimeClass" || obj.GetName() != "katamaran-adopted" {
+				continue
+			}
+			handlerChecked = true
+			handler, _, _ := unstructured.NestedString(obj.Object, "handler")
+			if handler != "katamaran-adopted" {
+				t.Errorf("RuntimeClass katamaran-adopted handler = %q, want katamaran-adopted (shim binary containerd-shim-katamaran-adopted-v2)", handler)
+			}
+		}
+	}
+	if !handlerChecked {
+		t.Error("no RuntimeClass katamaran-adopted manifest checked; handler pin passed vacuously")
+	}
+}
+
 // TestMgrLeaderLabelRBACMatchesWebhookSelector pins the runtime half of
 // the webhook Service selector: cmd/katamaran-mgr stamps
 // katamaran.io/leader=true on its own pod (setLeaderLabel, pods patch

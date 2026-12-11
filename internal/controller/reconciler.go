@@ -1660,7 +1660,11 @@ func (r *Reconciler) lookupDestPodNode(ctx context.Context, id orchestrator.Migr
 // migrated QEMU re-parented into /sys/fs/cgroup/katamaran-adopted by the
 // dest job, instead of cold-booting a fresh VM. The pause container is
 // just a placeholder: the real workload is already running inside the
-// migrated VM.
+// migrated VM. When the katamaran-adopted RuntimeClass is not installed
+// (config/crd/runtimeclass-adopted.yaml never applied — INSTALL.md does
+// not install it), the pod falls back to kata-qemu and cold-boots a fresh
+// VM rather than sitting Pending on a reference that can never resolve.
+// The SandboxID annotation is stamped either way: kata-qemu ignores it.
 //
 // srcLabels/srcOwnerRefs carry the source pod's identity captured before
 // sourceCleanup deleted it (see handleMigrationOutcome). When both are
@@ -1767,9 +1771,8 @@ func (r *Reconciler) createAdoptionPod(ctx context.Context, req orchestrator.Req
 				// the surviving migrated QEMU (Approach E step 1
 				// re-parented it into /sys/fs/cgroup/katamaran-adopted)
 				// instead of cold-booting a fresh VM. Falls back to
-				// kata-qemu only if the operator hasn't applied
-				// config/crd/runtimeclass-adopted.yaml on the cluster.
-				"runtimeClassName": "katamaran-adopted",
+				// kata-qemu when the RuntimeClass is not installed.
+				"runtimeClassName": r.adoptionRuntimeClass(ctx),
 				"nodeName":         destNode,
 				// pause never calls the apiserver; mounting the default
 				// SA token only hands the adopted VM a credential.
@@ -1819,5 +1822,36 @@ func (r *Reconciler) createAdoptionPod(ctx context.Context, req orchestrator.Req
 
 	podGVR := schema.GroupVersionResource{Group: "", Version: "v1", Resource: "pods"}
 	_, err := r.Dynamic.Resource(podGVR).Namespace(req.SourcePod.Namespace).Create(ctx, pod, metav1.CreateOptions{})
-	return err
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
+// adoptionRuntimeClass resolves the adoption pod's RuntimeClass. The
+// katamaran-adopted RuntimeClass dispatches to the adopting shim; it is
+// opt-in (config/crd/runtimeclass-adopted.yaml) and INSTALL.md does not
+// install it, so a hard reference would leave every adoption pod
+// Pending with "runtimeClass not found" on a standard install. Probe
+// it when a typed client is wired; only a NotFound falls back to
+// kata-qemu (cold-boot) — any other error keeps katamaran-adopted so a
+// transient apiserver blip cannot silently downgrade an adoption the
+// operator explicitly enabled. With no typed client (unit tests) the
+// adopting class is assumed, preserving the pre-fallback behaviour.
+func (r *Reconciler) adoptionRuntimeClass(ctx context.Context) string {
+	const adopting = "katamaran-adopted"
+	if r == nil || r.Kube == nil {
+		return adopting
+	}
+	_, err := r.Kube.NodeV1().RuntimeClasses().Get(ctx, adopting, metav1.GetOptions{})
+	switch {
+	case err == nil:
+		return adopting
+	case apierrors.IsNotFound(err):
+		slog.Info("katamaran-adopted RuntimeClass not installed; adoption pod falls back to kata-qemu (cold-boot)", "runtimeClass", adopting)
+		return "kata-qemu"
+	default:
+		slog.Warn("RuntimeClass lookup failed; assuming katamaran-adopted", "runtimeClass", adopting, "error", err)
+		return adopting
+	}
 }

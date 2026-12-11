@@ -5,19 +5,13 @@
 # resolved by name from the daemonset-installed PATH), which adopts
 # the surviving migrated QEMU instead of cold-booting a fresh VM.
 #
-# Status (May 2026): the shim is SCAFFOLDING only. Pods using this
-# RuntimeClass will currently fail to start (the shim prints an
-# explicit "scaffolding-only" diagnostic and exits non-zero). Apply
-# this manifest on test clusters where you want to iterate on the
-# shim; do NOT apply on production until the shim implements the
-# full containerd v2 TaskService protocol. The matching cmd
-# directory's package doc tracks remaining work.
-#
-# Until then, leaving spec.adoptVM=true with the default
-# runtimeClassName=kata-qemu (which controller.createAdoptionPod
-# uses today) produces an adoption pod that cold-boots a fresh VM:
-# the K8s view is correct (Deployment intact, no spurious pods)
-# but the migrated VM is not yet inherited.
+# Opt-in: this manifest is not installed by docs/INSTALL.md.
+# controller.createAdoptionPod probes for this RuntimeClass and falls
+# back to kata-qemu (cold-boot: K8s view correct, Deployment intact,
+# no spurious pods, but the migrated VM is not inherited) when it is
+# absent. Apply it only on nodes where the daemonset has installed
+# the adopting shim and its bundle annotation plumbing; a pod using
+# this class on a node without the shim fails to start.
 apiVersion: node.k8s.io/v1
 kind: RuntimeClass
 metadata:

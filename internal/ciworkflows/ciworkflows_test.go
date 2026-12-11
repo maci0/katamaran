@@ -570,6 +570,9 @@ func TestFuzzLongRunsOnSchedule(t *testing.T) {
 	if declared == 0 {
 		t.Error("Makefile: no fuzz-long targets wired")
 	}
+	if declared != 31 {
+		t.Errorf("Makefile: want 31 fuzz-long targets, got %d", declared)
+	}
 	names := fuzzTargetNames(t)
 	// The count is derived, not hard-coded: two fuzz targets were added
 	// without bumping a literal 29, leaving this gate red at HEAD. The

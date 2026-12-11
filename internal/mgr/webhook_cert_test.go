@@ -46,3 +46,16 @@ func TestGenerateWebhookCertWithClockScriptedReplay(t *testing.T) {
 		t.Fatalf("nil clock: %v", err)
 	}
 }
+
+// TestGenerateWebhookCertViaMgr pins the public entry point main
+// calls: GenerateWebhookCert mints a parseable cert.
+func TestGenerateWebhookCertViaMgr(t *testing.T) {
+	t.Parallel()
+	cert, _, err := GenerateWebhookCert("svc", "ns")
+	if err != nil {
+		t.Fatalf("GenerateWebhookCert: %v", err)
+	}
+	if _, err := x509.ParseCertificate(cert.Certificate[0]); err != nil {
+		t.Fatalf("parse cert: %v", err)
+	}
+}
