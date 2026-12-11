@@ -215,6 +215,8 @@ go test ./cmd/katamaran-mgr/ -fuzz=FuzzHandleAdmit -fuzztime=30s
 | `FuzzSplitTarget` | `internal/dashboard` | host:port target splitter used by ping/HTTP loadgen validation |
 | `FuzzValidTargetPort` | `internal/dashboard` | Port validator accepts only canonical decimal ports 1-65535 |
 | `FuzzValidFormValue` | `internal/dashboard` | Form value validation on arbitrary input |
+| `FuzzHandleMigrate` | `internal/dashboard` | Whole `/api/migrate` form POST through handler, validators, and orchestrator `Validate`: 202 iff exactly one validated `Apply` |
+| `FuzzFindSandboxPersist` | `internal/sandboxpersist` | Kata `persist.json` bytes through the node sandbox scanner; a returned record must re-decode to the same fields |
 | `FuzzReadRequest` | `cmd/katamaran-orchestrator` | JSON request decoding + validation on stdin bytes |
 | `FuzzHandleAdmit` | `cmd/katamaran-mgr` | Admission webhook HTTP handler with arbitrary request bodies (must never panic or wedge pod creation) |
 | `FuzzValidAdoptedSandboxID` | `cmd/containerd-shim-katamaran-adopted-v2` | Sandbox-id validation cannot produce cgroup path escapes |
