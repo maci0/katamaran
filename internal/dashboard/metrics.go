@@ -162,6 +162,12 @@ func recordMigrationDuration(duration time.Duration, outcome string) {
 }
 
 func migrationDurationBucket(d time.Duration) string {
+	// Negative (clock step) clamps to the first bucket, matching
+	// recordMigrationDuration's clamp and the controller's bucket:
+	// one negative-input contract in both binaries.
+	if d < 0 {
+		d = 0
+	}
 	switch {
 	case d < 30*time.Second:
 		return "lt_30s"

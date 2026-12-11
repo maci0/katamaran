@@ -990,6 +990,11 @@ func (a *v2Adapter) Shutdown(ctx context.Context, req *taskAPIv2.ShutdownRequest
 	return a.inner.Shutdown(ctx, v3req)
 }
 
+// maxBundleConfigBytes caps the pod-controlled bundle config.json read.
+// A real OCI spec is tens of KB; decodeAdoptedSandboxID only needs the
+// annotations map, so an unbounded read buys nothing.
+const maxBundleConfigBytes = 1 << 20
+
 // readAdoptedSandboxID extracts the
 // `katamaran.io/adopted-sandbox-id` annotation from the OCI bundle
 // dir's config.json. An absent annotation returns "" with a nil error so
@@ -1001,9 +1006,17 @@ func readAdoptedSandboxID(bundleDir string) (string, error) {
 		return "", nil
 	}
 	path := filepath.Join(bundleDir, "config.json")
-	data, err := os.ReadFile(path)
+	f, err := os.Open(path)
 	if err != nil {
 		return "", fmt.Errorf("reading OCI bundle config: %w", err)
+	}
+	defer func() { _ = f.Close() }()
+	data, err := io.ReadAll(io.LimitReader(f, maxBundleConfigBytes+1))
+	if err != nil {
+		return "", fmt.Errorf("reading OCI bundle config: %w", err)
+	}
+	if len(data) > maxBundleConfigBytes {
+		return "", fmt.Errorf("reading OCI bundle config: %s exceeds %d bytes", path, maxBundleConfigBytes)
 	}
 	return decodeAdoptedSandboxID(data)
 }

@@ -136,7 +136,9 @@ func updateProgressMetrics(u orchestrator.StatusUpdate) {
 	defer migrationProgressMu.Unlock()
 	var e MigrationProgressEntry
 	if v, ok := migrationProgress.Load(id); ok {
-		e = v.(MigrationProgressEntry)
+		// Checked assertion: only updateProgressMetrics stores here, but a
+		// future writer storing another type must not panic the dispatcher.
+		e, _ = v.(MigrationProgressEntry)
 	} else if _, done := migrationProgressDone[id]; done {
 		// A dispatch/recover goroutine already exited and deleted this
 		// id (its defer releases the same mutex, so the Delete and this
@@ -191,7 +193,11 @@ func deleteMigrationProgress(id string) {
 func MigrationProgressSnapshot() map[string]MigrationProgressEntry {
 	out := make(map[string]MigrationProgressEntry)
 	migrationProgress.Range(func(k, v any) bool {
-		out[k.(string)] = v.(MigrationProgressEntry)
+		key, kok := k.(string)
+		entry, vok := v.(MigrationProgressEntry)
+		if kok && vok {
+			out[key] = entry
+		}
 		return true
 	})
 	return out
@@ -211,6 +217,11 @@ func recordMigrationOutcome(d time.Duration, outcome string) {
 }
 
 func migrationDurationBucket(d time.Duration) string {
+	// Negative (clock step) clamps to the first bucket, matching
+	// recordMigrationOutcome's clamp and the dashboard's bucket.
+	if d < 0 {
+		d = 0
+	}
 	switch {
 	case d < 30*time.Second:
 		return "lt_30s"

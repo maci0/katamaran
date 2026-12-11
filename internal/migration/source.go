@@ -939,7 +939,7 @@ func writeMarker(out io.Writer, format string, args ...any) error {
 func emitVMConfig(qemuPID int, sandboxID string, out io.Writer) {
 	if sandboxID != "" {
 		persistPath := filepath.Join(sandboxpersist.Root, sandboxID, "persist.json")
-		if raw, err := os.ReadFile(persistPath); err == nil {
+		if raw, err := sandboxpersist.ReadPersist(persistPath); err == nil {
 			if emitVMConfigFrom(raw, qemuPID, sandboxID, out) {
 				return
 			}
@@ -995,7 +995,7 @@ func emitVMConfigByScan(qemuPID int, out io.Writer) {
 			continue
 		}
 		persistPath := filepath.Join(sandboxpersist.Root, e.Name(), "persist.json")
-		raw, err := os.ReadFile(persistPath)
+		raw, err := sandboxpersist.ReadPersist(persistPath)
 		if err != nil {
 			if !os.IsNotExist(err) {
 				slog.Warn("emitVMConfig: read sandbox persist.json failed", "path", persistPath, "error", err)

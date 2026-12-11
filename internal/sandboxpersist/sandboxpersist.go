@@ -14,6 +14,8 @@ package sandboxpersist
 
 import (
 	"encoding/json"
+	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -23,6 +25,28 @@ import (
 // persist.json. Var (not const) so tests can point it at a temp dir instead
 // of the node-wide runtime path.
 var Root = "/run/vc/sbs"
+
+// MaxPersistBytes caps one persist.json read. A real persist.json is a few
+// KB to tens of KB; the bound stops a hostile or corrupt sandbox dir from
+// OOMing every reader on an unbounded os.ReadFile.
+const MaxPersistBytes = 1 << 20
+
+// ReadPersist reads path bounded by MaxPersistBytes.
+func ReadPersist(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	data, err := io.ReadAll(io.LimitReader(f, MaxPersistBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > MaxPersistBytes {
+		return nil, fmt.Errorf("persist.json %s exceeds %d bytes", path, MaxPersistBytes)
+	}
+	return data, nil
+}
 
 // KataPersistConfig is the subset of Kata's per-sandbox persist.json Config
 // object shared by every reader of that file. Keep field tags identical to
@@ -61,7 +85,7 @@ func FindSandboxPersist(root string) *SandboxPersist {
 			continue
 		}
 		path := filepath.Join(root, e.Name(), "persist.json")
-		raw, err := os.ReadFile(path)
+		raw, err := ReadPersist(path)
 		if err != nil {
 			// A sandbox that has not persisted yet is expected; any other
 			// read failure means this sandbox's VMConfig is skipped, so

@@ -728,9 +728,19 @@ func parseCmdlineBytes(data []byte) []string {
 // KATAMARAN_CMDLINE_AT / KATAMARAN_CMDLINE_B64 markers on success.
 func captureSourceCmdline(qemuPID int, outPath string) error {
 	src := filepath.Join("/proc", strconv.Itoa(qemuPID), "cmdline")
-	raw, err := os.ReadFile(src)
+	// Bound the read like readCmdlineFile: a real QEMU argv is a few KB
+	// (ARG_MAX 2MB), and this file is copied verbatim to the dest node.
+	f, err := os.Open(src)
 	if err != nil {
 		return fmt.Errorf("read %s: %w", src, err)
+	}
+	defer func() { _ = f.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(f, maxCmdlineFileBytes+1))
+	if err != nil {
+		return fmt.Errorf("read %s: %w", src, err)
+	}
+	if len(raw) > maxCmdlineFileBytes {
+		return fmt.Errorf("cmdline file %s exceeds %d bytes", src, maxCmdlineFileBytes)
 	}
 	args := parseCmdlineBytes(raw)
 	if len(args) == 0 {
