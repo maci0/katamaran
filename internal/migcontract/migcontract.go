@@ -274,28 +274,6 @@ func ValidateDNSSubdomain(s string) bool {
 	return len(s) > 0 && len(s) <= maxDNS1123Len && dns1123SubdomainRe.MatchString(s)
 }
 
-// MigrationDurationBucket labels a completed migration's duration for
-// the duration histogram both binaries publish ("lt_30s" ... "gte_30m").
-// Negative (clock step) clamps to the first bucket. It lives here, not in
-// either metrics package, so the controller and dashboard cannot drift.
-func MigrationDurationBucket(d time.Duration) string {
-	if d < 0 {
-		d = 0
-	}
-	switch {
-	case d < 30*time.Second:
-		return "lt_30s"
-	case d < 2*time.Minute:
-		return "lt_2m"
-	case d < 10*time.Minute:
-		return "lt_10m"
-	case d < 30*time.Minute:
-		return "lt_30m"
-	default:
-		return "gte_30m"
-	}
-}
-
 // isASCII reports whether s contains only ASCII bytes. ASCII is a subset
 // of NFC-stable text, so normalizers can skip it without changing output.
 func isASCII(s string) bool {

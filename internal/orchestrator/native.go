@@ -438,7 +438,10 @@ func (n *native) stageThenStartDest(ctx context.Context, id MigrationID, run *na
 	defer func() {
 		if rec := recover(); rec != nil {
 			slog.Error("stageThenStartDest panic", "migration_id", id, "panic", rec, "stack", string(debug.Stack()))
-			fail(fmt.Errorf("dest staging panic: %v", rec))
+			// Stack rides the error too: StatusUpdate.Error reaches CR
+			// status and dashboard logs in binaries without this log
+			// line, where value-only would be undiagnosable.
+			fail(fmt.Errorf("dest staging panic: %v\n%s", rec, debug.Stack()))
 		}
 	}()
 	srcPod, err := n.firstSourcePod(ctx, run.srcJob, run.podWaitTimeoutSeconds)

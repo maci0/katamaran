@@ -92,23 +92,35 @@ func (s *Server) expiryLocked(now time.Time) []string {
 // that offers many VMs but serves few is silently cold-creating every
 // sandbox; a factory whose scan-error counter advances is blind to
 // migrations on this node.
+//
+// factoryErrorsTotal is the log-alertable aggregate: the per-cause
+// counters above reach an operator only as a periodic/shutdown log line,
+// which no alert can fire on, so a blind watcher (scan errors every poll)
+// paged nobody until a human read the node logs. Every other counter's
+// Add site mirrors here, so one PrometheusRule alert on this series
+// (monitoring.yaml, emitted via the factory's periodic counters line as
+// factory_errors_total) covers scan errors, scan panics, and queue-full
+// drops — the failure modes, not the healthy offered/served flow.
 var (
-	fOffered      = expvar.NewInt("katamaran_factory_vm_offered_total")
-	fServed       = expvar.NewInt("katamaran_factory_vm_served_total")
-	fDropped      = expvar.NewInt("katamaran_factory_vm_dropped_total")
-	fEmptyQueue   = expvar.NewInt("katamaran_factory_vm_empty_queue_total")
-	fConfigMisses = expvar.NewInt("katamaran_factory_vmconfig_unavailable_total")
-	fScanErrors   = expvar.NewInt("katamaran_factory_watch_scan_errors_total")
-	fScanPanics   = expvar.NewInt("katamaran_factory_watch_scan_panics_total")
+	// factoryErrorsTotal mirrors fScanErrors+fScanPanics+fDropped: see the
+	// block comment above.
+	factoryErrorsTotal = expvar.NewInt("katamaran_factory_errors_total")
+	fOffered           = expvar.NewInt("katamaran_factory_vm_offered_total")
+	fServed            = expvar.NewInt("katamaran_factory_vm_served_total")
+	fDropped           = expvar.NewInt("katamaran_factory_vm_dropped_total")
+	fEmptyQueue        = expvar.NewInt("katamaran_factory_vm_empty_queue_total")
+	fConfigMisses      = expvar.NewInt("katamaran_factory_vmconfig_unavailable_total")
+	fScanErrors        = expvar.NewInt("katamaran_factory_watch_scan_errors_total")
+	fScanPanics        = expvar.NewInt("katamaran_factory_watch_scan_panics_total")
 )
 
 // CountersSnapshot returns the live factory counters for the shutdown log
 // line (see cmd/katamaran-factory). The daemon has no metrics endpoint, so
 // these values reaching the log at exit is what lets an operator correlate
 // offered/served/dropped/fallbacks and scan failures with the watcher logs.
-func CountersSnapshot() (offered, served, dropped, emptyQueue, configMisses, scanErrors, scanPanics int64) {
+func CountersSnapshot() (offered, served, dropped, emptyQueue, configMisses, scanErrors, scanPanics, errors int64) {
 	return fOffered.Value(), fServed.Value(), fDropped.Value(),
-		fEmptyQueue.Value(), fConfigMisses.Value(), fScanErrors.Value(), fScanPanics.Value()
+		fEmptyQueue.Value(), fConfigMisses.Value(), fScanErrors.Value(), fScanPanics.Value(), factoryErrorsTotal.Value()
 }
 
 // MigrationState is the metadata written by the destination katamaran
@@ -211,7 +223,7 @@ func (s *Server) offerVM(state MigrationState, sourcePath string) {
 				s.mu.Unlock()
 				s.logExpired(dropped)
 				fOffered.Add(1)
-				slog.Info("VM offered to factory", "id", state.ID, "qemu_pid", state.QEMUPid, "queue_depth", depth)
+				slog.Info("VM offered to factory", "migration_id", state.ID, "qemu_pid", state.QEMUPid, "queue_depth", depth)
 				return
 			}
 		}
@@ -232,10 +244,11 @@ func (s *Server) offerVM(state MigrationState, sourcePath string) {
 	fOffered.Add(1)
 	if droppedID != "" {
 		fDropped.Add(1)
+		factoryErrorsTotal.Add(1)
 		slog.Warn("Factory VM queue full, dropping oldest offer",
-			"dropped_id", droppedID, "incoming_id", state.ID, "queued", depth)
+			"dropped_migration_id", droppedID, "incoming_migration_id", state.ID, "queued", depth)
 	}
-	slog.Info("VM offered to factory", "id", state.ID, "qemu_pid", state.QEMUPid, "queue_depth", depth)
+	slog.Info("VM offered to factory", "migration_id", state.ID, "qemu_pid", state.QEMUPid, "queue_depth", depth)
 }
 
 // RetractVM drops queued entries matching the given identity and
@@ -269,7 +282,7 @@ func (s *Server) RetractVM(byID, byPath string) []string {
 	s.queue = keep
 	s.mu.Unlock()
 	for _, id := range dropped {
-		slog.Warn("Factory VM queue entry retracted (meta source gone or superseded)", "id", id)
+		slog.Warn("Factory VM queue entry retracted (meta source gone or superseded)", "migration_id", id)
 	}
 	return dropped
 }
@@ -278,7 +291,7 @@ func (s *Server) RetractVM(byID, byPath string) []string {
 // without s.mu held so a slow log consumer cannot stall handlers.
 func (s *Server) logExpired(dropped []string) {
 	for _, id := range dropped {
-		slog.Warn("Factory VM queue entry expired before adoption", "id", id, "ttl", queuedVMTTL.String())
+		slog.Warn("Factory VM queue entry expired before adoption", "migration_id", id, "ttl", queuedVMTTL.String())
 	}
 }
 
@@ -391,7 +404,7 @@ func (s *Server) GetBaseVM(ctx context.Context, _ *emptypb.Empty) (*cachepb.Grpc
 	s.logExpired(dropped)
 
 	fServed.Add(1)
-	slog.Info("Serving VM to shim", "id", state.ID, "qemu_pid", state.QEMUPid)
+	slog.Info("Serving VM to shim", "migration_id", state.ID, "qemu_pid", state.QEMUPid)
 	return &cachepb.GrpcVM{
 		Id:         state.ID,
 		Hypervisor: state.HypervisorState,

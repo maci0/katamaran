@@ -22,6 +22,7 @@ import (
 	"math/big"
 	"mime"
 	"net/http"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -253,7 +254,13 @@ func HandleAdmit(w http.ResponseWriter, r *http.Request, rec *controller.Reconci
 	defer func() {
 		if v := recover(); v != nil {
 			webhookFailOpenTotal.Add(1)
-			slog.Error("Admission webhook failing open: panic in admission check", "error", fmt.Sprint(v))
+			// Stack, not just the panic value: every sibling recover site
+			// logs both, and value-only left this fail-open (the one the
+			// critical alert pivots on) with no way to tell which check
+			// panicked. uid is empty here — the panic can precede decode
+			// (ShouldDenyPodCreate runs after uid is known, so a late
+			// panic still joins the denied/allowed line's uid field).
+			slog.Error("Admission webhook failing open: panic in admission check", "panic", v, "stack", string(debug.Stack()))
 			writeAdmissionAllow(w, types.UID(""), "webhook panic")
 		}
 	}()

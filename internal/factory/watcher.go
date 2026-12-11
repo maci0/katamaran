@@ -121,10 +121,12 @@ func (w *Watcher) safeScan() {
 	defer func() {
 		if rec := recover(); rec != nil {
 			fScanPanics.Add(1)
+			factoryErrorsTotal.Add(1)
 			// A panic recurs every poll until the malformed entry is
 			// removed, so count it as a scan error too: the counter must
 			// advance for every failure mode, not only typed errors.
 			fScanErrors.Add(1)
+			factoryErrorsTotal.Add(1)
 			w.consecutiveErrors++
 			slog.Error("Watcher scan panic", "dir", w.dir, "panic", rec, "stack", string(debug.Stack()), "consecutive_errors", w.consecutiveErrors)
 		}
@@ -140,6 +142,7 @@ func (w *Watcher) safeScan() {
 func (w *Watcher) logTransient(msg string, attrs ...any) {
 	w.consecutiveErrors++
 	fScanErrors.Add(1)
+	factoryErrorsTotal.Add(1)
 	slog.Log(context.Background(), logging.TransientLevel(w.consecutiveErrors), msg,
 		append(attrs, "consecutive_errors", w.consecutiveErrors)...)
 }
@@ -250,7 +253,7 @@ func (w *Watcher) scan() {
 			continue
 		}
 
-		slog.Info("Discovered migration metadata", "path", metaPath, "id", state.ID)
+		slog.Info("Discovered migration metadata", "path", metaPath, "migration_id", state.ID)
 		// Record the size/mtime of the bytes just read so the next poll can
 		// take the stat fast path. Re-stat rather than reuse the pre-read stat:
 		// a rename landing between stat and read would pair the old stat with
@@ -269,7 +272,7 @@ func (w *Watcher) scan() {
 		w.seen[seenKey] = entry
 		if len(state.VMConfig) > 0 {
 			w.server.SetConfig(state.VMConfig, state.AgentConfig)
-			slog.Info("VMConfig set from migration metadata", "id", state.ID)
+			slog.Info("VMConfig set from migration metadata", "migration_id", state.ID)
 		}
 		w.server.OfferVMFrom(state, metaPath)
 	}

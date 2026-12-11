@@ -265,7 +265,9 @@ func (a *App) handleMigrate(w http.ResponseWriter, r *http.Request) {
 			defer wg.Done()
 			defer func() {
 				if rec := recover(); rec != nil {
-					srcErr = fmt.Errorf("pod lookup panic: %v", rec)
+					// Stack rides the error into the caller's rejection log line
+					// ("error" field): value-only left the panic site unfindable.
+					srcErr = fmt.Errorf("pod lookup panic: %v\n%s", rec, debug.Stack())
 				}
 			}()
 			resolvedSrcNode, srcErr = disc.LookupPodNode(r.Context(), ns, pod)
@@ -274,7 +276,8 @@ func (a *App) handleMigrate(w http.ResponseWriter, r *http.Request) {
 			defer wg.Done()
 			defer func() {
 				if rec := recover(); rec != nil {
-					destErr = fmt.Errorf("node lookup panic: %v", rec)
+					// Stack rides the error into the caller's rejection log line.
+					destErr = fmt.Errorf("node lookup panic: %v\n%s", rec, debug.Stack())
 				}
 			}()
 			resolvedDestIP, destErr = disc.LookupNodeInternalIP(r.Context(), dest)

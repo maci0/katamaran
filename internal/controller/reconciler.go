@@ -571,7 +571,9 @@ func (r *Reconciler) resolveSourcePodDiscovery(ctx, discoveryCtx context.Context
 		defer wg.Done()
 		defer func() {
 			if rec := recover(); rec != nil {
-				srcErr = fmt.Errorf("source pod lookup panic: %v", rec)
+				// Stack rides the error so the caller's log line (same goroutine
+				// fields) carries it: value-only left the panic site unfindable.
+				srcErr = fmt.Errorf("source pod lookup panic: %v\n%s", rec, debug.Stack())
 			}
 		}()
 		src, srcErr = r.Discoverer.LookupSourcePod(lookupCtx, req.SourcePod.Namespace, req.SourcePod.Name)
@@ -582,7 +584,8 @@ func (r *Reconciler) resolveSourcePodDiscovery(ctx, discoveryCtx context.Context
 			defer wg.Done()
 			defer func() {
 				if rec := recover(); rec != nil {
-					destErr = fmt.Errorf("dest node lookup panic: %v", rec)
+					// Stack rides the error into the caller's log line / status message.
+					destErr = fmt.Errorf("dest node lookup panic: %v\n%s", rec, debug.Stack())
 				}
 			}()
 			destIP, destErr = r.Discoverer.LookupNodeInternalIP(lookupCtx, destNode)

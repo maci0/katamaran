@@ -1,5 +1,8 @@
-# Prometheus Operator scrape configuration for both workloads' text
-# endpoints. Selects the Services declared in deploy/metrics-services.yaml by
+# Prometheus Operator scrape configuration for the mgr and dashboard
+# workloads' text endpoints. The factory daemon has no HTTP endpoint to
+# scrape (Unix-socket gRPC only), so its alert at the bottom of this file
+# is a log-based rule over the factory_errors_total field in its periodic
+# counters line, not a scrape rule. Selects the Services declared in deploy/metrics-services.yaml by
 # their `app` label; apply that file first, or these ServiceMonitors select
 # nothing and Prometheus silently scrapes no katamaran metrics.
 #
@@ -52,7 +55,8 @@ spec:
 # ServiceMonitors because both need the Prometheus Operator; applying this
 # file without it fails the same way. Every expression below names a series
 # the code actually emits (see internal/mgr/debug.go specs and
-# internal/dashboard/metrics.go serveDashboardMetrics): an alert on a
+# internal/dashboard/metrics.go serveDashboardMetrics; the factory group
+# names the factory_errors_total log field its daemon emits): an alert on a
 # misspelled series never fires and never errors, which is worse than no
 # alert. Durations use increase(), not rate(), so a counter that advances
 # in bursts (one migration failure) still crosses the threshold instead of
@@ -219,3 +223,26 @@ spec:
       annotations:
         summary: "Dashboard migrations failing to open a watch"
         description: "dashboard_migration_watch_errors_total advanced 3 or more times in 10m: the dashboard cannot observe orchestrator migrations it submitted. Dashboard logs carry 'Migration watch failed' with orchestrator_id."
+  - name: katamaran-factory
+    interval: 30s
+    rules:
+    # Log-based rule, not a scrape rule: katamaran-factory has no HTTP
+    # /metrics endpoint (node-local Unix-socket gRPC daemon), so
+    # factory_errors_total in its periodic "katamaran-factory counters"
+    # log line is the emitted series. The field is the aggregate of
+    # watcher scan errors, watcher scan panics, and queue-full drops
+    # (see internal/factory/server.go); a sustained advance means the
+    # factory on that node is blind to migration-meta.json files or is
+    # dropping migrated VMs before adoption. Point a log-based rule
+    # (Loki/Grafana Alloy/Vector -> Prometheus) at the factory pod logs
+    # with a query matching "katamaran-factory counters" and alert on
+    # factory_errors_total increasing between the 5-minute samples.
+    - alert: KatamaranFactoryErrors
+      expr: increase(factory_errors_total[15m]) >= 3
+      for: 5m
+      labels:
+        severity: warning
+        component: factory
+      annotations:
+        summary: "katamaran-factory error counter advancing (watcher blind or queue dropping)"
+        description: "factory_errors_total (katamaran-factory counters log line, aggregate of watcher scan errors/panics and queue-full VM drops) advanced repeatedly. Check the factory pod logs on the node: a blind watcher never offers migrated VMs, and queue-full drops shrink the adoptable set. Pivot by migration_id in the factory log."

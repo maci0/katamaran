@@ -404,7 +404,7 @@ func main() {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				offered, served, dropped, emptyQueue, configMisses, scanErrors, scanPanics := factory.CountersSnapshot()
+				offered, served, dropped, emptyQueue, configMisses, scanErrors, scanPanics, factoryErrors := factory.CountersSnapshot()
 				slog.Info("katamaran-factory counters",
 					"vm_offered", offered,
 					"vm_served", served,
@@ -412,7 +412,8 @@ func main() {
 					"vm_empty_queue", emptyQueue,
 					"vmconfig_unavailable", configMisses,
 					"watch_scan_errors", scanErrors,
-					"watch_scan_panics", scanPanics)
+					"watch_scan_panics", scanPanics,
+					"factory_errors_total", factoryErrors)
 			}
 		}
 	}()
@@ -443,7 +444,7 @@ func main() {
 	// operator. Without it the expvar counters die with the process and a
 	// factory that dropped every offer or went blind to scan errors looks
 	// identical to a healthy idle one.
-	offered, served, dropped, emptyQueue, configMisses, scanErrors, scanPanics := factory.CountersSnapshot()
+	offered, served, dropped, emptyQueue, configMisses, scanErrors, scanPanics, factoryErrors := factory.CountersSnapshot()
 	slog.Info("katamaran-factory shut down",
 		"vm_offered", offered,
 		"vm_served", served,
@@ -451,7 +452,8 @@ func main() {
 		"vm_empty_queue", emptyQueue,
 		"vmconfig_unavailable", configMisses,
 		"watch_scan_errors", scanErrors,
-		"watch_scan_panics", scanPanics)
+		"watch_scan_panics", scanPanics,
+		"factory_errors_total", factoryErrors)
 }
 
 // sbSiblingDir derives the Kata sbs dir from the watch dir: the sibling
