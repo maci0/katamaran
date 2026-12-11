@@ -84,6 +84,14 @@ is_arm64() {
     [[ "$1" == "aarch64" || "$1" == "arm64" ]]
 }
 
+# is_amd64 reports whether a `uname -m` string names the amd64 target.
+# Linux prints "x86_64"; some node/toolchain spellings print "amd64".
+# Callers that assigned the amd64 ISO/qemu only on "x86_64" silently
+# skipped it (or errored unsupported) on the other spelling.
+is_amd64() {
+    [[ "$1" == "x86_64" || "$1" == "amd64" ]]
+}
+
 # node_nohup_bg starts a background daemon on a node detached from the
 # exec/ssh session, via the node's POSIX sh. Callers must not use
 # `bash -c` here: kindest/node is Alpine (busybox sh, no bash unless
