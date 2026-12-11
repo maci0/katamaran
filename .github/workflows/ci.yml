@@ -38,11 +38,6 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      # Node for `node --test` in make test: pinned in .node-version, not
-      # the runner's floating preinstalled version (mirrors lint-js).
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version-file: .node-version
       - name: Verify go modules
         run: go mod verify
       - name: Lint
@@ -77,9 +72,6 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version-file: .node-version
       - name: Lint
         run: make vet
       - name: Unit tests
@@ -199,10 +191,14 @@ jobs:
             smoke: --version
     env:
       VERSION_SHA: ${{ github.sha }}
+      # Layer timestamps derive from the commit date, not the build clock,
+      # so the same source built twice yields the same image config.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Compute SOURCE_DATE_EPOCH
+        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
       - name: Set up QEMU (for arm64 cross-build)
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - name: Set up Docker Buildx
@@ -216,6 +212,7 @@ jobs:
           push: false
           build-args: |
             VERSION=${{ env.VERSION_SHA }}
+            SOURCE_DATE_EPOCH=${{ env.SOURCE_DATE_EPOCH }}
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
       - name: Build native image for smoke test
@@ -228,6 +225,7 @@ jobs:
           push: false
           build-args: |
             VERSION=${{ env.VERSION_SHA }}
+            SOURCE_DATE_EPOCH=${{ env.SOURCE_DATE_EPOCH }}
           cache-from: type=gha,scope=${{ matrix.name }}
       - name: Smoke-test ${{ matrix.name }} image
         env:

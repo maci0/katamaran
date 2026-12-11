@@ -6,6 +6,9 @@
 # Node comes from .node-version via setup-node (SHA-pinned like every
 # other action here), not the runner's floating preinstalled version:
 # `node --test` behavior must not change when a runner image bumps.
+# Node is installed here from .node-version (node-version-file), the
+# same pin `make test` documents, so the biome run does not drift with
+# the runner image:
 name: Lint dashboard JS
 description: Run biome at the version pinned in biome.json's $schema
 

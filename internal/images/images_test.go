@@ -149,6 +149,22 @@ func TestOCILabels(t *testing.T) {
 	}
 }
 
+// TestSourceDateEpochIsPinned pins the reproducible-image contract: every
+// builder stage declares SOURCE_DATE_EPOCH and exports it, so layer
+// timestamps derive from the commit date BuildKit passes in (or the epoch
+// default locally) instead of the build clock.
+func TestSourceDateEpochIsPinned(t *testing.T) {
+	for name := range dockerfiles {
+		body := readDockerfile(t, name)
+		if !strings.Contains(body, "ARG SOURCE_DATE_EPOCH=") {
+			t.Errorf("%s: builder stage does not declare SOURCE_DATE_EPOCH", name)
+		}
+		if !strings.Contains(body, "SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}") {
+			t.Errorf("%s: builder stage does not export SOURCE_DATE_EPOCH to the build", name)
+		}
+	}
+}
+
 // TestRuntimeUserIsJustified pins the least-privilege rule: every image that
 // can drop root must, and the one that cannot has to say why in the file.
 func TestRuntimeUserIsJustified(t *testing.T) {

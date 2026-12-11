@@ -2,6 +2,9 @@
 FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d AS builder
 ARG TARGETOS=linux
 ARG TARGETARCH=amd64
+# SOURCE_DATE_EPOCH (seconds) pins layer timestamps; 0 is the epoch itself.
+# BuildKit already honors it when passed, so this is the local-build case.
+ARG SOURCE_DATE_EPOCH=0
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -12,7 +15,7 @@ COPY internal/ internal/
 ARG VERSION=dev
 # GOFLAGS= TZ=UTC LC_ALL=C: no ambient host flags, locale or timezone may
 # reach the shipped binary (mirrors the Makefile build-% rule).
-ENV GOTOOLCHAIN=local GOFLAGS= TZ=UTC LC_ALL=C
+ENV GOTOOLCHAIN=local GOFLAGS= TZ=UTC LC_ALL=C SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -buildvcs=false -mod=readonly \
     -ldflags "-X github.com/maci0/katamaran/internal/buildinfo.Version=${VERSION} -B none -buildid=" \
     -o /katamaran ./cmd/katamaran/ && \

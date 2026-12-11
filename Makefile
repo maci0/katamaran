@@ -1,5 +1,12 @@
 .PHONY: all build $(BUILD_TARGETS) check check-node test smoke fuzz fuzz-long repro-check image dashboard mgr factory clean vet lint-shell lint-js lint-yaml check-yamllint help
 
+# GOTOOLCHAIN=local pins local builds to the installed compiler (go.mod's
+# `go` directive fails loud below the required version), matching the
+# Dockerfiles instead of inheriting the host's GOTOOLCHAIN: `auto` would
+# download a newer toolchain over the network, so what ships would depend
+# on the network and the day rather than on the checkout.
+export GOTOOLCHAIN := local
+
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X github.com/maci0/katamaran/internal/buildinfo.Version=$(VERSION)
 
