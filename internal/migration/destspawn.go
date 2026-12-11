@@ -45,11 +45,12 @@ var (
 
 var (
 	// nvdimmTempDir is where the replayed nvdimm image copy is staged before
-	// it is handed to QEMU. The dest container must reach it, so it is not
-	// resolved from TMPDIR. Test seam: tests point it at their own temp dir,
-	// which keeps the leaked-file check off the shared /tmp namespace that
-	// concurrent tests write to.
-	nvdimmTempDir = "/tmp"
+	// it is handed to QEMU. Empty means os.TempDir() (TMPDIR, else /tmp on
+	// Unix): the dest container must reach it, so job templates pin TMPDIR
+	// to a node-shared path rather than a pod-private dir. Test seam: tests
+	// point it at their own temp dir, which keeps the leaked-file check off
+	// the shared temp namespace that concurrent tests write to.
+	nvdimmTempDir = ""
 
 	// destReplaySocketWaitTotal bounds how long we wait for the QEMU QMP
 	// socket to appear after spawning QEMU.
