@@ -281,9 +281,16 @@ func TestValidateRejectsNegativeCNIConvergenceDelay(t *testing.T) {
 // submitted.
 func TestValidateRejectsOverflowingCNIConvergenceDelay(t *testing.T) {
 	t.Parallel()
-	for _, seconds := range []int{10000000000, 1 << 40} {
+	for _, seconds := range []int64{10000000000, 1 << 40} {
+		if int64(int(seconds)) != seconds {
+			// 32-bit GOARCH: the value does not fit int, so it cannot
+			// be stored in the field at all (nestedSpecInt rejects
+			// out-of-int-range CR values before Validate). The
+			// overflow this test pins is a 64-bit int concern.
+			continue
+		}
 		req := validRequestForValidation()
-		req.CNIConvergenceDelaySeconds = seconds
+		req.CNIConvergenceDelaySeconds = int(seconds)
 
 		err := Validate(req)
 		if err == nil {
