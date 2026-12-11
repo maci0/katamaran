@@ -407,7 +407,7 @@ func (a *App) newMux(enableDebug bool) *http.ServeMux {
 // under /api/ never reach it (handleAPIFallback owns them). The home page
 // (GET /{$}) and assets keep their specific patterns.
 func handleNonAPIFallback() http.HandlerFunc {
-	allowed := map[string]string{
+	return handleAPIFallback(map[string]string{
 		"/healthz":                            "GET, HEAD",
 		"/readyz":                             "GET, HEAD",
 		"/metrics":                            "GET, HEAD",
@@ -416,18 +416,7 @@ func handleNonAPIFallback() http.HandlerFunc {
 		"/assets/tailwind-3.4.17.LICENSE.txt": "GET, HEAD",
 		"/assets/chart-4.5.1.min.js":          "GET, HEAD",
 		"/assets/chart-4.5.1.LICENSE.txt":     "GET, HEAD",
-	}
-	return func(w http.ResponseWriter, r *http.Request) {
-		if allow, ok := allowed[r.URL.Path]; ok {
-			w.Header().Set("Allow", allow)
-			writeJSON(w, r, http.StatusMethodNotAllowed, map[string]string{
-				"error": fmt.Sprintf("Method %s not allowed", r.Method),
-				"allow": allow,
-			})
-			return
-		}
-		jsonError(w, r, "Not found", http.StatusNotFound)
-	}
+	})
 }
 
 func handleAPIFallback(allowed map[string]string) http.HandlerFunc {

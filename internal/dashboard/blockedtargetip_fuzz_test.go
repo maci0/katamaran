@@ -91,7 +91,7 @@ func FuzzBlockedTargetIP(f *testing.F) {
 		// Numeric sweep seed: also probe the address one above/below a
 		// v4 input for verdict stability (no panic, mapped stickiness
 		// still holds) — catches off-by-one CIDR edges flipping by form.
-		if v4 := ip.To4(); v4 != nil && len(v4) == 4 {
+		if v4 := ip.To4(); v4 != nil {
 			n := new(big.Int).SetBytes(v4)
 			for _, d := range []int64{-1, 1} {
 				m := big.NewInt(d)
@@ -99,10 +99,8 @@ func FuzzBlockedTargetIP(f *testing.F) {
 				if m.Sign() < 0 || m.BitLen() > 32 {
 					continue
 				}
-				b := m.Bytes()
 				var buf [4]byte
 				binary.BigEndian.PutUint32(buf[:], uint32(m.Uint64()))
-				_ = b
 				_ = blockedTargetIP(net.IP(buf[:]))
 			}
 		}

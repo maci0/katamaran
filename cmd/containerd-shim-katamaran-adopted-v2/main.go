@@ -976,8 +976,8 @@ func removeAdoptedCgroup(qemuPid int) error {
 	return errors.Join(errs...)
 }
 
-// --- Unimplemented TTRPCTaskService methods. These are present so
-// the type satisfies the interface; an adopted task does not need
+// Unimplemented TTRPCTaskService methods, present so the type
+// satisfies the interface; an adopted task does not need
 // containerd-side checkpoint, exec, pty resize, IO redirection, or
 // resource updates. Pause/Resume could later trigger QMP stop/cont
 // but stock containerd doesn't issue them for kata-style tasks.
@@ -1009,12 +1009,6 @@ func (s *adoptedTaskService) Stats(_ context.Context, _ *taskAPI.StatsRequest) (
 
 // v2Adapter wraps adoptedTaskService to implement the v2 task API
 // for containerd 2.2.x clients that haven't migrated to v3 yet.
-// Each method translates v2 request types → v3, calls inner, then
-// translates response back. Since v2 + v3 type definitions are
-// structurally identical (both auto-generated from the same proto
-// shape across major versions), the translation is field-by-field
-// copying via proto.Marshal+Unmarshal, which works for any future field
-// additions without per-method code changes.
 type v2Adapter struct {
 	inner *adoptedTaskService
 }
@@ -1073,61 +1067,36 @@ func (a *v2Adapter) Pids(ctx context.Context, req *taskAPIv2.PidsRequest) (*task
 	return proxyCall(ctx, req, &taskAPI.PidsRequest{}, a.inner.Pids, func() *taskAPIv2.PidsResponse { return &taskAPIv2.PidsResponse{} })
 }
 
-func (a *v2Adapter) Pause(ctx context.Context, req *taskAPIv2.PauseRequest) (*emptypb.Empty, error) {
-	v3req := &taskAPI.PauseRequest{}
+func proxyEmpty[ReqV2 proto.Message, ReqV3 proto.Message](ctx context.Context, req ReqV2, v3req ReqV3, call func(context.Context, ReqV3) (*emptypb.Empty, error)) (*emptypb.Empty, error) {
 	if err := proxyMessage(req, v3req); err != nil {
 		return nil, err
 	}
-	return a.inner.Pause(ctx, v3req)
+	return call(ctx, v3req)
+}
+
+func (a *v2Adapter) Pause(ctx context.Context, req *taskAPIv2.PauseRequest) (*emptypb.Empty, error) {
+	return proxyEmpty(ctx, req, &taskAPI.PauseRequest{}, a.inner.Pause)
 }
 func (a *v2Adapter) Resume(ctx context.Context, req *taskAPIv2.ResumeRequest) (*emptypb.Empty, error) {
-	v3req := &taskAPI.ResumeRequest{}
-	if err := proxyMessage(req, v3req); err != nil {
-		return nil, err
-	}
-	return a.inner.Resume(ctx, v3req)
+	return proxyEmpty(ctx, req, &taskAPI.ResumeRequest{}, a.inner.Resume)
 }
 func (a *v2Adapter) Checkpoint(ctx context.Context, req *taskAPIv2.CheckpointTaskRequest) (*emptypb.Empty, error) {
-	v3req := &taskAPI.CheckpointTaskRequest{}
-	if err := proxyMessage(req, v3req); err != nil {
-		return nil, err
-	}
-	return a.inner.Checkpoint(ctx, v3req)
+	return proxyEmpty(ctx, req, &taskAPI.CheckpointTaskRequest{}, a.inner.Checkpoint)
 }
 func (a *v2Adapter) Kill(ctx context.Context, req *taskAPIv2.KillRequest) (*emptypb.Empty, error) {
-	v3req := &taskAPI.KillRequest{}
-	if err := proxyMessage(req, v3req); err != nil {
-		return nil, err
-	}
-	return a.inner.Kill(ctx, v3req)
+	return proxyEmpty(ctx, req, &taskAPI.KillRequest{}, a.inner.Kill)
 }
 func (a *v2Adapter) Exec(ctx context.Context, req *taskAPIv2.ExecProcessRequest) (*emptypb.Empty, error) {
-	v3req := &taskAPI.ExecProcessRequest{}
-	if err := proxyMessage(req, v3req); err != nil {
-		return nil, err
-	}
-	return a.inner.Exec(ctx, v3req)
+	return proxyEmpty(ctx, req, &taskAPI.ExecProcessRequest{}, a.inner.Exec)
 }
 func (a *v2Adapter) ResizePty(ctx context.Context, req *taskAPIv2.ResizePtyRequest) (*emptypb.Empty, error) {
-	v3req := &taskAPI.ResizePtyRequest{}
-	if err := proxyMessage(req, v3req); err != nil {
-		return nil, err
-	}
-	return a.inner.ResizePty(ctx, v3req)
+	return proxyEmpty(ctx, req, &taskAPI.ResizePtyRequest{}, a.inner.ResizePty)
 }
 func (a *v2Adapter) CloseIO(ctx context.Context, req *taskAPIv2.CloseIORequest) (*emptypb.Empty, error) {
-	v3req := &taskAPI.CloseIORequest{}
-	if err := proxyMessage(req, v3req); err != nil {
-		return nil, err
-	}
-	return a.inner.CloseIO(ctx, v3req)
+	return proxyEmpty(ctx, req, &taskAPI.CloseIORequest{}, a.inner.CloseIO)
 }
 func (a *v2Adapter) Update(ctx context.Context, req *taskAPIv2.UpdateTaskRequest) (*emptypb.Empty, error) {
-	v3req := &taskAPI.UpdateTaskRequest{}
-	if err := proxyMessage(req, v3req); err != nil {
-		return nil, err
-	}
-	return a.inner.Update(ctx, v3req)
+	return proxyEmpty(ctx, req, &taskAPI.UpdateTaskRequest{}, a.inner.Update)
 }
 func (a *v2Adapter) Wait(ctx context.Context, req *taskAPIv2.WaitRequest) (*taskAPIv2.WaitResponse, error) {
 	return proxyCall(ctx, req, &taskAPI.WaitRequest{}, a.inner.Wait, func() *taskAPIv2.WaitResponse { return &taskAPIv2.WaitResponse{} })
@@ -1139,11 +1108,7 @@ func (a *v2Adapter) Connect(ctx context.Context, req *taskAPIv2.ConnectRequest) 
 	return proxyCall(ctx, req, &taskAPI.ConnectRequest{}, a.inner.Connect, func() *taskAPIv2.ConnectResponse { return &taskAPIv2.ConnectResponse{} })
 }
 func (a *v2Adapter) Shutdown(ctx context.Context, req *taskAPIv2.ShutdownRequest) (*emptypb.Empty, error) {
-	v3req := &taskAPI.ShutdownRequest{}
-	if err := proxyMessage(req, v3req); err != nil {
-		return nil, err
-	}
-	return a.inner.Shutdown(ctx, v3req)
+	return proxyEmpty(ctx, req, &taskAPI.ShutdownRequest{}, a.inner.Shutdown)
 }
 
 // maxBundleConfigBytes caps the pod-controlled bundle config.json read.

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -105,18 +106,18 @@ func TestRunProbeCLIHealthyAndUnhealthy(t *testing.T) {
 
 	// Missing socket: unhealthy (1), never a false pass on a stale path.
 	missing := filepath.Join(t.TempDir(), "nope.sock")
-	if code := runProbeCLI([]string{"--listen", missing}); code != 1 {
+	if code := runProbeCLI([]string{"--listen", missing}, io.Discard, io.Discard, false); code != 1 {
 		t.Fatalf("missing socket: code=%d, want 1", code)
 	}
 	// Usage errors are 2, distinct from unhealthy so a misconfigured
 	// HEALTHCHECK is visible in `docker inspect` exit codes.
-	if code := runProbeCLI([]string{"--bogus"}); code != 2 {
+	if code := runProbeCLI([]string{"--bogus"}, io.Discard, io.Discard, false); code != 2 {
 		t.Fatalf("unknown flag: code=%d, want 2", code)
 	}
-	if code := runProbeCLI([]string{"positional"}); code != 2 {
+	if code := runProbeCLI([]string{"positional"}, io.Discard, io.Discard, false); code != 2 {
 		t.Fatalf("positional arg: code=%d, want 2", code)
 	}
-	if code := runProbeCLI([]string{"--listen", "  "}); code != 2 {
+	if code := runProbeCLI([]string{"--listen", "  "}, io.Discard, io.Discard, false); code != 2 {
 		t.Fatalf("blank listen: code=%d, want 2", code)
 	}
 
@@ -138,7 +139,7 @@ func TestRunProbeCLIHealthyAndUnhealthy(t *testing.T) {
 	go func() { _ = grpcServer.Serve(lis) }()
 	defer grpcServer.Stop()
 
-	if code := runProbeCLI([]string{"--listen", socket}); code != 0 {
+	if code := runProbeCLI([]string{"--listen", socket}, io.Discard, io.Discard, false); code != 0 {
 		t.Fatalf("live factory: code=%d, want 0", code)
 	}
 }
@@ -151,7 +152,7 @@ func TestRunProbeCLIHelpAndUsageOutput(t *testing.T) {
 	t.Parallel()
 	for _, args := range [][]string{{"--help"}, {"-h"}} {
 		var stdout, stderr bytes.Buffer
-		if code := runProbeCLITo(args, &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), "usage: katamaran-factory probe") || stderr.Len() != 0 {
+		if code := runProbeCLI(args, &stdout, &stderr, false); code != 0 || !strings.Contains(stdout.String(), "usage: katamaran-factory probe") || stderr.Len() != 0 {
 			t.Fatalf("probe %v: code=%d stdout=%q stderr=%q, want help on stdout exit 0", args, code, stdout.String(), stderr.String())
 		}
 	}
@@ -165,7 +166,7 @@ func TestRunProbeCLIHelpAndUsageOutput(t *testing.T) {
 		{[]string{"--help", "extra"}, "unexpected arguments: extra"},
 	} {
 		var stdout, stderr bytes.Buffer
-		if code := runProbeCLITo(tc.args, &stdout, &stderr); code != 2 || stdout.Len() != 0 || !strings.Contains(stderr.String(), tc.want) || !strings.Contains(stderr.String(), "usage: katamaran-factory probe") {
+		if code := runProbeCLI(tc.args, &stdout, &stderr, false); code != 2 || stdout.Len() != 0 || !strings.Contains(stderr.String(), tc.want) || !strings.Contains(stderr.String(), "usage: katamaran-factory probe") {
 			t.Fatalf("probe %v: code=%d stdout=%q stderr=%q, want usage error on stderr exit 2", tc.args, code, stdout.String(), stderr.String())
 		}
 	}
@@ -173,7 +174,7 @@ func TestRunProbeCLIHelpAndUsageOutput(t *testing.T) {
 	// on the exit code alone.
 	missing := filepath.Join(t.TempDir(), "nope.sock")
 	var stdout, stderr bytes.Buffer
-	if code := runProbeCLITo([]string{"--listen", missing}, &stdout, &stderr); code != 1 || stdout.Len() != 0 || stderr.Len() != 0 {
+	if code := runProbeCLI([]string{"--listen", missing}, &stdout, &stderr, false); code != 1 || stdout.Len() != 0 || stderr.Len() != 0 {
 		t.Fatalf("probe missing: code=%d stdout=%q stderr=%q, want silent exit 1", code, stdout.String(), stderr.String())
 	}
 }

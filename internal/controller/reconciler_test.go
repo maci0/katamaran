@@ -233,7 +233,7 @@ func TestSpecToRequest_DestNodeSelector(t *testing.T) {
 // from showing up at runtime.
 var _ orchestrator.Discoverer = (orchestrator.Discoverer)(nil)
 
-// ---- Reconciler-level tests with fake clients ----------------------------
+// Reconciler-level tests with fake clients.
 
 // fakeOrch is a stub orchestrator.Orchestrator that records calls and
 // returns scripted results. Tests only exercise Apply/Watch/Stop here.
