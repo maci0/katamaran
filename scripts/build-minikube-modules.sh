@@ -220,13 +220,22 @@ FROM toolchain AS builder
 ARG KVER
 # Verify the tarball against kernel.org's signed sha256sums.asc before
 # extracting it: a mirror compromise or a truncated download must fail
-# here, not surface later as a wrong-arch .ko.
+# here, not surface later as a wrong-arch .ko. Download to a file first
+# (same download-then-verify pattern as the ShellCheck pin in
+# .github/actions/setup-shellcheck); extracting under the inherited
+# WORKDIR (/buildroot) while the next line cd's to /linux-\${KVER} would
+# run the build in an empty directory, so extract to / where WORKDIR
+# below expects the tree.
 RUN KMAJOR=\$(echo "\${KVER}" | cut -d. -f1) && \\
-    wget -q "https://cdn.kernel.org/pub/linux/kernel/v\${KMAJOR}.x/linux-\${KVER}.tar.xz" && \\
-    wget -q "https://cdn.kernel.org/pub/linux/kernel/v\${KMAJOR}.x/sha256sums.asc" && \\
-    grep " linux-\${KVER}.tar.xz\$" sha256sums.asc > expected.sha256 && \\
-    sha256sum -c expected.sha256 && \\
-    tar xJf "linux-\${KVER}.tar.xz"
+    wget -q "https://cdn.kernel.org/pub/linux/kernel/v\${KMAJOR}.x/linux-\${KVER}.tar.xz" \\
+        -O "/tmp/linux-\${KVER}.tar.xz" && \\
+    wget -q "https://cdn.kernel.org/pub/linux/kernel/v\${KMAJOR}.x/sha256sums.asc" \\
+        -O /tmp/sha256sums.asc && \\
+    grep " linux-\${KVER}.tar.xz\$" /tmp/sha256sums.asc > /tmp/linux.sha256 && \\
+    test -s /tmp/linux.sha256 && \\
+    (cd /tmp && sha256sum -c linux.sha256) && \\
+    tar -xJf "/tmp/linux-\${KVER}.tar.xz" -C / && \\
+    rm -f "/tmp/linux-\${KVER}.tar.xz" /tmp/sha256sums.asc /tmp/linux.sha256
 
 WORKDIR /linux-\${KVER}
 COPY config .config

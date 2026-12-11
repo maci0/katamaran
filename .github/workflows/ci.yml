@@ -27,17 +27,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # node-version-file reads .node-version (the version AGENTS.md pins
-      # for local runs); without this the gate runs on whatever Node
-      # the runner image happens to ship, so a runner bump can turn a
-      # green build red without a commit that says so.
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version-file: .node-version
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
+      # The setup-node composite reads .node-version (the version AGENTS.md
+      # pins for local runs); without it the gate runs on whatever Node the
+      # runner image happens to ship, so a runner bump can turn a green
+      # build red without a commit that says so. It is the only
+      # setup-node pin site; do not add a direct actions/setup-node step.
       - uses: ./.github/actions/setup-node
       - name: Verify go modules
         run: go mod verify
@@ -66,9 +64,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version-file: .node-version
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -170,7 +165,7 @@ jobs:
   docker:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    needs: [lint-and-test, test-arm64, build-and-smoke, shellcheck, lint-js, lint-yaml]
+    needs: [lint-and-test, test-arm64, build-and-smoke, shellcheck, lint-js, lint-yaml, dependency-review]
     strategy:
       fail-fast: false
       matrix:

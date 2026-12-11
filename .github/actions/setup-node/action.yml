@@ -11,6 +11,9 @@ description: Install Node at the version pinned in .node-version
 runs:
   using: composite
   steps:
+    # The only actions/setup-node pin in .github: workflows and the lint-js
+    # composite both install Node through here, so a Dependabot bump lands
+    # in one place instead of drifting across call sites.
     - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version-file: .node-version

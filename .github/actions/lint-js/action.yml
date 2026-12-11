@@ -15,10 +15,9 @@ description: Run biome at the version pinned in biome.json's $schema
 runs:
   using: composite
   steps:
+    # Via the setup-node composite, the single pin site for setup-node.
     - name: Set up Node (pinned in .node-version)
-      uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-      with:
-        node-version-file: .node-version
+      uses: ./.github/actions/setup-node
     - name: Resolve pinned biome version
       shell: bash
       run: |

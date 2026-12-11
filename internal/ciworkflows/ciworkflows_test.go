@@ -75,10 +75,23 @@ func usesRef(line string) string {
 	return fields[0]
 }
 
+// compositeActionFiles are the local composite actions under
+// .github/actions. They run with the same credentials as the calling
+// workflow, so their external uses: references need the same SHA pin as
+// workflow steps; scanning only the workflows let a composite drift to a
+// floating tag unnoticed.
+var compositeActionFiles = []string{
+	".github/actions/govulncheck/action.yml",
+	".github/actions/lint-js/action.yml",
+	".github/actions/setup-node/action.yml",
+	".github/actions/setup-shellcheck/action.yml",
+}
+
 // TestExternalActionsAreSHAPinned pins every non-local uses: reference
-// to a full 40-hex commit SHA.
+// to a full 40-hex commit SHA, in workflows and in local composite
+// actions alike.
 func TestExternalActionsAreSHAPinned(t *testing.T) {
-	for _, rel := range workflowFiles {
+	for _, rel := range append(append([]string{}, workflowFiles...), compositeActionFiles...) {
 		body := readRepoFile(t, rel)
 		for lineNo, line := range strings.Split(body, "\n") {
 			ref := usesRef(line)
@@ -225,5 +238,27 @@ func TestShellcheckIsPinned(t *testing.T) {
 	action := readRepoFile(t, ".github/actions/setup-shellcheck/action.yml")
 	if !strings.Contains(action, "sha256sum -c") {
 		t.Errorf("setup-shellcheck action must verify the download checksum")
+	}
+}
+
+// TestSetupNodeHasSinglePin requires exactly one actions/setup-node
+// reference across .github, in the setup-node composite: a second pin
+// (a direct step in a workflow or in another composite) can drift from
+// the composite's on a Dependabot bump and install a different Node
+// runtime for the same job.
+func TestSetupNodeHasSinglePin(t *testing.T) {
+	var refs []string
+	for _, rel := range append(append([]string{}, workflowFiles...), compositeActionFiles...) {
+		for _, line := range strings.Split(readRepoFile(t, rel), "\n") {
+			if ref := usesRef(line); strings.HasPrefix(ref, "actions/setup-node@") {
+				refs = append(refs, rel+" "+ref)
+			}
+		}
+	}
+	if len(refs) != 1 {
+		t.Errorf("want exactly one actions/setup-node pin, got %d: %v", len(refs), refs)
+	}
+	if len(refs) == 1 && !strings.HasPrefix(refs[0], ".github/actions/setup-node/action.yml ") {
+		t.Errorf("the single setup-node pin must live in the setup-node composite, got %s", refs[0])
 	}
 }
