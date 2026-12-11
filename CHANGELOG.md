@@ -119,6 +119,15 @@ workflow refuses to publish a tag that has no section below.
   clients parsing the plain-text body must switch to the envelope.
   Likewise the factory gRPC `Status`/`Config` report `Unavailable` after
   shutdown instead of a live-looking queue/config.
+- Dashboard `/readyz` failures now return the same JSON
+  `{"error": ...}` envelope (`application/json`, `no-store`) as the mgr
+  debug listener's `/readyz` and every other dashboard error, instead of
+  a `text/plain` body; the generic `not ready` message also drops the raw
+  apiserver error text from the wire (it stays in the log). Status codes
+  and the plain `200 ok` body are unchanged. Load-generator
+  `Idempotency-Key` reuse now answers one `422` message
+  (`...different load generator request`) on every path, instead of the
+  claim race answering `...different load generator start`.
 - Migration CR `status` is now a closed schema (`additionalProperties:
   false`): a status key the CRD does not declare is rejected at apply
   instead of being silently dropped. `spec` stays open, so an unknown key

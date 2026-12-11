@@ -2784,7 +2784,10 @@ func TestHandleReadyz_WithScript(t *testing.T) {
 
 func TestHandleReadyz_NoScript(t *testing.T) {
 	t.Parallel()
-	// No orchestrator wired: readyz must report 503.
+	// No orchestrator wired: readyz must report 503, in the shared
+	// {"error": ...} JSON envelope (application/json + no-store), same
+	// as mgr's /readyz and every other dashboard error. The 200 body
+	// stays plain "ok" for kubelet probes.
 	app := &App{}
 	req := httptest.NewRequest(http.MethodGet, "/readyz", nil)
 	w := httptest.NewRecorder()
@@ -2792,8 +2795,18 @@ func TestHandleReadyz_NoScript(t *testing.T) {
 	if w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("expected 503 when no orchestrator wired, got %v", w.Code)
 	}
-	if body := w.Body.String(); !strings.Contains(body, "not wired") {
-		t.Fatalf("expected 'not wired' in body, got %q", body)
+	if ct := w.Header().Get("Content-Type"); ct != "application/json" {
+		t.Fatalf("Content-Type = %q, want application/json (body=%s)", ct, w.Body.String())
+	}
+	if cc := w.Header().Get("Cache-Control"); cc != "no-store" {
+		t.Fatalf("Cache-Control = %q, want no-store", cc)
+	}
+	var body map[string]string
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatalf("body is not the JSON error envelope: %v (body=%s)", err, w.Body.String())
+	}
+	if body["error"] != "not ready" {
+		t.Fatalf("error = %q, want %q", body["error"], "not ready")
 	}
 }
 
@@ -2802,12 +2815,20 @@ func TestHandleReadyz_ApiserverUnreachable(t *testing.T) {
 	// Orchestrator wired but the discoverer's apiserver list fails:
 	// readyz must report 503 (dependency-aware readiness, not just
 	// wiredness), while /healthz stays 200 so kubelet does not restart
-	// the pod for an apiserver outage it cannot fix.
+	// the pod for an apiserver outage it cannot fix. The 503 carries
+	// the generic JSON envelope, not the raw apiserver error text.
 	app := &App{orch: dummyOrchestrator(t), discoverer: &stubDiscoverer{nodesErr: errors.New("apiserver unreachable")}}
 	w := httptest.NewRecorder()
 	app.handleReadyz(w, httptest.NewRequest(http.MethodGet, "/readyz", nil))
 	if w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("expected 503 when apiserver unreachable, got %v", w.Code)
+	}
+	if strings.Contains(w.Body.String(), "apiserver unreachable") {
+		t.Fatalf("readyz leaked raw dependency error: %s", w.Body.String())
+	}
+	var rbody map[string]string
+	if err := json.Unmarshal(w.Body.Bytes(), &rbody); err != nil || rbody["error"] != "not ready" {
+		t.Fatalf("readyz body = %q, want JSON error %q", w.Body.String(), "not ready")
 	}
 	w = httptest.NewRecorder()
 	handleHealthz(w, httptest.NewRequest(http.MethodGet, "/healthz", nil))
