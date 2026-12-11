@@ -361,7 +361,18 @@ func writeShimLog(f *os.File, maxBytes int64, record []byte) (err error) {
 	// bad byte from a child diagnostic) it expands while trimming, so the
 	// stored record stays valid UTF-8 without exceeding maxBytes.
 	if !utf8.Valid(record) {
-		record = []byte(strings.ToValidUTF8(string(record), "�"))
+		record = []byte(strings.ToValidUTF8(string(record), "\uFFFD"))
+	}
+	// Residual invalid bytes (e.g. a lone 0xff) would make the whole
+	// file fail utf8.Valid. After sanitize-first above this is defensive:
+	// re-apply bound by dropping leading runes if expansion left record
+	// over maxBytes, keeping valid UTF-8 and suffix.
+	for len(record) > 0 && int64(len(record)) > maxBytes {
+		_, size := utf8.DecodeRune(record)
+		if size <= 0 {
+			size = 1
+		}
+		record = record[size:]
 	}
 	record = boundLogRecord(record, maxBytes)
 	if fi.Size() > maxBytes-int64(len(record)) {

@@ -66,7 +66,11 @@ node_exec() {
         # Pipe through tr to strip carriage returns added by minikube's PTY.
         minikube -p "${PROFILE}" ssh -n "$node" -- "$*" | tr -d '\r'
     else
-        "${CE}" exec "$node" bash -c "$*"
+        # sh, not bash: kindest/node is Alpine (musl + busybox sh, no bash
+        # unless kata-deploy adds it). Every command node_exec is handed
+        # is POSIX sh or a single simple command, so sh -c is sufficient
+        # and works on both GNU/Linux and Alpine kind nodes.
+        "${CE}" exec "$node" sh -c "$*"
     fi
 }
 

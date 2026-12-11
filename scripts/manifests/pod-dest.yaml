@@ -47,18 +47,3 @@ spec:
         drop: ["ALL"]
       seccompProfile:
         type: RuntimeDefault
-    # pause cannot fail its own checks; exec probes keep kubelet's
-    # probe floor (see TestLongRunningWorkloadsDeclareProbes) honest
-    # without pretending an HTTP surface exists.
-    livenessProbe:
-      exec:
-        command: ["/bin/sh", "-c", "kill -0 1"]
-      periodSeconds: 30
-      timeoutSeconds: 3
-      failureThreshold: 3
-    readinessProbe:
-      exec:
-        command: ["/bin/sh", "-c", "kill -0 1"]
-      periodSeconds: 10
-      timeoutSeconds: 3
-      failureThreshold: 3

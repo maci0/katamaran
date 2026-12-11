@@ -92,7 +92,9 @@ var (
 // Both are release targets (see .github/workflows/release.yml), so pick by
 // runtime.GOARCH instead of hardcoding one. Any other GOARCH is an error:
 // silently exec'ing the x86_64 binary on it would fail deep inside
-// spawnAndTrack with a misleading exec-format error.
+// spawnAndTrack with a misleading exec-format error. Callers with an
+// explicit cfg.QEMUBinary override never need the default and must not
+// fail on arch grounds (see spawnReplayedQEMU).
 func destReplayQEMUBinary() (string, error) {
 	switch runtime.GOARCH {
 	case "arm64":
@@ -149,14 +151,29 @@ func isAllowedCapturedPath(p string) bool {
 			return true
 		}
 	}
-	if sandboxRoot != "" && strings.HasPrefix(p, strings.TrimRight(sandboxRoot, "/")+"/") {
+	if sandboxRoot != "" && hasPathPrefix(p, sandboxRoot) {
 		return true
 	}
 	return false
 }
 
 func isAllowedRAMPath(p string) bool {
-	return strings.HasPrefix(p, "/dev/shm/") && filepath.Clean(p) == p
+	return hasPathPrefix(p, "/dev/shm") && filepath.Clean(p) == p
+}
+
+// hasPathPrefix reports whether p equals prefix or lives under it
+// (prefix + separator). It is the boundary-safe form of a string prefix
+// test: "/dev/shmfoo" must not match the "/dev/shm" root, and a root of
+// "/" must not collapse to "//" the way TrimRight(root, "/")+"/" does.
+func hasPathPrefix(p, prefix string) bool {
+	clean := filepath.Clean(prefix)
+	if p == clean {
+		return true
+	}
+	if clean == string(filepath.Separator) {
+		return strings.HasPrefix(p, clean)
+	}
+	return strings.HasPrefix(p, clean+string(filepath.Separator))
 }
 
 // sanitizeCapturedOptValue drops path-bearing key=value pairs (file=,
@@ -215,7 +232,7 @@ func extractNvdimmPath(args []string) string {
 		}
 		for _, m := range memPathRegex.FindAllStringSubmatch(a, -1) {
 			p := m[1]
-			if strings.HasPrefix(p, "/dev/shm") {
+			if hasPathPrefix(p, "/dev/shm") {
 				continue
 			}
 			if !isAllowedNvdimmPath(p) {
@@ -717,7 +734,11 @@ func captureSourceCmdline(qemuPID int, outPath string) error {
 // this path (qmp socket, vhostfs socket, hmp pipe, etc.); the first match
 // wins because they all carry the same sandbox UUID.
 func findSrcSandboxDir(args []string, sandboxRoot string) (sandboxDir, sandboxID string) {
-	prefix := strings.TrimRight(sandboxRoot, "/") + "/"
+	cleanRoot := filepath.Clean(sandboxRoot)
+	prefix := cleanRoot + string(filepath.Separator)
+	if cleanRoot == string(filepath.Separator) {
+		prefix = cleanRoot
+	}
 	for _, a := range args {
 		// arg may contain other text before the prefix (e.g. socket=), so find it.
 		idx := strings.Index(a, prefix)
@@ -869,15 +890,18 @@ func spawnReplayedQEMU(ctx context.Context, cfg *DestConfig) error {
 	// a compromised source pod could write an arbitrary path there and use
 	// cmdline replay as a vector to exec a non-QEMU binary on the dest node.
 	// Pin to the configured override or the bundled Kata QEMU path.
-	defaultQEMU, err := destReplayQEMUBinary()
-	if err != nil {
-		return err
-	}
+	defaultQEMU, qemuErr := destReplayQEMUBinary()
 	binary := cfg.QEMUBinary
 	if binary == "" {
+		if qemuErr != nil {
+			return qemuErr
+		}
 		binary = defaultQEMU
 	}
 	if !filepath.IsAbs(binary) {
+		if qemuErr != nil {
+			return qemuErr
+		}
 		slog.Warn("configured QEMU binary is not absolute, falling back to default", "configured", binary, "fallback", defaultQEMU)
 		binary = defaultQEMU
 	}
