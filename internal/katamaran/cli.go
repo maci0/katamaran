@@ -418,7 +418,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, outputMod
 	}
 
 	if err != nil {
-		if errors.Is(err, context.Canceled) {
+		// Caller interruption (signal cancel or caller deadline) exits
+		// 130 per the schema; internal budgets derive from the caller
+		// context, so their expiry wraps DeadlineExceeded the same way.
+		// Check the caller context itself because the QMP dial path
+		// surfaces a net timeout instead of wrapping the context error.
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
 			slog.Info("Migration aborted. Cleanup finished", "mode", string(mode))
 			return 130
 		}

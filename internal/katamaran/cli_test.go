@@ -5,6 +5,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/maci0/katamaran/internal/buildinfo"
 )
@@ -581,5 +582,31 @@ func TestRun_CaseInsensitiveTunnelMode(t *testing.T) {
 	out := stderr.String()
 	if strings.Contains(out, "invalid --tunnel-mode") {
 		t.Fatalf("uppercase --tunnel-mode rejected as invalid: %s", out)
+	}
+}
+
+// An expired caller context is an interruption, not a failed migration:
+// the schema declares exit 130 for SIGINT/SIGTERM, and the signal path
+// cancels the context the same way. Internal budgets (storage sync,
+// migration) derive from it, so their expiry wraps
+// context.DeadlineExceeded and must exit 130 too, not 1.
+func TestRun_ExpiredContextExits130(t *testing.T) {
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	expired, cancelExpired := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancelExpired()
+	for name, ctx := range map[string]context.Context{"cancelled": cancelled, "deadline": expired} {
+		t.Run(name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code := Run(ctx, []string{
+				"--mode", "source",
+				"--dest-ip", "10.0.0.1", "--vm-ip", "10.0.0.2",
+				"--qmp", "/nonexistent/qmp.sock",
+				"--tunnel-mode", "none",
+			}, &stdout, &stderr)
+			if code != 130 {
+				t.Fatalf("exit code %d, want 130 for %s context; stderr: %s", code, name, stderr.String())
+			}
+		})
 	}
 }
