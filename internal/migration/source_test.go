@@ -1178,6 +1178,12 @@ func TestRunSource_AutoDowntime_FractionalRTT(t *testing.T) {
 		{name: "custom floor", rtt: 1500 * time.Microsecond, floorMS: 40, wantMS: 43},
 		{name: "cap from floor", floorMS: migcontract.MaxDowntimeMS, wantMS: migcontract.MaxDowntimeMS},
 		{name: "cap from rtt", rtt: time.Minute, floorMS: 25, wantMS: migcontract.MaxDowntimeMS},
+		// Negative RTT (backward clock step between send/recv stamps)
+		// must not subtract from floor: -1.5ms*2 would give 22ms.
+		{name: "negative rtt treated as zero", rtt: -1500 * time.Microsecond, wantMS: 25},
+		// RTT past MaxDuration/2 must saturate to cap, not wrap
+		// negative in int64 ns and silently grant floor (25ms).
+		{name: "overflow rtt saturates to cap", rtt: time.Duration(1 << 62), wantMS: migcontract.MaxDowntimeMS},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			origMeasureRTT := measureRTTFunc

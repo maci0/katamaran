@@ -112,5 +112,14 @@ func TestMeasureRTTSettleBound_UsesMigrationClock(t *testing.T) {
 	if first != second {
 		t.Fatalf("frozen-clock measureRTT diverged: %q vs %q", first, second)
 	}
-	_ = strings.Contains
+	// Pin which outcomes are acceptable: success ("ok") or a known
+	// measureRTT failure mode. Without this a regression that made
+	// measureRTT return a constant bogus error would pass the
+	// equality check above (both runs return the same wrong error).
+	known := first == "ok" ||
+		strings.Contains(first, "opening ICMP socket") ||
+		strings.Contains(first, "RTT sample")
+	if !known {
+		t.Fatalf("frozen-clock measureRTT err = %q, want ok or a known ICMP/RTT failure", first)
+	}
 }
