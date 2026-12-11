@@ -1,7 +1,7 @@
 # Contributing
 
 The runnable contributor path lives in [docs/TESTING.md](docs/TESTING.md#local-contributor-loop):
-prerequisites (Go from `go.mod`, Node from `.node-version`, ShellCheck 0.9.0,
+prerequisites (Go 1.27.5 from `GO_PIN` in the Makefile, Node from `.node-version`, ShellCheck 0.9.0,
 Biome from `biome.json`, yamllint 1.38.0), then:
 
 ```bash
@@ -18,5 +18,5 @@ govulncheck step (pinned in the workflows; needs network, not in `make check`).
 Add regression tests in `*_test.go` alongside the change; new fuzz targets
 also go in the Makefile `fuzz-long` target (see AGENTS.md). Note notable
 behavior changes under `## [Unreleased]` in CHANGELOG.md. Open PRs against
-`main`; CI additionally runs both architectures, govulncheck, dependency
+`main`; CI also runs both architectures, govulncheck, dependency
 review (PRs), and multi-arch image builds/smoke.

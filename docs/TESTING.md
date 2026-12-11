@@ -102,13 +102,13 @@ go test ./internal/qmp/ -run '^TestNewClient_FullHandshake$' -race -count=1 -tim
 
 Replace the package path with any directory under `internal/` or `cmd/`. Re-run `make check` before opening a pull request against `main`. Add regression tests alongside the code in `*_test.go`; new fuzz targets also belong in the Makefile's `fuzz-long` target.
 
-The local gate uses the same Make targets as CI. CI additionally runs the suite on both architectures, `govulncheck` v1.7.0, dependency review for pull requests, and multi-architecture container builds and image smoke tests. Those checks are not part of `make check`. `make vuln` reproduces the govulncheck step locally (CI-pinned v1.7.0; needs network for the vuln DB, so it stays out of the offline default gate).
+The local gate uses the same Make targets as CI. CI also runs the suite on both architectures, `govulncheck` v1.7.0, dependency review for pull requests, and multi-architecture container builds and image smoke tests. Those checks are not part of `make check`. `make vuln` reproduces the govulncheck step locally (CI-pinned v1.7.0; needs network for the vuln DB, so it stays out of the offline default gate).
 
 ### E2E prerequisites
 
 - Linux host with KVM support (`/dev/kvm` must exist)
 - Nested virtualization enabled (required for Kata Containers inside minikube)
-- Go at least the version in `go.mod`
+- Go 1.27.5 (the exact `GO_PIN` in the Makefile; `make check-go` fails loud on any other compiler)
 
 ### Verify Nested Virtualization
 

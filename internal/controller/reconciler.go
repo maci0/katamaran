@@ -1686,7 +1686,7 @@ func (r *Reconciler) lookupDestPodNode(ctx context.Context, id orchestrator.Migr
 // desired value and no replacement is spawned. Without this, the RS
 // would create a fresh cold pod on the source node alongside the
 // adopted pod on the destination, leaving the Deployment with two
-// VMs (the migrated one as a "memorial" and a brand-new one).
+// VMs (the migrated one inside the adoption pod and a brand-new one).
 //
 // Note: a 5s race window remains between source-pod delete and
 // adoption-pod create. During that window the RS sees zero matching
