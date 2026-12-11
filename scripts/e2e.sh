@@ -318,7 +318,7 @@ elif [[ "${CNI}" == "flannel" ]]; then
     # instead of deploying different CNI code.
     flannel_tmp=$(mktemp)
     curl -fsSL -o "${flannel_tmp}" "https://github.com/flannel-io/flannel/releases/download/${FLANNEL_VERSION}/kube-flannel.yml"
-    flannel_hash=$(sha256sum "${flannel_tmp}" | cut -d' ' -f1)
+    flannel_hash=$(sha256_file "${flannel_tmp}")
     if [[ "${flannel_hash}" != "${FLANNEL_MANIFEST_SHA256}" ]]; then
         error "flannel manifest hash mismatch: got ${flannel_hash}, expected ${FLANNEL_MANIFEST_SHA256}; update FLANNEL_MANIFEST_SHA256 after review."
         rm -f "${flannel_tmp}"

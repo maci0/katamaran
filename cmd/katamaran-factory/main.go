@@ -51,7 +51,6 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"strings"
-	"syscall"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -212,9 +211,12 @@ func main() {
 	// unauthenticated, and any connecting peer could shut the factory
 	// down or drain a queued migrated VM. The Chmod below still pins
 	// 0600 independent of the caller's umask.
-	oldUmask := syscall.Umask(0o077)
-	lis, err := net.Listen("unix", *listen)
-	syscall.Umask(oldUmask)
+	var lis net.Listener
+	err := withRestrictiveUmask(func() error {
+		var listenErr error
+		lis, listenErr = net.Listen("unix", *listen)
+		return listenErr
+	})
 	if err != nil {
 		fail(fmt.Errorf("listen on %s: %w", *listen, err))
 	}

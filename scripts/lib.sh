@@ -46,6 +46,17 @@ success() { printf "%s  PASS: %s%s\n" "$stdout_green" "$1" "$stdout_reset"; }
 warn()    { printf "%s  WARN: %s%s\n" "$stdout_yellow" "$1" "$stdout_reset"; }
 error()   { printf "%s  ERROR: %s%s\n" "$stderr_red" "$1" "$stderr_reset" >&2; }
 
+# sha256_file prints the bare lowercase hex sha256 of a file, portable
+# across GNU (sha256sum) and BSD/macOS (shasum -a 256) hosts: the e2e
+# host may be macOS while the code it hashes is verified before apply.
+sha256_file() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$1" | cut -d' ' -f1
+    else
+        shasum -a 256 "$1" | cut -d' ' -f1
+    fi
+}
+
 # is_arm64 reports whether a `uname -m` string names the arm64 target the
 # release images ship. Linux prints "aarch64"; Darwin and some kind node
 # images print "arm64". Callers that compared only "aarch64" silently took
