@@ -62,9 +62,14 @@ Use Linux (amd64 or arm64, as tested in CI) with:
 - ShellCheck 0.9.0 for `make lint-shell` (CI pins v0.9.0 via a checksum-verified tarball, not the runner's package). `make check-shellcheck` fails loud naming the version when it is missing.
 - Biome 2.5.14 for `make lint-js`, which lints the dashboard's hand-written
   JavaScript (CI pins the same version via `npx`).
-- yamllint 1.38.0 or newer for `make lint-yaml`, which lints every tracked
+- yamllint 1.38.0 for `make lint-yaml`, which lints every tracked
   `.yml`/`.yaml` file (manifests, CRDs, Job templates, kind configs, and the
-  workflows) against `.yamllint`.
+  workflows) against `.yamllint` (CI pins exactly 1.38.0; a newer local
+  yamllint fails `make check-yamllint` loud rather than linting differently).
+- Node at the version in `.node-version` for `make test`
+  (`node --test internal/dashboard/*.test.cjs`); `make check-node` fails
+  loud on a version mismatch. CI installs the same version via the
+  setup-node composite.
 
 No Kubernetes cluster, Kata, QEMU, KVM, container engine, or root privileges are needed for this loop. The first Go build or test downloads the dependencies declared in `go.mod` to the Go module cache; no global binary install is required.
 

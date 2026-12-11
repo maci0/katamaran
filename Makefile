@@ -7,6 +7,16 @@
 # on the network and the day rather than on the checkout.
 export GOTOOLCHAIN := local
 
+# GOARCH ?= below (near the image targets) defaults to `go env GOARCH`
+# for the image targets' TARGETARCH. Hoist it here and export it so
+# build-% can pass GOARCH=$(GOARCH) explicitly: an ambient GOARCH=arm64
+# on an amd64 host would otherwise silently cross-build bin/ (and an
+# ambient GOOS=darwin would silently ship a Mach-O). `make build-x
+# GOARCH=arm64` and an ambient GOARCH both still work as explicit make
+# inputs. GOOS is pinned empty (= host default) in build-%; there is no
+# cross-OS local build.
+export GOARCH ?= $(shell go env GOARCH)
+
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X github.com/maci0/katamaran/internal/buildinfo.Version=$(VERSION)
 
@@ -34,8 +44,18 @@ build: build-katamaran
 # alters the shipped binary invisibly); GOTOOLCHAIN=local stops a newer
 # host toolchain silently retooling away from go.mod's go directive,
 # matching the Dockerfiles. LC_ALL=C TZ=UTC keep locale/timezone out.
+# GOOS= (empty = host default) and GOARCH=$(GOARCH) (exported above,
+# defaulting to `go env GOARCH`) pin the target so an ambient GOOS=darwin
+# cannot silently ship a foreign-OS binary into bin/, while
+# `make build-x GOARCH=arm64` still works as an explicit make input.
+# GOAMD64=v1 is the Go default micro-
+# architecture level for amd64 (a no-op on arm64) so an ambient GOAMD64=v3
+# cannot change the shipped instruction set. GOEXPERIMENT= empties any
+# ambient experiment, GOENV=off ignores the host's `go env -w` file, and
+# GOPROXY=off/GOSUMDB=off fail loud instead of fetching a module the
+# readonly build should never need (cache hits stay offline).
 build-%:
-	LC_ALL=C TZ=UTC GOFLAGS= GOTOOLCHAIN=local CGO_ENABLED=0 go build -trimpath -buildvcs=false -mod=readonly -ldflags "$(LDFLAGS) -B none -buildid=" -o "bin/$*" "./cmd/$*/"
+	LC_ALL=C TZ=UTC GOFLAGS= GOTOOLCHAIN=local GOENV=off GOPROXY=off GOSUMDB=off GOEXPERIMENT= GOOS= GOARCH=$(GOARCH) GOAMD64=v1 CGO_ENABLED=0 go build -trimpath -buildvcs=false -mod=readonly -ldflags "$(LDFLAGS) -B none -buildid=" -o "bin/$*" "./cmd/$*/"
 
 # Run go vet and gofmt checks (-s also enforces gofmt simplifications).
 # gofmt covers every tracked .go file so it stays in sync with `./...`
@@ -60,12 +80,17 @@ lint-shell: check-shellcheck
 # shellcheck is pinned to 0.9.0 in CI (checksum-verified tarball, not the
 # runner's package: diagnostics differ across builds). Locally it comes from
 # PATH like biome/yamllint; name the version when missing instead of a bare
-# "shellcheck: command not found".
+# "shellcheck: command not found", and fail loud on a version mismatch for
+# the same reason CI pins it: diagnostics differ across shellcheck builds.
 check-shellcheck:
 	@command -v shellcheck >/dev/null 2>&1 || { \
 		printf 'shellcheck not found on PATH; the shell lint requires 0.9.0 (pinned in CI):\n' >&2; \
 		printf '  https://github.com/koalaman/shellcheck/releases/tag/v0.9.0\n' >&2; \
 		exit 1; }
+	@actual=$$(shellcheck --version | sed -n 's/^version: //p'); \
+	if [ "$$actual" != "0.9.0" ]; then \
+		printf 'shellcheck version mismatch: PATH has %s, the gate requires 0.9.0 (pinned in CI):\n' "$$actual" >&2; \
+		printf '  https://github.com/koalaman/shellcheck/releases/tag/v0.9.0\n' >&2; exit 1; fi
 
 # Lint the hand-written dashboard JS, inline in internal/dashboard/index.html
 # and in its *.test.cjs harness (biome.json scopes the file set and excludes
@@ -80,7 +105,8 @@ lint-js: check-biome
 # biome is the one gate tool no manifest governs: the repo ships no
 # package.json, so the linter comes from the local toolchain while CI fetches
 # the exact version named in biome.json's $schema. Say so when it is missing
-# instead of leaving "biome: command not found" as the only signal.
+# instead of leaving "biome: command not found" as the only signal, and fail
+# loud on a mismatch so local lint runs the version CI runs.
 check-biome:
 	@set -e; version=$$(sed -n 's|.*biomejs.dev/schemas/\([^/]*\)/.*|\1|p' biome.json); \
 	if [ -z "$$version" ]; then \
@@ -88,7 +114,11 @@ check-biome:
 	command -v biome >/dev/null 2>&1 || { \
 		printf 'biome not found on PATH; the dashboard lint requires %s:\n' "$$version" >&2; \
 		printf '  install @biomejs/biome@%s exactly (CI verifies its tarball hash in .github/actions/lint-js)\n' "$$version" >&2; \
-		exit 1; }
+		exit 1; }; \
+	actual=$$(biome --version | sed -n 's/.*Version: //p'); \
+	if [ "$$actual" != "$$version" ]; then \
+		printf 'biome version mismatch: PATH has %s, biome.json $schema pins %s; install the pinned version:\n' "$$actual" "$$version" >&2; \
+		printf '  npx --yes "@biomejs/biome@%s" lint\n' "$$version" >&2; exit 1; fi
 
 # Lint every tracked YAML file: the Kubernetes manifests under deploy/ and
 # config/crd/, the Job templates Go embeds, the kind configs and the
@@ -99,7 +129,8 @@ lint-yaml: check-yamllint
 
 # yamllint is not a Go or Node toolchain, so nothing installs it for us.
 # Fail with the install line rather than a bare "yamllint: command not
-# found" buried in the target.
+# found" buried in the target, and fail loud on a version mismatch for
+# the same reason CI pins it (a runner bump must not flip the gate).
 check-yamllint:
 	@command -v yamllint >/dev/null 2>&1 || { \
 		printf 'yamllint not found on PATH; the YAML lint requires 1.38.0 (pinned in CI):\n' >&2; \
@@ -108,6 +139,10 @@ check-yamllint:
 		printf '    pyyaml==6.0.1 --hash=sha256:bfdf460b1736c775f2ba9f6a92bca30bc2095067b8a9d77876d1fad6cc3b4a43 \n' >&2; \
 		printf '    pathspec==1.1.1 --hash=sha256:a00ce642f577bf7f473932318056212bc4f8bfdf53128c78bbd5af0b9b20b189\n' >&2; \
 		exit 1; }
+	@actual=$$(yamllint --version | sed -n 's/^yamllint //p'); \
+	if [ "$$actual" != "1.38.0" ]; then \
+		printf 'yamllint version mismatch: PATH has %s, the gate requires 1.38.0 (pinned in CI):\n' "$$actual" >&2; \
+		printf '  pipx install yamllint==1.38.0   # or: pip install --user yamllint==1.38.0\n' >&2; exit 1; fi
 
 check:
 	go mod verify
@@ -116,14 +151,16 @@ check:
 # Build every binary twice from the same tree and diff the results. Two
 # builds of the same source must be byte-identical; a diff means the build
 # reads host state (VCS metadata, the build directory, the clock). The
-# second pass runs under a different locale and timezone, because neither
-# may reach a Go binary. Run this from a differently named checkout as
-# well to cover the build-path case that -trimpath handles.
+# second pass runs under a different locale, timezone, and ambient Go
+# target (GOOS/GOAMD64), because none of them may reach a Go binary:
+# build-% pins GOOS= and GOAMD64=v1, so the hostile second pass must
+# still produce the identical bytes. Run this from a differently named
+# checkout as well to cover the build-path case that -trimpath handles.
 repro-check:
 	@set -eu; \
 	rm -rf bin .repro-a .repro-b; \
 	$(MAKE) -s all; cp -R bin .repro-a; rm -rf bin; \
-	LC_ALL=C TZ=UTC $(MAKE) -s all; cp -R bin .repro-b; rm -rf bin; \
+	LC_ALL=C TZ=UTC GOOS=darwin GOAMD64=v3 $(MAKE) -s all; cp -R bin .repro-b; rm -rf bin; \
 	if diff -r .repro-a .repro-b; then \
 		echo "reproducible: $(words $(BINARIES)) binaries byte-identical across two builds"; \
 	else \
@@ -156,9 +193,17 @@ check-race:
 # internal/dashboard's asset and form parser tests are Node's built-in test
 # runner. Node is the only non-Go toolchain the gate needs, so fail loud
 # here rather than at the `node --test` line with a bare "not found".
+# The version is pinned too: .node-version is the single source of truth
+# CI reads (setup-node composite), so a host running a different Node
+# must say so here instead of silently testing on the wrong runtime.
+# .node-version may carry a leading `v` (v26.10.0) while `node --version`
+# always prints one, so compare exact strings and fail loud on mismatch.
 check-node:
 	@command -v node >/dev/null 2>&1 || { \
 		printf 'node not found on PATH; the dashboard unit tests require it (see .node-version)\n' >&2; exit 1; }
+	@pinned=$$(cat .node-version); actual=$$(node --version); \
+	if [ "$$pinned" != "$$actual" ]; then \
+		printf 'node version mismatch: PATH has %s, .node-version pins %s; install the pinned version (see .node-version)\n' "$$actual" "$$pinned" >&2; exit 1; fi
 
 # Vulnerability scan at the version CI pins (GOVULNCHECK_VERSION in
 # ci.yml/release.yml). Deliberately not part of `check`: it needs network
@@ -208,26 +253,34 @@ fuzz-long:
 	go test ./cmd/containerd-shim-katamaran-adopted-v2/ -fuzz=FuzzDecodeAdoptedSandboxID -fuzztime=30s
 
 CE ?= $(shell command -v podman 2>/dev/null || echo docker)
-GOARCH ?= $(shell go env GOARCH)
+# GOARCH is declared and exported at the top of this file (see the
+# build-% pin comment); do not redeclare it here or the two defaults
+# can disagree (image targets below read $(GOARCH) as TARGETARCH).
+# SOURCE_DATE_EPOCH defaults to the commit time (CI/release derive it the
+# same way) so a local `make image` stamps the same layer timestamps a
+# rebuild of this commit would, instead of the build clock. SOURCE_DATE_EPOCH
+# is a build input, so `make image SOURCE_DATE_EPOCH=0` still works.
+SOURCE_DATE_EPOCH ?= $(shell git log -1 --format=%ct 2>/dev/null || echo 0)
+export SOURCE_DATE_EPOCH
 
 # Build the katamaran container image
 image:
-	$(CE) build --build-arg VERSION=$(VERSION) --build-arg TARGETARCH=$(GOARCH) -t localhost/katamaran:dev .
+	$(CE) build --build-arg VERSION=$(VERSION) --build-arg TARGETARCH=$(GOARCH) --build-arg SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) -t localhost/katamaran:dev .
 	$(CE) save localhost/katamaran:dev -o katamaran.tar.tmp && mv katamaran.tar.tmp katamaran.tar
 
 # Build the dashboard container image
 dashboard:
-	$(CE) build --build-arg VERSION=$(VERSION) --build-arg TARGETARCH=$(GOARCH) -t localhost/katamaran-dashboard:dev -f Dockerfile.dashboard .
+	$(CE) build --build-arg VERSION=$(VERSION) --build-arg TARGETARCH=$(GOARCH) --build-arg SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) -t localhost/katamaran-dashboard:dev -f Dockerfile.dashboard .
 	$(CE) save localhost/katamaran-dashboard:dev -o dashboard.tar.tmp && mv dashboard.tar.tmp dashboard.tar
 
 # Build the Migration controller container image
 mgr:
-	$(CE) build --build-arg VERSION=$(VERSION) --build-arg TARGETARCH=$(GOARCH) -t localhost/katamaran-mgr:dev -f Dockerfile.mgr .
+	$(CE) build --build-arg VERSION=$(VERSION) --build-arg TARGETARCH=$(GOARCH) --build-arg SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) -t localhost/katamaran-mgr:dev -f Dockerfile.mgr .
 	$(CE) save localhost/katamaran-mgr:dev -o mgr.tar.tmp && mv mgr.tar.tmp mgr.tar
 
 # Build the VM factory server container image
 factory:
-	$(CE) build --build-arg VERSION=$(VERSION) --build-arg TARGETARCH=$(GOARCH) -t localhost/katamaran-factory:dev -f Dockerfile.factory .
+	$(CE) build --build-arg VERSION=$(VERSION) --build-arg TARGETARCH=$(GOARCH) --build-arg SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) -t localhost/katamaran-factory:dev -f Dockerfile.factory .
 	$(CE) save localhost/katamaran-factory:dev -o factory.tar.tmp && mv factory.tar.tmp factory.tar
 
 # Remove build artifacts

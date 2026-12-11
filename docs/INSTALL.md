@@ -72,7 +72,8 @@ Or manually using podman/docker directly (pass `VERSION` or the binary
 stamps itself `dev`):
 
 ```bash
-podman build --build-arg VERSION="$(git describe --tags --always --dirty)" \
+podman build --build-arg VERSION="v0.9.0" \
+  --build-arg SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" \
   -t localhost/katamaran:dev .
 ```
 
