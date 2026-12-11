@@ -25,6 +25,16 @@ export GOWORK := off
 export GOROOT :=
 export GO111MODULE :=
 export GOFIPS140 :=
+# GOPROXY/GOSUMDB/GOPRIVATE pinned here too: the recipes below pin
+# GOFLAGS=/GOENV=off/GOWORK=off/GOEXPERIMENT= per-command, but a bare
+# `go mod verify` (check) or a future unpinned recipe would otherwise
+# fetch modules from an ambient GOPROXY/GOPRIVATE (GOPRIVATE also
+# bypasses sumdb) instead of failing offline from the warm cache.
+# Exporting off matches build-%; `go mod download` (the documented
+# cache warmer) runs by hand outside make, where defaults apply.
+export GOPROXY := off
+export GOSUMDB := off
+export GOPRIVATE := off
 
 # go.mod's `go` directive is a floor, not the toolchain: two hosts both
 # satisfying it (1.26.12 vs the Dockerfiles' 1.27.5) produce different
@@ -128,7 +138,7 @@ build-%: check-go
 # -stdversion=true is default-on but pinned explicitly so a future vet
 # default change cannot silently narrow the gate; verified clean.
 vet:
-	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go vet -composites.whitelist=false -stdversion=true ./...
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go vet -composites.whitelist=false -stdversion=true ./...
 	@set -e; files=$$(git ls-files '*.go'); \
 	if [ -z "$$files" ]; then \
 		printf 'git ls-files returned no .go files; run from a git checkout\n' >&2; exit 1; fi; \
@@ -227,7 +237,7 @@ check-yamllint:
 # bin/katamaran while `all` writes bin/, so overlapping steps race there.
 check: check-go
 	@set -e; \
-	start=$$(date +%s); go mod verify; \
+	start=$$(date +%s); GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go mod verify; \
 	printf 'check: %s took %ss\n' "go mod verify" "$$(( $$(date +%s) - start ))" >&2; \
 	for step in vet test smoke fuzz lint-shell lint-js lint-yaml all; do \
 		start=$$(date +%s); \
@@ -289,14 +299,17 @@ doctor:
 # share the module path. The copy excludes VCS metadata and prior build
 # output; -buildvcs=false means neither pass reads the other input.
 # GOFLAGS=-tags= in the hostile GOENV file must likewise not reach the
-# second pass.
+# second pass. The tree tar is normalized (--sort=name, mtime/owner/group
+# pinned to the epoch/root) so readdir order, checkout mtimes, and the
+# builder uid/gid cannot change what the second pass extracts; without
+# it the copy itself is host-state, even though only the binaries diff.
 repro-check:
 	@set -eu; \
 	rm -rf bin .repro-a .repro-b .repro-tree-b .repro-goenv .repro-tree.tar; \
 	$(MAKE) -s all; cp -R bin .repro-a; rm -rf bin; \
 	printf 'GOFLAGS=-tags=reproprobe\n' > .repro-goenv; \
 	mkdir .repro-tree-b; \
-	tar --exclude=.git --exclude=bin --exclude=.repro-a --exclude=.repro-b --exclude=.repro-tree-b --exclude=.repro-goenv --exclude='*.tar' --exclude=.repro-tree.tar -cf .repro-tree.tar . && tar -xf .repro-tree.tar -C .repro-tree-b && rm -f .repro-tree.tar; \
+	tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner --exclude=.git --exclude=bin --exclude=.repro-a --exclude=.repro-b --exclude=.repro-tree-b --exclude=.repro-goenv --exclude='*.tar' --exclude=.repro-tree.tar -cf .repro-tree.tar . && tar --no-same-owner -xf .repro-tree.tar -C .repro-tree-b && rm -f .repro-tree.tar; \
 	LC_ALL=en_US.UTF-8 TZ=Pacific/Kiritimati GOOS=darwin GOAMD64=v3 GOARM64=v9.0 GOROOT=/nonexistent-reprohost GO111MODULE=off GOFIPS140=latest GOWORK=$(CURDIR)/.repro-goenv GOENV=$(CURDIR)/.repro-goenv $(MAKE) -s -C .repro-tree-b all; cp -R .repro-tree-b/bin .repro-b; rm -rf bin .repro-tree-b; \
 	if diff -r .repro-a .repro-b; then \
 		echo "reproducible: $(words $(BINARIES)) binaries byte-identical across two builds (second from a different path)"; \
@@ -313,7 +326,7 @@ repro-check:
 # matching --- SKIP lines so the total and its reasons read together.
 test: check-node check-race
 	@set -e; \
-	if GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./... -count=1 -timeout 120s -race -v > .gate-test.log 2>&1; then rc=0; else rc=1; fi; \
+	if GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./... -count=1 -timeout 120s -race -v > .gate-test.log 2>&1; then rc=0; else rc=1; fi; \
 	cat .gate-test.log; \
 	skipped=$$(grep -c -- '--- SKIP' .gate-test.log || true); \
 	printf 'test: %s skipped (grep: --- SKIP in .gate-test.log)\n' "$$skipped"; \
@@ -337,7 +350,7 @@ test: check-node check-race
 test-pkg: check-race
 	@test -n "$(PKG)" || { printf 'usage: make test-pkg PKG=./internal/<pkg>/ [TEST=<regex>]\n' >&2; exit 1; }
 	@set -e; \
-	if GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test $(PKG) $(if $(TEST),-run '$(TEST)') -race -count=1 -timeout 120s -v > .gate-test-pkg.log 2>&1; then rc=0; else rc=1; fi; \
+	if GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test $(PKG) $(if $(TEST),-run '$(TEST)') -race -count=1 -timeout 120s -v > .gate-test-pkg.log 2>&1; then rc=0; else rc=1; fi; \
 	cat .gate-test-pkg.log; \
 	if [ -n "$(TEST)" ]; then \
 		matched=$$(grep -c -- '=== RUN' .gate-test-pkg.log || true); \
@@ -413,7 +426,7 @@ smoke:
 # targets, so it grows with the corpus; zero means nothing ran.
 fuzz:
 	@set -e; \
-	if GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./... -run "^Fuzz" -count=1 -v > .gate-fuzz.log 2>&1; then rc=0; else rc=1; fi; \
+	if GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./... -run "^Fuzz" -count=1 -v > .gate-fuzz.log 2>&1; then rc=0; else rc=1; fi; \
 	cat .gate-fuzz.log; \
 	seeds=$$(grep -c -- '--- PASS: Fuzz' .gate-fuzz.log || true); \
 	printf 'fuzz: %s fuzz seed cases passed (grep: --- PASS: Fuzz in .gate-fuzz.log)\n' "$$seeds"; \
@@ -450,79 +463,79 @@ FUZZ_LONG_TARGETS := fuzz-qmp-ResponseUnmarshal fuzz-qmp-ClientProtocol \
 fuzz-long: $(FUZZ_LONG_TARGETS)
 
 fuzz-qmp-ResponseUnmarshal:
-	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/qmp/ -fuzz=FuzzResponseUnmarshal -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/qmp/ -fuzz=FuzzResponseUnmarshal -fuzztime=30s
 fuzz-qmp-ClientProtocol:
-	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/qmp/ -fuzz=FuzzClientProtocol -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/qmp/ -fuzz=FuzzClientProtocol -fuzztime=30s
 fuzz-qmp-BlockJobInfoUnmarshal:
-	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/qmp/ -fuzz=FuzzBlockJobInfoUnmarshal -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/qmp/ -fuzz=FuzzBlockJobInfoUnmarshal -fuzztime=30s
 fuzz-qmp-MigrateInfoUnmarshal:
-	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/qmp/ -fuzz=FuzzMigrateInfoUnmarshal -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/qmp/ -fuzz=FuzzMigrateInfoUnmarshal -fuzztime=30s
 fuzz-qmp-ErrorFormat:
-	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/qmp/ -fuzz=FuzzErrorFormat -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/qmp/ -fuzz=FuzzErrorFormat -fuzztime=30s
 fuzz-qmp-ArgsSerialization:
-	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/qmp/ -fuzz=FuzzArgsSerialization -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/qmp/ -fuzz=FuzzArgsSerialization -fuzztime=30s
 fuzz-migration-FormatQEMUHost:
-	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/migration/ -fuzz=FuzzFormatQEMUHost -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/migration/ -fuzz=FuzzFormatQEMUHost -fuzztime=30s
 fuzz-migration-ParseCmdlineBytes:
-	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/migration/ -fuzz=FuzzParseCmdlineBytes -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/migration/ -fuzz=FuzzParseCmdlineBytes -fuzztime=30s
 fuzz-migration-FindSrcSandboxDir:
-	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/migration/ -fuzz=FuzzFindSrcSandboxDir -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/migration/ -fuzz=FuzzFindSrcSandboxDir -fuzztime=30s
 fuzz-migration-ParsePodRef:
-	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/migration/ -fuzz=FuzzParsePodRef -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/migration/ -fuzz=FuzzParsePodRef -fuzztime=30s
 fuzz-migration-TransformCmdline:
-	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/migration/ -fuzz=FuzzTransformCmdline -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/migration/ -fuzz=FuzzTransformCmdline -fuzztime=30s
 fuzz-migration-EmitVMConfigFrom:
-	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/migration/ -fuzz=FuzzEmitVMConfigFrom -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/migration/ -fuzz=FuzzEmitVMConfigFrom -fuzztime=30s
 fuzz-migration-RecordSandboxMatches:
-	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/migration/ -fuzz=FuzzRecordSandboxMatches -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/migration/ -fuzz=FuzzRecordSandboxMatches -fuzztime=30s
 fuzz-migration-ScanPodLogMarkers:
-	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/migration/ -fuzz=FuzzScanPodLogMarkers -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/migration/ -fuzz=FuzzScanPodLogMarkers -fuzztime=30s
 fuzz-migration-DecodePodLogVMConfigMarkers:
-	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/migration/ -fuzz=FuzzDecodePodLogVMConfigMarkers -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/migration/ -fuzz=FuzzDecodePodLogVMConfigMarkers -fuzztime=30s
 fuzz-hotplug-HasBlockdev:
-	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/hotplug/ -fuzz=FuzzHasBlockdev -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/hotplug/ -fuzz=FuzzHasBlockdev -fuzztime=30s
 fuzz-factory-WatcherScanMeta:
-	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/factory/ -fuzz=FuzzWatcherScanMeta -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/factory/ -fuzz=FuzzWatcherScanMeta -fuzztime=30s
 fuzz-orchestrator-ValidateSafeArgValue:
-	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/orchestrator/ -fuzz=FuzzValidateSafeArgValue -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/orchestrator/ -fuzz=FuzzValidateSafeArgValue -fuzztime=30s
 fuzz-orchestrator-ParseProgressFields:
-	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/orchestrator/ -fuzz=FuzzParseProgressFields -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/orchestrator/ -fuzz=FuzzParseProgressFields -fuzztime=30s
 fuzz-orchestrator-ParseInt64:
-	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/orchestrator/ -fuzz=FuzzParseInt64 -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/orchestrator/ -fuzz=FuzzParseInt64 -fuzztime=30s
 fuzz-orchestrator-PhaseFromMarker:
-	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/orchestrator/ -fuzz=FuzzPhaseFromMarker -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/orchestrator/ -fuzz=FuzzPhaseFromMarker -fuzztime=30s
 fuzz-controller-SpecToRequest:
-	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/controller/ -fuzz=FuzzSpecToRequest -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/controller/ -fuzz=FuzzSpecToRequest -fuzztime=30s
 fuzz-dashboard-SplitTarget:
-	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/dashboard/ -fuzz=FuzzSplitTarget -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/dashboard/ -fuzz=FuzzSplitTarget -fuzztime=30s
 fuzz-dashboard-ValidTargetPort:
-	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/dashboard/ -fuzz=FuzzValidTargetPort -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/dashboard/ -fuzz=FuzzValidTargetPort -fuzztime=30s
 fuzz-dashboard-ValidFormValue:
-	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/dashboard/ -fuzz=FuzzValidFormValue -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/dashboard/ -fuzz=FuzzValidFormValue -fuzztime=30s
 fuzz-dashboard-HandleMigrate:
-	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/dashboard/ -fuzz=FuzzHandleMigrate -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/dashboard/ -fuzz=FuzzHandleMigrate -fuzztime=30s
 fuzz-dashboard-HandleStatus:
-	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/dashboard/ -fuzz=FuzzHandleStatus -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/dashboard/ -fuzz=FuzzHandleStatus -fuzztime=30s
 fuzz-dashboard-BlockedTargetIP:
-	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/dashboard/ -fuzz=FuzzBlockedTargetIP -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/dashboard/ -fuzz=FuzzBlockedTargetIP -fuzztime=30s
 fuzz-sandboxpersist-FindSandboxPersist:
-	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/sandboxpersist/ -fuzz=FuzzFindSandboxPersist -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/sandboxpersist/ -fuzz=FuzzFindSandboxPersist -fuzztime=30s
 fuzz-orchestratorcmd-ReadRequest:
-	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./cmd/katamaran-orchestrator/ -fuzz=FuzzReadRequest -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./cmd/katamaran-orchestrator/ -fuzz=FuzzReadRequest -fuzztime=30s
 fuzz-mgr-HandleAdmit:
-	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/mgr/ -fuzz=FuzzHandleAdmit -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/mgr/ -fuzz=FuzzHandleAdmit -fuzztime=30s
 fuzz-shim-ValidAdoptedSandboxID:
-	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./cmd/containerd-shim-katamaran-adopted-v2/ -fuzz=FuzzValidAdoptedSandboxID -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./cmd/containerd-shim-katamaran-adopted-v2/ -fuzz=FuzzValidAdoptedSandboxID -fuzztime=30s
 fuzz-shim-DecodeAdoptedSandboxID:
-	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./cmd/containerd-shim-katamaran-adopted-v2/ -fuzz=FuzzDecodeAdoptedSandboxID -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./cmd/containerd-shim-katamaran-adopted-v2/ -fuzz=FuzzDecodeAdoptedSandboxID -fuzztime=30s
 fuzz-dashboard-CSRFAndRequestID:
-	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/dashboard/ -fuzz=FuzzCSRFAndRequestID -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/dashboard/ -fuzz=FuzzCSRFAndRequestID -fuzztime=30s
 fuzz-clispec-TakeOutputAndGate:
-	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/clispec/ -fuzz=FuzzTakeOutputAndGate -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/clispec/ -fuzz=FuzzTakeOutputAndGate -fuzztime=30s
 fuzz-logging-TruncateUTF8Prefix:
-	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/logging/ -fuzz=FuzzTruncateUTF8Prefix -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/logging/ -fuzz=FuzzTruncateUTF8Prefix -fuzztime=30s
 fuzz-migrationmeta-MigrationMetaWriteRead:
-	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test ./internal/migrationmeta/ -fuzz=FuzzMigrationMetaWriteRead -fuzztime=30s
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/migrationmeta/ -fuzz=FuzzMigrationMetaWriteRead -fuzztime=30s
 
 CE ?= $(shell command -v podman 2>/dev/null || echo docker)
 # GOARCH is declared and exported at the top of this file (see the

@@ -7,7 +7,7 @@ ARG TARGETARCH=amd64
 ARG SOURCE_DATE_EPOCH=0
 WORKDIR /src
 COPY go.mod go.sum ./
-RUN GOTOOLCHAIN=local GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOROOT= GO111MODULE= GOFIPS140= go mod download -mod=readonly
+RUN GOTOOLCHAIN=local GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOROOT= GO111MODULE= GOFIPS140= GOPROXY=https://proxy.golang.org,direct GOSUMDB=sum.golang.org GOPRIVATE=off go mod download -mod=readonly
 COPY cmd/katamaran/ cmd/katamaran/
 COPY cmd/katamaran-factory/ cmd/katamaran-factory/
 COPY cmd/containerd-shim-katamaran-adopted-v2/ cmd/containerd-shim-katamaran-adopted-v2/

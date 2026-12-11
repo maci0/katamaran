@@ -52,6 +52,19 @@ func TestBuilderPinsMicroarchAndWorkspace(t *testing.T) {
 			if strings.Contains(line, "go mod download") && !strings.Contains(line, "download -mod=") {
 				t.Errorf("%s: go mod download step must pin -mod=readonly so a go.mod/go.sum mismatch fails instead of editing (mirrors Makefile build-%%): %s", name, strings.TrimSpace(line))
 			}
+			// The download step fetches over the network (unlike the
+			// GOPROXY=off build step): pin the proxy/sumdb literals and
+			// GOPRIVATE=off so an ambient GOPROXY/GOPRIVATE (bare or via
+			// a `go env -w` file, hence GOENV=off) cannot redirect the
+			// fetch or bypass checksum verification. GOTOOLCHAIN=local
+			// stops a toolchain download replacing the pinned compiler.
+			if strings.Contains(line, "go mod download") {
+				for _, want := range []string{"GOPROXY=https://proxy.golang.org", "GOSUMDB=sum.golang.org", "GOPRIVATE=off", "GOTOOLCHAIN=local", "GOENV=off"} {
+					if !strings.Contains(line, want) {
+						t.Errorf("%s: go mod download step must pin %q (mirrors Makefile build-%% fetch pins): %s", name, want, strings.TrimSpace(line))
+					}
+				}
+			}
 		}
 	}
 }
