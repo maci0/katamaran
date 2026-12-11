@@ -919,6 +919,19 @@ func (a *App) setMigrationResult(result, errMsg string) {
 // output to a terminal, so a source pod writing OSC 8 hyperlinks or CR
 // overwrites gets terminal injection into the operator console.
 func stripTerminalEscapes(s string) string {
+	// Fast path: most pod-log lines carry no escapes or C0 controls, so
+	// return the input without copying (appendLog runs per log line).
+	needsStrip := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == 0x1b || c == 0x7f || (c < 0x20 && c != '\t') {
+			needsStrip = true
+			break
+		}
+	}
+	if !needsStrip {
+		return s
+	}
 	var b strings.Builder
 	b.Grow(len(s))
 	for i := 0; i < len(s); {

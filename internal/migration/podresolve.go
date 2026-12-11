@@ -73,20 +73,42 @@ func resolveSandbox(ctx context.Context, root string, p procFS, podIP string) (R
 	// One /proc scan for all sandboxes: per-sandbox scans would cost
 	// O(sandboxes x processes) cmdline reads on a busy node.
 	pids := p.PIDsForSandboxes(uuids)
-	var matches []Resolved
+	// Probe netns membership concurrently: each probe forks nsenter (up to
+	// netnsTimeout), so serial probes make startup latency
+	// O(sandboxes x probe) for every ResolveSandbox call. Bounded by the
+	// sandbox count already on the node, and results are collected before
+	// sorting so ambiguous-match diagnostics stay deterministic.
+	type probe struct {
+		uuid string
+		pid  int
+		ok   bool
+		err  error
+	}
+	probes := make([]probe, 0, len(uuids))
 	for _, uuid := range uuids {
-		pid, ok := pids[uuid]
-		if !ok {
+		if pid, ok := pids[uuid]; ok {
+			probes = append(probes, probe{uuid: uuid, pid: pid})
+		} else {
 			slog.Warn("No QEMU process found for sandbox; skipping", "sandbox", uuid)
+		}
+	}
+	var wg sync.WaitGroup
+	wg.Add(len(probes))
+	for i := range probes {
+		go func(pr *probe) {
+			defer wg.Done()
+			pr.ok, pr.err = p.NetnsHasIP(ctx, pr.pid, podIP)
+		}(&probes[i])
+	}
+	wg.Wait()
+	var matches []Resolved
+	for _, pr := range probes {
+		if pr.err != nil {
+			slog.Warn("NetnsHasIP failed; skipping", "sandbox", pr.uuid, "pid", pr.pid, "error", pr.err)
 			continue
 		}
-		ok, err := p.NetnsHasIP(ctx, pid, podIP)
-		if err != nil {
-			slog.Warn("NetnsHasIP failed; skipping", "sandbox", uuid, "pid", pid, "error", err)
-			continue
-		}
-		if ok {
-			matches = append(matches, Resolved{Sandbox: uuid, PID: pid})
+		if pr.ok {
+			matches = append(matches, Resolved{Sandbox: pr.uuid, PID: pr.pid})
 		}
 	}
 	switch len(matches) {
