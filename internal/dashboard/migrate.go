@@ -48,7 +48,7 @@ func formToOrchestratorRequest(r *http.Request, podMode bool, resolvedSrcNode, r
 		ReplayCmdline: r.PostFormValue("replay_cmdline") == "true",
 		AutoDowntime:  r.PostFormValue("auto_downtime") == "true",
 		TapNetns:      r.PostFormValue("tap_netns"),
-		TunnelMode:    r.PostFormValue("tunnel_mode"),
+		TunnelMode:    migcontract.TunnelMode(r.PostFormValue("tunnel_mode")),
 		SourceQMP:     r.PostFormValue("qmp_source"),
 		DestQMP:       r.PostFormValue("qmp_dest"),
 		VMIP:          r.PostFormValue("vm_ip"),

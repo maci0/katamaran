@@ -823,7 +823,7 @@ func (r *Reconciler) handleMigrationOutcome(key types.NamespacedName, req orches
 			}
 		}
 	}
-	if req.SourceCleanup != "" && req.SourceCleanup != "none" {
+	if req.SourceCleanup != "" && req.SourceCleanup != orchestrator.SourceCleanupNone {
 		if req.SourcePod != nil && r.Discoverer == nil {
 			// Otherwise the source pod survives a successful migration holding
 			// a dead VM, with no signal beyond the startup-time warning.
@@ -834,13 +834,13 @@ func (r *Reconciler) handleMigrationOutcome(key types.NamespacedName, req orches
 			cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cleanupCancel()
 			switch req.SourceCleanup {
-			case "delete":
+			case orchestrator.SourceCleanupDelete:
 				if err := r.Discoverer.DeletePod(cleanupCtx, req.SourcePod.Namespace, req.SourcePod.Name); err != nil {
 					slog.Warn("Source pod delete failed (migration succeeded)", "pod", req.SourcePod.Namespace+"/"+req.SourcePod.Name, "error", err)
 				} else {
 					slog.Info("Source pod deleted", "pod", req.SourcePod.Namespace+"/"+req.SourcePod.Name)
 				}
-			case "orphan":
+			case orchestrator.SourceCleanupOrphan:
 				if err := r.Discoverer.OrphanAndDeletePod(cleanupCtx, req.SourcePod.Namespace, req.SourcePod.Name); err != nil {
 					slog.Warn("Source pod orphan+delete failed (migration succeeded)", "pod", req.SourcePod.Namespace+"/"+req.SourcePod.Name, "error", err)
 				} else {
@@ -1337,9 +1337,11 @@ func specToRequest(obj map[string]any, crNamespace string) (orchestrator.Request
 	if req.ReplayCmdline, _, err = unstructured.NestedBool(obj, "spec", "replayCmdline"); err != nil {
 		return req, fmt.Errorf("spec.replayCmdline: %w", err)
 	}
-	if req.TunnelMode, _, err = unstructured.NestedString(obj, "spec", "tunnelMode"); err != nil {
+	var tunnelModeStr string
+	if tunnelModeStr, _, err = unstructured.NestedString(obj, "spec", "tunnelMode"); err != nil {
 		return req, fmt.Errorf("spec.tunnelMode: %w", err)
 	}
+	req.TunnelMode = migcontract.TunnelMode(tunnelModeStr)
 	if req.DowntimeMS, err = nestedSpecInt(obj, "downtimeMS"); err != nil {
 		return req, fmt.Errorf("spec.downtimeMS: %w", err)
 	}
@@ -1358,9 +1360,11 @@ func specToRequest(obj map[string]any, crNamespace string) (orchestrator.Request
 	if req.PodWaitTimeoutSeconds, err = nestedSpecInt(obj, "podWaitTimeoutSeconds"); err != nil {
 		return req, fmt.Errorf("spec.podWaitTimeoutSeconds: %w", err)
 	}
-	if req.SourceCleanup, _, err = unstructured.NestedString(obj, "spec", "sourceCleanup"); err != nil {
+	var sourceCleanupStr string
+	if sourceCleanupStr, _, err = unstructured.NestedString(obj, "spec", "sourceCleanup"); err != nil {
 		return req, fmt.Errorf("spec.sourceCleanup: %w", err)
 	}
+	req.SourceCleanup = orchestrator.SourceCleanup(sourceCleanupStr)
 	if req.AdoptVM, _, err = unstructured.NestedBool(obj, "spec", "adoptVM"); err != nil {
 		return req, fmt.Errorf("spec.adoptVM: %w", err)
 	}

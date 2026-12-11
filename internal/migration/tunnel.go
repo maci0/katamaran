@@ -9,10 +9,12 @@ import (
 	"log/slog"
 	"net/netip"
 	"time"
+
+	"github.com/maci0/katamaran/internal/migcontract"
 )
 
 // TunnelMode specifies the encapsulation protocol for the migration IP tunnel.
-type TunnelMode string
+type TunnelMode = migcontract.TunnelMode
 
 const (
 	// tunnelPrefix is the prefix for the IP tunnel interface name created
@@ -21,11 +23,11 @@ const (
 	tunnelPrefix = "mig-"
 
 	// TunnelModeIPIP uses IPIP (IPv4) or IP6IP6 (IPv6). Minimal overhead.
-	TunnelModeIPIP TunnelMode = "ipip"
+	TunnelModeIPIP TunnelMode = migcontract.TunnelModeIPIP
 	// TunnelModeGRE uses GRE (IPv4) or IP6GRE (IPv6). Supported by cloud middleboxes.
-	TunnelModeGRE TunnelMode = "gre"
+	TunnelModeGRE TunnelMode = migcontract.TunnelModeGRE
 	// TunnelModeNone skips tunnel creation.
-	TunnelModeNone TunnelMode = "none"
+	TunnelModeNone TunnelMode = migcontract.TunnelModeNone
 )
 
 // tunnelNameFromBytes renders entropy bytes as a tunnel interface name:

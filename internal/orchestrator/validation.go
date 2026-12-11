@@ -95,7 +95,7 @@ func Validate(req Request) error {
 	// enum flag case before validating, so this is deliberately stricter
 	// than the runtime requires: case variants are rejected at request time
 	// instead of being silently accepted in a running migration Job.
-	if req.TunnelMode != "" && req.TunnelMode != "ipip" && req.TunnelMode != "gre" && req.TunnelMode != "none" {
+	if req.TunnelMode != "" && req.TunnelMode != migcontract.TunnelModeIPIP && req.TunnelMode != migcontract.TunnelModeGRE && req.TunnelMode != migcontract.TunnelModeNone {
 		return fmt.Errorf("tunnelMode must be one of ipip, gre, or none, got %q", req.TunnelMode)
 	}
 	if req.DowntimeMS < 0 || req.DowntimeMS > migcontract.MaxDowntimeMS {
@@ -141,7 +141,7 @@ func Validate(req Request) error {
 	if req.PodWaitTimeoutSeconds < 0 || req.PodWaitTimeoutSeconds > maxPodWaitTimeoutSeconds {
 		return fmt.Errorf("podWaitTimeoutSeconds must be between 0 and %d, got %d", maxPodWaitTimeoutSeconds, req.PodWaitTimeoutSeconds)
 	}
-	if req.SourceCleanup != "" && req.SourceCleanup != "none" && req.SourceCleanup != "delete" && req.SourceCleanup != "orphan" {
+	if req.SourceCleanup != "" && req.SourceCleanup != SourceCleanupNone && req.SourceCleanup != SourceCleanupDelete && req.SourceCleanup != SourceCleanupOrphan {
 		return fmt.Errorf("sourceCleanup must be one of none, delete, or orphan, got %q", req.SourceCleanup)
 	}
 	if err := validateRequestArgValues(req); err != nil {
@@ -210,7 +210,7 @@ func validateRequestArgValues(req Request) error {
 		{"DestQMP", req.DestQMP},
 		{"DestIP", req.DestIP},
 		{"Image", req.Image},
-		{"TunnelMode", req.TunnelMode},
+		{"TunnelMode", string(req.TunnelMode)},
 		{"TapIface", req.TapIface},
 		{"TapNetns", req.TapNetns},
 		{"LogLevel", req.LogLevel},

@@ -77,6 +77,22 @@ const DestDefaultQMPSocket = "/run/vc/vm/katamaran-dest/qmp.sock"
 // in internal/orchestrator fails if the YAML and this constant drift.
 const JobActiveDeadline = 4 * time.Hour
 
+// TunnelMode specifies the encapsulation protocol for the migration IP tunnel.
+// Declared here, not in internal/migration, so the control plane's
+// orchestrator.Request can carry the typed enum without importing the
+// engine merely to name its values — the same reason the markers above
+// live in this leaf package.
+type TunnelMode string
+
+const (
+	// TunnelModeIPIP uses IPIP (IPv4) or IP6IP6 (IPv6). Minimal overhead.
+	TunnelModeIPIP TunnelMode = "ipip"
+	// TunnelModeGRE uses GRE (IPv4) or IP6GRE (IPv6). Supported by cloud middleboxes.
+	TunnelModeGRE TunnelMode = "gre"
+	// TunnelModeNone skips tunnel creation.
+	TunnelModeNone TunnelMode = "none"
+)
+
 // DefaultMultifdChannels is the number of parallel TCP connections used
 // for RAM migration. Multifd distributes page transfer across channels,
 // improving throughput when per-connection bandwidth is limited (e.g.

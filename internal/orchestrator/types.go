@@ -3,6 +3,8 @@ package orchestrator
 import (
 	"time"
 
+	"github.com/maci0/katamaran/internal/migcontract"
+
 	corev1 "k8s.io/api/core/v1"
 )
 
@@ -86,7 +88,7 @@ type Request struct {
 
 	// TunnelMode is the migration network tunnel encapsulation: "ipip",
 	// "gre", or "none". Defaults to "ipip" when empty.
-	TunnelMode string
+	TunnelMode migcontract.TunnelMode
 
 	// DowntimeMS is the maximum allowed VM pause in milliseconds.
 	// Defaults to 25 when zero.
@@ -130,7 +132,8 @@ type Request struct {
 	// successful migration. "none" (default) leaves it alone, "delete"
 	// deletes it directly, "orphan" removes ownerReferences first then
 	// deletes (prevents owner controllers from rescheduling).
-	SourceCleanup string
+	SourceCleanup SourceCleanup
+	// (see the SourceCleanup type below PodRef for the closed set)
 
 	// AdoptVM, when true, instructs the controller to create an adoption
 	// pod on the destination node after successful migration. The pod uses
@@ -155,6 +158,22 @@ type Request struct {
 	LogLevel  string
 	LogFormat string
 }
+
+// SourceCleanup controls what happens to the source pod after a
+// successful migration. Typed (not a bare string) so the reconciler's
+// switch and the CRD decode site name the same closed set the validator
+// checks; the empty value means "none".
+type SourceCleanup string
+
+const (
+	// SourceCleanupNone leaves the source pod alone (default).
+	SourceCleanupNone SourceCleanup = "none"
+	// SourceCleanupDelete deletes the source pod directly.
+	SourceCleanupDelete SourceCleanup = "delete"
+	// SourceCleanupOrphan removes ownerReferences first, then deletes,
+	// preventing owner controllers from rescheduling it.
+	SourceCleanupOrphan SourceCleanup = "orphan"
+)
 
 // PodRef identifies a Kubernetes pod by namespace + name.
 type PodRef struct {

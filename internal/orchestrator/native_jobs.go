@@ -171,7 +171,7 @@ func buildExtraArgs(req Request) string {
 		args = append(args, "--tap-netns", req.TapNetns)
 	}
 	if req.TunnelMode != "" {
-		args = append(args, "--tunnel-mode", req.TunnelMode)
+		args = append(args, "--tunnel-mode", string(req.TunnelMode))
 	}
 	if req.DowntimeMS > 0 {
 		args = append(args, "--downtime", strconv.Itoa(req.DowntimeMS))

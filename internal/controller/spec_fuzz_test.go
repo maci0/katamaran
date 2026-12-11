@@ -92,8 +92,8 @@ func FuzzSpecToRequest(f *testing.F) {
 			}
 			verbatim("destNode", req.DestNode)
 			verbatim("image", req.Image)
-			verbatim("tunnelMode", req.TunnelMode)
-			verbatim("sourceCleanup", req.SourceCleanup)
+			verbatim("tunnelMode", string(req.TunnelMode))
+			verbatim("sourceCleanup", string(req.SourceCleanup))
 			if v, ok := spec["downtimeMS"].(float64); ok && req.DowntimeMS != int(v) {
 				// JSON numbers decode as float64 here; production's
 				// dynamic client yields int64. Only require threading
