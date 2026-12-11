@@ -238,11 +238,22 @@ func handleAdmit(w http.ResponseWriter, r *http.Request, rec *controller.Reconci
 			return
 		}
 	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, 3<<20))
+	const maxAdmissionBodyBytes = 3 << 20
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxAdmissionBodyBytes+1))
 	if err != nil {
 		webhookFailOpenTotal.Add(1)
 		slog.Warn("Admission webhook failing open: cannot read request body", "error", err)
 		writeAdmissionAllow(w, types.UID(""), fmt.Sprintf("read body: %v", err))
+		return
+	}
+	if len(body) > maxAdmissionBodyBytes {
+		// LimitReader alone would silently truncate the AdmissionReview and
+		// the decode below would misreport an oversized body as malformed
+		// JSON. Naming the limit keeps the fail-open observable for what it
+		// is; the response is still Allowed (failurePolicy=Ignore).
+		webhookFailOpenTotal.Add(1)
+		slog.Warn("Admission webhook failing open: request body too large", "limit", maxAdmissionBodyBytes)
+		writeAdmissionAllow(w, types.UID(""), "request body too large")
 		return
 	}
 	var review admissionv1.AdmissionReview

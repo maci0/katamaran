@@ -2,6 +2,7 @@ package dashboard
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -196,6 +197,36 @@ func TestHandlePingStart_RepeatedTargetRejected(t *testing.T) {
 				t.Fatalf("error should name the target, got %s", w.Body.String())
 			}
 		})
+	}
+}
+
+// TestHandleMigrateStop_NoRunningMigrationReportsNoID pins the sibling
+// contract with /api/ping/stop: when nothing was running, the stop response
+// names no running resource. loadgen_type is "" in that case (resetLoadgen
+// clears it); migration_id must likewise be "" rather than the ID of the
+// last completed migration, which reads as if that migration were the one
+// just stopped.
+func TestHandleMigrateStop_NoRunningMigrationReportsNoID(t *testing.T) {
+	t.Parallel()
+	app := &App{}
+	app.migrationMutex.Lock()
+	app.migrationID = "last-completed"
+	app.migrationMutex.Unlock()
+	req := httptest.NewRequest(http.MethodPost, "/api/migrate/stop", nil)
+	w := httptest.NewRecorder()
+	app.handleMigrateStop(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %v (%s)", w.Code, w.Body.String())
+	}
+	var resp map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v (body=%s)", err, w.Body.String())
+	}
+	if resp["stopped"] != false {
+		t.Fatalf("stopped = %v, want false (nothing was running)", resp["stopped"])
+	}
+	if resp["migration_id"] != "" {
+		t.Fatalf("migration_id = %v, want \"\" when nothing is running", resp["migration_id"])
 	}
 }
 

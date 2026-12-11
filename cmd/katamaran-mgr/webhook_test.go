@@ -235,6 +235,33 @@ func TestHandleAdmit_UnsupportedContentTypeFailsOpen(t *testing.T) {
 	}
 }
 
+// A body larger than the read cap must fail open naming the size limit, not
+// as a JSON decode error: LimitReader alone would silently truncate the
+// AdmissionReview and the log/response would blame malformed JSON for what
+// is an oversized request. The apiserver contract still requires HTTP 200 +
+// Allowed (failurePolicy=Ignore), so the distinction is in the message.
+func TestHandleAdmit_OversizedBodyFailsOpenNamingLimit(t *testing.T) {
+	t.Parallel()
+	uid := strings.Repeat("u", 3<<20+1024)
+	body := admissionReviewWithPod(t, uid, corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: "p"},
+	})
+	before := webhookFailOpenTotal.Value()
+	res, code := postAdmit(t, body)
+	if code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (webhook must always answer)", code)
+	}
+	if res.Response == nil || !res.Response.Allowed {
+		t.Fatalf("response = %+v, want Allowed=true fail-open", res.Response)
+	}
+	if res.Response.Result == nil || !strings.Contains(res.Response.Result.Message, "too large") {
+		t.Fatalf("result = %+v, want message naming the body size limit", res.Response.Result)
+	}
+	if delta := webhookFailOpenTotal.Value() - before; delta < 1 {
+		t.Fatalf("webhookFailOpenTotal delta = %d, want >= 1", delta)
+	}
+}
+
 // Every admission (allowed, denied, or fail-open) must land in the duration
 // buckets: a slow check approaching the apiserver's 5s webhook timeout is
 // otherwise invisible until it turns into silent fail-opens.

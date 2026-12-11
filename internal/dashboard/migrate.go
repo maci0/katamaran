@@ -642,6 +642,12 @@ func (a *App) handleMigrateStop(w http.ResponseWriter, r *http.Request) {
 	a.migrationMutex.Lock()
 	wasRunning := a.migrationCancel != nil
 	migrationID := a.migrationID
+	// Like loadgen stop's loadgen_type ("" when nothing runs), the response
+	// names no migration when none is running: echoing the last completed
+	// migration's ID would read as if that migration were just stopped.
+	if !wasRunning {
+		migrationID = ""
+	}
 	orch := a.orch
 	orchID := a.orchMigrationID
 	if wasRunning {
