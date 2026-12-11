@@ -273,7 +273,6 @@ func main() {
 		fail(fmt.Errorf("creating socket directory %s: %w", socketDir, err))
 	}
 
-	// Remove a stale socket file from a previous run.
 	if err := os.Remove(*listen); err != nil && !os.IsNotExist(err) {
 		fail(fmt.Errorf("removing stale socket %s: %w", *listen, err))
 	}

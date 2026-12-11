@@ -362,7 +362,6 @@ func TestValidFormValue(t *testing.T) {
 			t.Errorf("validFormValue(%q) = true, want false", v)
 		}
 	}
-	// Value at exactly the limit should be accepted.
 	if !validFormValue(strings.Repeat("a", orchestrator.MaxSafeArgValueLen)) {
 		t.Error("validFormValue at orchestrator.MaxSafeArgValueLen should be accepted")
 	}
@@ -398,7 +397,6 @@ func TestHandleMigrate_DowntimeInjection(t *testing.T) {
 			if w.Code != http.StatusBadRequest {
 				t.Errorf("downtime=%q: got status %d, want 400", payload, w.Code)
 			}
-			// Ensure no migration was started.
 			app.migrationMutex.Lock()
 			started := app.isMigrating
 			app.migrationMutex.Unlock()
@@ -1030,7 +1028,6 @@ func TestHandlePingStart_StripsPort(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/ping?target=192.0.2.1:8080", nil)
 	w := httptest.NewRecorder()
 	app.handlePingStart(w, req)
-	// Should accept host:port and start successfully (port is stripped for ping).
 	if w.Code != http.StatusAccepted {
 		t.Fatalf("expected 202 for target with port, got %v", w.Code)
 	}
@@ -1054,7 +1051,6 @@ func TestHandlePingStart_AlreadyRunning(t *testing.T) {
 		t.Fatalf("first start: expected 202, got %v", w.Code)
 	}
 
-	// Second start should be rejected.
 	req2 := httptest.NewRequest(http.MethodPost, "/api/ping?target=192.0.2.1", nil)
 	w2 := httptest.NewRecorder()
 	app.handlePingStart(w2, req2)
@@ -1136,7 +1132,6 @@ func TestHandleHTTPStart_AlreadyRunning(t *testing.T) {
 		t.Fatalf("first start: expected 202, got %v", w.Code)
 	}
 
-	// Second start should be rejected.
 	req2 := httptest.NewRequest(http.MethodPost, "/api/httpgen?target=192.0.2.1", nil)
 	w2 := httptest.NewRecorder()
 	app.handleHTTPStart(w2, req2)
@@ -2756,7 +2751,6 @@ func TestHandleReadyz_ApiserverUnreachable(t *testing.T) {
 func TestHandleMigrateStop_WithRunningMigration(t *testing.T) {
 	t.Parallel()
 	app := &App{orch: slowOrchestrator(t)}
-	// Start a migration so there's something to stop.
 	form := validMigrateForm()
 	req := httptest.NewRequest(http.MethodPost, "/api/migrate", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -2766,7 +2760,6 @@ func TestHandleMigrateStop_WithRunningMigration(t *testing.T) {
 		t.Fatalf("start migration: expected 202, got %v", w.Code)
 	}
 
-	// Now stop it.
 	stopReq := httptest.NewRequest(http.MethodPost, "/api/migrate/stop", nil)
 	stopW := httptest.NewRecorder()
 	app.handleMigrateStop(stopW, stopReq)
@@ -2810,7 +2803,6 @@ func TestHandleMigrateStop_CallsOrchestratorStop(t *testing.T) {
 	t.Parallel()
 	orch := slowOrchestrator(t)
 	app := &App{orch: orch}
-	// Start a migration so there's something to stop.
 	form := validMigrateForm()
 	req := httptest.NewRequest(http.MethodPost, "/api/migrate", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -2821,7 +2813,6 @@ func TestHandleMigrateStop_CallsOrchestratorStop(t *testing.T) {
 	}
 	waitForOrchMigrationID(t, app)
 
-	// Now stop it.
 	stopReq := httptest.NewRequest(http.MethodPost, "/api/migrate/stop", nil)
 	stopW := httptest.NewRecorder()
 	app.handleMigrateStop(stopW, stopReq)
@@ -2853,7 +2844,6 @@ func TestGenerateID(t *testing.T) {
 		}
 	}
 
-	// IDs should be unique.
 	id2 := generateID()
 	if id == id2 {
 		t.Fatalf("expected unique IDs, got %q twice", id)
@@ -2862,12 +2852,10 @@ func TestGenerateID(t *testing.T) {
 
 func TestRequestIDFromContext(t *testing.T) {
 	t.Parallel()
-	// Empty context returns empty string.
 	if got := requestIDFromContext(context.Background()); got != "" {
 		t.Fatalf("expected empty string from empty context, got %q", got)
 	}
 
-	// Context with request ID returns it.
 	ctx := context.WithValue(context.Background(), requestIDKey, "test-id-123")
 	if got := requestIDFromContext(ctx); got != "test-id-123" {
 		t.Fatalf("expected %q, got %q", "test-id-123", got)

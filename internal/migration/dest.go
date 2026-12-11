@@ -130,7 +130,7 @@ func RunDestination(ctx context.Context, cfg DestConfig) (retErr error) {
 		"drive_ids", cfg.DriveIDs,
 	)
 
-	// Step 1: Install sch_plug qdisc in pass-through mode.
+	// Install sch_plug qdisc in pass-through mode.
 	qdiscInstalled := false
 	tapIface := cfg.TapIface
 	tapNetns := cfg.TapNetns
@@ -188,7 +188,7 @@ func RunDestination(ctx context.Context, cfg DestConfig) (retErr error) {
 		}
 	}()
 
-	// Step 2: Configure migration capabilities and open incoming listener.
+	// Configure migration capabilities and open incoming listener.
 	// Capabilities must match the source's; otherwise the migration handshake
 	// fails with "Failed to peek at channel" or similar magic-mismatch errors.
 	caps := migrationCapabilities(cfg.MultifdChannels)
@@ -218,7 +218,7 @@ func RunDestination(ctx context.Context, cfg DestConfig) (retErr error) {
 
 	nbdStarted := false
 	if !cfg.SharedStorage {
-		// Step 3: Start NBD server to receive storage mirroring from the source.
+		// Start NBD server to receive storage mirroring from the source.
 		slog.Info("Starting NBD server for storage migration", "drives", len(cfg.DriveIDs))
 		if _, err := client.Execute(ctx, "nbd-server-stop", nil); err != nil {
 			slog.Debug("Pre-clearing NBD server (expected if none exists)", "error", err)
@@ -261,7 +261,7 @@ func RunDestination(ctx context.Context, cfg DestConfig) (retErr error) {
 		slog.Info("Shared storage mode: skipping NBD server setup")
 	}
 
-	// Step 4: Plug the network queue to begin catching in-flight packets.
+	// Plug the network queue to begin catching in-flight packets.
 	//
 	// In a production orchestrator, this would be triggered via an RPC callback
 	// when the source emits its STOP event. In this standalone tool, we plug
@@ -273,7 +273,7 @@ func RunDestination(ctx context.Context, cfg DestConfig) (retErr error) {
 		slog.Info("Network queue plugged. Buffering in-flight packets", "tap_iface", tapIface)
 	}
 
-	// Step 5: Wait for the destination VM to resume. The wait budget
+	// Wait for the destination VM to resume. The wait budget
 	// (resumeWaitTimeout) covers the source's full storage-sync + RAM
 	// phase budgets, so large migrations are never aborted from this end;
 	// the source's own timeouts remain the stall detector.
@@ -287,7 +287,7 @@ func RunDestination(ctx context.Context, cfg DestConfig) (retErr error) {
 		slog.Info("VM resumed")
 	}
 
-	// Step 6: Unplug the queue, flushing all buffered packets into the now-running VM.
+	// Unplug the queue, flushing all buffered packets into the now-running VM.
 	// Only disarm the deferred cleanup if the unplug succeeds. If it fails,
 	// the qdisc is still in "plugged" state and the deferred cleanup must
 	// remove it so the VM's network isn't left permanently blocked.
@@ -302,7 +302,7 @@ func RunDestination(ctx context.Context, cfg DestConfig) (retErr error) {
 	}
 
 	if !cfg.SharedStorage {
-		// Step 7: Stop the NBD server (storage migration is complete).
+		// Stop the NBD server (storage migration is complete).
 		// Disarm the deferred cleanup only if the explicit stop succeeds;
 		// on failure the deferred nbd-server-stop below retries against
 		// the still-armed guard so a writable NBD export is not left
@@ -317,7 +317,7 @@ func RunDestination(ctx context.Context, cfg DestConfig) (retErr error) {
 		}
 	}
 
-	// Step 8: Broadcast Gratuitous ARP via QEMU's announce-self command.
+	// Broadcast Gratuitous ARP via QEMU's announce-self command.
 	// Unlike host-side arping (which sends the host tap MAC), announce-self
 	// emits GARP/RARP from the guest's actual MAC address on all NICs,
 	// ensuring switches learn the correct port-to-MAC binding.

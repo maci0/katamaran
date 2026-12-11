@@ -21,7 +21,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"flag"
@@ -483,9 +482,4 @@ func setLeaderLabel(ctx context.Context, kube kubernetes.Interface, namespace, p
 func fail(err error) {
 	fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 	exitCLI(1)
-}
-
-// writeProgressMetrics forwards to mgr.WriteProgressMetrics (the /metrics exposition); kept as cmd seam the unicode test pins.
-func writeProgressMetrics(buf *bytes.Buffer, snap map[string]controller.MigrationProgressEntry) {
-	mgr.WriteProgressMetrics(buf, snap)
 }
