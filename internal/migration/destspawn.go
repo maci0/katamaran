@@ -391,6 +391,19 @@ func transformCmdline(args []string, rw cmdlineRewrite) (binary string, qemuArgs
 	}
 	for i := 1; i < len(args); i++ {
 		a := args[i]
+		// QEMU's option parser accepts a leading "--" as an alias for "-"
+		// (getopt_long style: --drive ≡ -drive, --qmp ≡ -qmp, --plugin ≡
+		// -plugin). The exact-match switch below keys on the single-dash
+		// spelling, so a captured "--qmp tcp:..." / "--monitor ..." /
+		// "--incoming ..." / "--vnc ..." / "--plugin ..." would fall
+		// through unsanitized and re-bind a capture-chosen endpoint (or
+		// load a host library) on the dest host. Fold "--name" to "-name"
+		// at loop entry: emitted argv then carries only the spelling the
+		// switch vetted. A bare "--" (end-of-options marker, no name)
+		// passes through untouched.
+		if opt, ok := strings.CutPrefix(a, "--"); ok && opt != "" {
+			a = "-" + opt
+		}
 		switch a {
 		case "-daemonize":
 			continue

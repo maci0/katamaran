@@ -58,15 +58,22 @@ var blockedMetadataIPs = []net.IP{
 
 // blockedTargetCIDRs covers ranges SSRF screening must reject that
 // net.IP's IsLoopback/IsLinkLocal do not: RFC 6598 CGNAT 100.64.0.0/10
-// (Alibaba metadata at 100.100.100.200 lives here) and 64:ff9b:1::/48
-// local-use NAT64 (embeds an IPv4 an attacker can point at metadata).
+// (Alibaba metadata at 100.100.100.200 lives here), 0.0.0.0/8 "this host
+// on this network" (IsUnspecified matches only 0.0.0.0 itself, but a
+// connect() to any 0.x.x.x routes to loopback on Linux, so 0.0.0.1 would
+// otherwise reach the same services as 127.0.0.1), and both NAT64
+// prefixes (64:ff9b:1::/48 local-use and the RFC 6052 well-known
+// 64:ff9b::/96; each embeds an IPv4 in its low 32 bits an attacker can
+// point at metadata, e.g. 64:ff9b::a9fe:a9fe for 169.254.169.254).
 // RFC1918/ULA targets remain allowed: the loadgen's purpose is pinging
 // cluster-internal dest IPs, and the endpoint is documented as reachable
 // only from the pod network / port-forward (THREAT_MODEL T3 records the
 // residual risk; blocking private space would break the feature without
 // closing unauthenticated access to the migrate API itself).
 var blockedTargetCIDRs = []string{
+	"0.0.0.0/8",      // "this host on this network" (routes to loopback)
 	"100.64.0.0/10",  // CGNAT (RFC6598); Alibaba metadata lives here
+	"64:ff9b::/96",   // well-known NAT64 (embeds IPv4 in low 32 bits)
 	"64:ff9b:1::/48", // local-use NAT64 (embeds private IPv4)
 }
 

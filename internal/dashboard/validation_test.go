@@ -40,6 +40,14 @@ func TestBlockedTargetIP(t *testing.T) {
 		{"::ffff:100.100.100.200", true}, // IPv4-mapped Alibaba metadata (CGNAT)
 		{"64:ff9b:1::1", true},           // local-use NAT64 /48
 		{"64:ff9b:2::1", false},          // just outside local-use NAT64 /48
+		{"0.0.0.1", true},                // 0.0.0.0/8 routes to loopback on Linux
+		{"0.1.2.3", true},                // 0.0.0.0/8, not just 0.0.0.0 itself
+		{"0.255.255.255", true},          // 0.0.0.0/8 upper edge
+		{"1.0.0.1", false},               // just above 0.0.0.0/8
+		{"64:ff9b::a9fe:a9fe", true},     // well-known NAT64 embedding 169.254.169.254
+		{"64:ff9b::7f00:1", true},        // well-known NAT64 embedding 127.0.0.1
+		{"64:ff9b::101:101", true},       // well-known NAT64 embedding 1.1.1.1 (blanket /96)
+		{"64:ff9c::a9fe:a9fe", false},    // just outside well-known NAT64 /96
 		{"::ffff:10.244.1.5", false},     // IPv4-mapped routable must stay allowed
 		{"10.244.1.5", false},            // routable unicast must stay allowed
 		{"192.0.2.1", false},             // documentation range, allowed
