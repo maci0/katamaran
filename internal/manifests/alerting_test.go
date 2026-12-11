@@ -35,6 +35,10 @@ func TestPrometheusRulesAlertOnEmittedSeries(t *testing.T) {
 		"dashboard_migration_watch_lost_total",
 		"dashboard_migration_worker_panics_total",
 		"katamaran_webhook_fail_open_total",
+		// The by-reason split is named in the fail-open alert's
+		// description as the first pivot (panic vs apiserver-side
+		// decode/body failures); keep the alert mentioning it.
+		"katamaran_webhook_fail_open_by_reason_total",
 		// The webhook latency histogram's top bucket is the only signal
 		// that admissions are approaching the apiserver's 5s timeout:
 		// past the deadline the call fails open without incrementing

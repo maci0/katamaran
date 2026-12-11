@@ -1726,10 +1726,10 @@ var spawnDetachedProcess = func(name string, args []string) (int64, error) {
 		stderr.flush()
 		elapsed := migrationNow().Sub(start).Round(time.Millisecond)
 		if err != nil {
-			slog.Warn("child process exited with error", "process", name, "pid", cmd.Process.Pid, "elapsed", elapsed, "error", err)
+			slog.Warn("child process exited with error", "process", name, "pid", cmd.Process.Pid, "duration_ms", logging.DurationMS(elapsed), "error", err)
 			return
 		}
-		slog.Info("child process exited", "process", name, "pid", cmd.Process.Pid, "elapsed", elapsed)
+		slog.Info("child process exited", "process", name, "pid", cmd.Process.Pid, "duration_ms", logging.DurationMS(elapsed))
 	}()
 	return pid, nil
 }

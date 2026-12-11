@@ -714,8 +714,11 @@ func TestReconciler_DispatchCompletionLog(t *testing.T) {
 			if entry["level"] != tc.level || entry["migration"] == nil || entry["final_phase"] != string(tc.phase) {
 				t.Errorf("completion context = %v", entry)
 			}
-			if elapsed, ok := entry["elapsed"].(float64); !ok || elapsed <= 0 {
-				t.Errorf("missing positive elapsed duration: %v", entry)
+			if durationMS, ok := entry["duration_ms"].(float64); !ok || durationMS < 0 {
+				t.Errorf("missing duration_ms: %v", entry)
+			}
+			if _, stale := entry["elapsed"]; stale {
+				t.Errorf("stale elapsed field (canonical key is duration_ms): %v", entry)
 			}
 			if tc.wantErr != "" && entry["error"] != tc.wantErr {
 				t.Errorf("error = %v, want %q", entry["error"], tc.wantErr)

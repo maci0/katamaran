@@ -191,6 +191,7 @@ func ServePrometheusMetrics(w http.ResponseWriter, _ *http.Request) {
 	writeLabeledExpvarMap(w, "katamaran_webhook_duration_ms_bucket_total", "Admission webhook request duration bucket counts.", "bucket", "katamaran_webhook_duration_ms_buckets")
 	writeLabeledExpvarMap(w, "katamaran_migrations_duration_ms_bucket_total", "Completed migration duration bucket counts.", "bucket", "katamaran_migrations_duration_ms_buckets")
 	writeLabeledExpvarMap(w, "katamaran_migrations_results_total", "Completed migrations by outcome.", "outcome", "katamaran_migrations_results_by_outcome")
+	writeLabeledExpvarMap(w, "katamaran_webhook_fail_open_by_reason_total", "Admission webhook fail-opens by reason (panic, content_type, read_body, body_too_large, decode_review, no_request, decode_pod).", "reason", "katamaran_webhook_fail_open_by_reason")
 
 	WriteProgressMetrics(w, controller.MigrationProgressSnapshot())
 }

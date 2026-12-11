@@ -437,9 +437,9 @@ func (c *Client) execute(ctx context.Context, cmd string, args Args) (json.RawMe
 
 		elapsed := c.clockOrReal().Sub(cmdStart)
 		if elapsed >= slowCommandThreshold {
-			slog.Warn("Slow QMP command", "cmd", cmd, "socket", c.socket, "elapsed", elapsed.Round(time.Millisecond))
+			slog.Warn("Slow QMP command", "cmd", cmd, "socket", c.socket, "duration_ms", logging.DurationMS(elapsed))
 		} else {
-			slog.Debug("QMP command completed", "cmd", cmd, "socket", c.socket, "elapsed", elapsed.Round(time.Millisecond))
+			slog.Debug("QMP command completed", "cmd", cmd, "socket", c.socket, "duration_ms", logging.DurationMS(elapsed))
 		}
 		return resp.Return, nil
 	}

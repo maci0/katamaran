@@ -645,23 +645,30 @@ func (a *App) runOrchestrator(ctx context.Context, cancel context.CancelFunc, or
 			terminalErr = u.Error
 		}
 	}
-	elapsed := a.clockOrReal().Sub(start).Round(time.Millisecond)
+	// Canonical correlation fields, matching the controller's finished
+	// line and the Job pods' logs: migration_id (plus the dashboard's
+	// own request_id, bound into logger above) is the join key every
+	// collector indexes, so the dashboard-to-pod pivot is a plain
+	// migration_id filter. orchestrator_id stays as the dashboard-local
+	// name for the same value — existing alert guidance names it — but
+	// it is no longer the only spelling of the join key.
+	durationMS := logging.DurationMS(a.clockOrReal().Sub(start))
 	switch terminal {
 	case orchestrator.PhaseSucceeded:
 		a.setMigrationResult("success", "")
-		logger.Info("Migration finished", "outcome", "success", "orchestrator_id", string(id), "elapsed", elapsed)
+		logger.Info("Migration finished", "outcome", "success", "migration_id", string(id), "orchestrator_id", string(id), "duration_ms", durationMS)
 	case orchestrator.PhaseFailed:
 		msg := "migration failed"
 		if terminalErr != nil {
 			msg = terminalErr.Error()
 		}
 		a.setMigrationResult("error", msg)
-		logger.Error("Migration finished", "outcome", "error", "orchestrator_id", string(id), "elapsed", elapsed, "error", msg)
+		logger.Error("Migration finished", "outcome", "error", "migration_id", string(id), "orchestrator_id", string(id), "duration_ms", durationMS, "error", msg)
 	default:
 		msg := "watch closed without terminal status"
 		dashboardMigrationWatchLostTotal.Add(1)
 		a.setMigrationResult("error", msg)
-		logger.Error("Migration finished", "outcome", "error", "orchestrator_id", string(id), "elapsed", elapsed, "error", msg)
+		logger.Error("Migration finished", "outcome", "error", "migration_id", string(id), "orchestrator_id", string(id), "duration_ms", durationMS, "error", msg)
 	}
 }
 

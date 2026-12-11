@@ -6,16 +6,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/maci0/katamaran/internal/migcontract"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/maci0/katamaran/internal/adopt"
+	"github.com/maci0/katamaran/internal/logging"
+	"github.com/maci0/katamaran/internal/migcontract"
 	"github.com/maci0/katamaran/internal/migrationmeta"
 	"github.com/maci0/katamaran/internal/qmp"
 	"github.com/maci0/katamaran/internal/sandboxpersist"
@@ -147,7 +147,7 @@ func RunDestination(ctx context.Context, cfg DestConfig) (retErr error) {
 	destStart := migrationNow()
 	defer func() {
 		if retErr != nil {
-			slog.Error("Destination setup failed", "error", retErr, "elapsed", migrationNow().Sub(destStart).Round(time.Millisecond))
+			slog.Error("Destination setup failed", "error", retErr, "duration_ms", logging.DurationMS(migrationNow().Sub(destStart)))
 		}
 	}()
 
@@ -375,7 +375,7 @@ func RunDestination(ctx context.Context, cfg DestConfig) (retErr error) {
 		slog.Info("GARP announce-self scheduled", "rounds", garpRounds)
 	}
 
-	slog.Info("Destination setup complete", "elapsed", migrationNow().Sub(destStart).Round(time.Millisecond))
+	slog.Info("Destination setup complete", "duration_ms", logging.DurationMS(migrationNow().Sub(destStart)))
 
 	// Best-effort: write migration-meta.json so the factory server can
 	// adopt this VM. Failures are logged but never fail the migration.

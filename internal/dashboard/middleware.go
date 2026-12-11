@@ -10,6 +10,8 @@ import (
 	"runtime/debug"
 	"strings"
 	"time"
+
+	"github.com/maci0/katamaran/internal/logging"
 )
 
 // contextKey is an unexported type for context keys in this package,
@@ -174,7 +176,7 @@ func requestLoggerWithClock(next http.Handler, clock func() time.Time, newID fun
 		if r.URL.RawQuery != "" {
 			attrs = append(attrs, "has_query", true)
 		}
-		attrs = append(attrs, "status", rw.status, "elapsed", duration.Round(time.Millisecond), "bytes_out", rw.bytesOut, "content_length", r.ContentLength, "remote_addr", r.RemoteAddr, "request_id", reqID)
+		attrs = append(attrs, "status", rw.status, "duration_ms", logging.DurationMS(duration), "bytes_out", rw.bytesOut, "content_length", r.ContentLength, "remote_addr", r.RemoteAddr, "request_id", reqID)
 		if slow || failed {
 			slog.Warn("Slow or failed HTTP request", attrs...)
 		} else {

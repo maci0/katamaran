@@ -357,7 +357,7 @@ func RunSource(ctx context.Context, cfg SourceConfig) error {
 		if err = waitForStorageSync(ctx, client, mirrorJobIDs...); err != nil {
 			return fmt.Errorf("storage sync failed after %s: %w", migrationNow().Sub(storageSyncStart).Round(time.Millisecond), err)
 		}
-		slog.Info("All storage mirrors synchronized", "drives", len(mirrorJobIDs), "elapsed", migrationNow().Sub(storageSyncStart).Round(time.Millisecond))
+		slog.Info("All storage mirrors synchronized", "drives", len(mirrorJobIDs), "duration_ms", logging.DurationMS(migrationNow().Sub(storageSyncStart)))
 	} else {
 		slog.Info("Shared storage mode: skipping drive-mirror")
 	}
@@ -523,11 +523,11 @@ func RunSource(ctx context.Context, cfg SourceConfig) error {
 	}
 
 	if migrationErr != nil {
-		slog.Error("Migration failed", "error", migrationErr, "elapsed", migrationNow().Sub(migrationStart).Round(time.Millisecond))
+		slog.Error("Migration failed", "error", migrationErr, "duration_ms", logging.DurationMS(migrationNow().Sub(migrationStart)))
 		return migrationErr
 	}
 
-	slog.Info("Source cleanup complete. Migration succeeded", "elapsed", migrationNow().Sub(migrationStart).Round(time.Millisecond))
+	slog.Info("Source cleanup complete. Migration succeeded", "duration_ms", logging.DurationMS(migrationNow().Sub(migrationStart)))
 	return nil
 }
 
@@ -810,13 +810,13 @@ func waitForStorageSync(ctx context.Context, client *qmp.Client, jobIDs ...strin
 			// minutes to hours. Name the drives it was waiting on, or the
 			// log cannot say what the aborted sync was doing.
 			slog.Error("Storage sync aborted: query-block-jobs failed",
-				"job_ids", jobIDs, "elapsed", migrationNow().Sub(syncStart).Round(time.Second), "error", err)
+				"job_ids", jobIDs, "duration_ms", logging.DurationMS(migrationNow().Sub(syncStart)), "error", err)
 			return fmt.Errorf("querying block jobs: %w", err)
 		}
 		var jobs []qmp.BlockJobInfo
 		if err = json.Unmarshal(raw, &jobs); err != nil {
 			slog.Error("Storage sync aborted: cannot decode query-block-jobs response",
-				"job_ids", jobIDs, "elapsed", migrationNow().Sub(syncStart).Round(time.Second), "error", err)
+				"job_ids", jobIDs, "duration_ms", logging.DurationMS(migrationNow().Sub(syncStart)), "error", err)
 			return fmt.Errorf("unmarshaling block jobs: %w", err)
 		}
 		jobsByID := make(map[string]*qmp.BlockJobInfo, len(jobs))

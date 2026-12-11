@@ -163,6 +163,11 @@ type Server struct {
 	vmConfig                  []byte // JSON-serialized VMConfig for Config() RPC
 	agentConfig               []byte // JSON-serialized AgentConfig for Config() RPC
 	vmConfigUnavailableLogged bool
+	// emptyQueueLogged is the one-shot guard for the empty-queue Warn
+	// (same shape as vmConfigUnavailableLogged): with vm_cache_number=1
+	// every fresh sandbox calls GetBaseVM, so a per-call Warn buries the
+	// adoption-miss signal this line exists for. Reset on the next offer.
+	emptyQueueLogged bool
 
 	// clock stamps offered entries and drives queuedVMTTL expiry in
 	// OfferVM/GetBaseVM/Status. Production uses time.Now (see NewServer);
@@ -252,6 +257,7 @@ func (s *Server) offerVM(state MigrationState, sourcePath string) {
 				}
 				s.queue[i] = queuedVM{state: state, offered: now, sourcePath: path}
 				depth := len(s.queue)
+				s.emptyQueueLogged = false
 				s.mu.Unlock()
 				s.logExpired(dropped)
 				fOffered.Add(1)
@@ -269,6 +275,7 @@ func (s *Server) offerVM(state MigrationState, sourcePath string) {
 	}
 	s.queue = append(s.queue, queuedVM{state: state, offered: now, sourcePath: sourcePath})
 	depth := len(s.queue)
+	s.emptyQueueLogged = false
 	s.mu.Unlock()
 	s.logExpired(dropped)
 	// Logging happens after unlocking: slog writes to stderr, and a slow
@@ -427,16 +434,25 @@ func (s *Server) GetBaseVM(ctx context.Context, _ *emptypb.Empty) (*cachepb.Grpc
 	}
 	dropped := s.expiryLocked(s.clockOrReal())
 	if len(s.queue) == 0 {
+		shouldLog := !s.emptyQueueLogged
+		s.emptyQueueLogged = true
 		s.mu.Unlock()
 		s.logExpired(dropped)
 		fEmptyQueue.Add(1)
-		// Log empty-queue serves: kata-shim cold-creates silently, so
-		// without this line an adoption that missed the queue (watcher
-		// lag, expired offer) is indistinguishable from a healthy
-		// no-migration request in the factory log.
-		slog.Warn("Factory VM queue empty; shim will cold-create", "queue_depth", 0)
+		// First empty serve since the last offer logs at Warn: kata-shim
+		// cold-creates silently, so without this line an adoption that
+		// missed the queue (watcher lag, expired offer) is
+		// indistinguishable from a healthy no-migration request. Later
+		// empties are counted (fEmptyQueue, periodic counters line) but
+		// not logged: with vm_cache_number=1 every sandbox calls here,
+		// and a per-call Warn would bury real signal. One Warn per
+		// offer-epoch preserves the pivot without the noise.
+		if shouldLog {
+			slog.Warn("Factory VM queue empty; shim will cold-create", "queue_depth", 0)
+		}
 		return nil, status.Error(codes.Unavailable, "no migrated VM available; shim should cold-create")
 	}
+	s.emptyQueueLogged = false
 	state := s.queue[0].state
 	s.queue[0] = queuedVM{}
 	s.queue = s.queue[1:]

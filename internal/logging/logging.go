@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"strings"
+	"time"
 )
 
 // AsciiLower folds ASCII A-Z to a-z, leaving all other bytes untouched.
@@ -56,6 +57,23 @@ func TransientLevel(consecutive int) slog.Level {
 		return slog.LevelWarn
 	}
 	return slog.LevelDebug
+}
+
+// DurationMS returns d as whole milliseconds, floored at 0, for the
+// canonical "duration_ms" log field. Every duration attr in the tree
+// uses this field and unit: the same wall-clock span otherwise arrives
+// as "elapsed" rounded to ms in one binary, to whole seconds in another
+// (source.go storage sync), and to microseconds in the controller —
+// three units under one key that no log query can compare. Milliseconds
+// match the metric names (*_duration_ms_total) an operator pivots from,
+// so a log line and its histogram bucket share a unit. Negative spans
+// (clock step between stamps) clamp to 0, matching the record*Duration
+// metric guards.
+func DurationMS(d time.Duration) int64 {
+	if d < 0 {
+		return 0
+	}
+	return d.Milliseconds()
 }
 
 // canonicalAttrs rewrites the built-in attribute names to the names
