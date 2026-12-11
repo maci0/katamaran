@@ -373,10 +373,18 @@ func readProcCmdline(path string, buf *[]byte) ([]byte, error) {
 	}
 }
 
+// netnsProbeTimeout bounds one nsenter probe. resolveSandbox probes
+// every candidate PID, and a hung nsenter/ip child would otherwise pin
+// its goroutine and pipe FDs (and the child itself) for the life of the
+// source process; CommandContext kills it at the deadline.
+const netnsProbeTimeout = 10 * time.Second
+
 // netnsHasIPViaNsenter is the seam for tests: it reports whether pid's
 // network namespace carries ip by running `nsenter -t <pid> -n ip addr`.
 var netnsHasIPViaNsenter = func(pid int, ip string) (bool, error) {
-	out, err := exec.Command("nsenter", "-t", strconv.Itoa(pid), "-n", "ip", "-brief", "addr").Output()
+	probeCtx, cancel := context.WithTimeout(context.Background(), netnsProbeTimeout)
+	defer cancel()
+	out, err := exec.CommandContext(probeCtx, "nsenter", "-t", strconv.Itoa(pid), "-n", "ip", "-brief", "addr").Output()
 	if err != nil {
 		return false, fmt.Errorf("nsenter -t %d -n ip addr: %w", pid, err)
 	}
