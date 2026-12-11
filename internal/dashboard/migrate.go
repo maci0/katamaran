@@ -708,7 +708,13 @@ func (a *App) setMigrationResult(result, errMsg string) {
 	// interval (clock step) likewise clamps to 0.
 	var durationMS int64
 	startedAt := a.migrationStart
-	if startedAt.IsZero() || startedAt.After(completedAt) {
+	// The clamp test is Sub-based, not After: After compares wall-clock
+	// readings and ignores the monotonic clock both stamps carry, so a
+	// forward wall step mid-migration would clamp a healthy elapsed
+	// interval to zero (and rewrite StartedAt to CompletedAt) even
+	// though the monotonic duration is positive. Sub uses the monotonic
+	// readings, so only a genuinely negative interval clamps.
+	if startedAt.IsZero() || completedAt.Sub(startedAt) < 0 {
 		startedAt = completedAt
 	} else {
 		durationMS = completedAt.Sub(startedAt).Milliseconds()

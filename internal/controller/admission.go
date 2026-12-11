@@ -23,7 +23,17 @@ import (
 // indefinitely.
 type pendingAdoption struct {
 	migrationID string
-	expiresAt   time.Time
+	// markedAt is the in-process monotonic reading at Mark time; expiry
+	// is measured as now.Sub(markedAt), never now.After(markedAt+TTL):
+	// After/Before compare wall-clock readings and ignore the monotonic
+	// clock, so an NTP step or manual clock change would expire the
+	// entry early (a forward step lets the RS spawn a cold replacement
+	// mid-adoption) or extend it by the step size (a backward step).
+	// Sub uses the monotonic reading when both stamps carry one, which
+	// production time.Now readings do; scripted replay clocks return
+	// wall-only stamps on both sides, where Sub is still the correct
+	// difference.
+	markedAt time.Time
 }
 
 // pendingAdoptionTTL bounds how long a pending-adoption entry blocks
@@ -73,13 +83,13 @@ func (p *pendingAdoptionRegistry) Mark(uid types.UID, migrationID string) {
 	// reconciler that Marks and then crashes would otherwise leak forever.
 	now := p.now()
 	for k, e := range p.entries {
-		if now.After(e.expiresAt) {
+		if now.Sub(e.markedAt) > pendingAdoptionTTL {
 			delete(p.entries, k)
 		}
 	}
 	p.entries[uid] = pendingAdoption{
 		migrationID: migrationID,
-		expiresAt:   now.Add(pendingAdoptionTTL),
+		markedAt:    now,
 	}
 }
 
@@ -96,7 +106,9 @@ func (p *pendingAdoptionRegistry) MigrationFor(uid types.UID) string {
 	if !ok {
 		return ""
 	}
-	if p.now().After(e.expiresAt) {
+	// Live at exactly the TTL, lapsed after it: Sub keeps the same
+	// strict boundary the old After(expiresAt) check had.
+	if p.now().Sub(e.markedAt) > pendingAdoptionTTL {
 		delete(p.entries, uid)
 		return ""
 	}

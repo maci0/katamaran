@@ -18,14 +18,37 @@ func TestPendingAdoption_MarkAndExpire(t *testing.T) {
 	if got := reg.MigrationFor(uid); got != "mig-abc" {
 		t.Fatalf("MigrationFor = %q, want mig-abc", got)
 	}
-	// Force-expire by rewinding the entry's expiresAt.
+	// Force-expire by rewinding the entry's markedAt.
 	reg.mu.Lock()
 	e := reg.entries[uid]
-	e.expiresAt = time.Now().Add(-time.Second)
+	e.markedAt = time.Now().Add(-pendingAdoptionTTL - time.Second)
 	reg.entries[uid] = e
 	reg.mu.Unlock()
 	if got := reg.MigrationFor(uid); got != "" {
 		t.Fatalf("MigrationFor after expiry = %q, want empty", got)
+	}
+}
+
+// TestPendingAdoption_MarkKeepsMonotonicReading pins the invariant the
+// Sub-based expiry relies on: Mark stores the production clock reading
+// unstripped. time.Time.String() shows the monotonic component as
+// "m=+..."; a regression that normalized the stamp (UTC(), Round(0))
+// would silently turn the TTL check back into wall-clock arithmetic,
+// where a forward NTP step expires the entry mid-adoption and a
+// backward step extends it by the step size.
+func TestPendingAdoption_MarkKeepsMonotonicReading(t *testing.T) {
+	t.Parallel()
+	reg := newPendingAdoptionRegistry() // production clock: time.Now
+	uid := types.UID("rs-mono")
+	reg.Mark(uid, "mig-mono")
+	reg.mu.Lock()
+	markedAt := reg.entries[uid].markedAt
+	reg.mu.Unlock()
+	if !strings.Contains(markedAt.String(), "m=") {
+		t.Fatalf("markedAt %v carries no monotonic reading; expiry would fall back to wall-clock comparison", markedAt)
+	}
+	if got := reg.MigrationFor(uid); got != "mig-mono" {
+		t.Fatalf("MigrationFor with live monotonic entry = %q, want mig-mono", got)
 	}
 }
 
@@ -42,7 +65,7 @@ func TestPendingAdoption_MarkPrunesExpiredEntries(t *testing.T) {
 	// Force-expire the stale entry without ever reading it back.
 	reg.mu.Lock()
 	e := reg.entries[stale]
-	e.expiresAt = time.Now().Add(-time.Second)
+	e.markedAt = time.Now().Add(-pendingAdoptionTTL - time.Second)
 	reg.entries[stale] = e
 	reg.mu.Unlock()
 
@@ -236,7 +259,7 @@ func TestShouldDenyPodCreate_AdoptionPodBypassesEvenWithMatchingMark(t *testing.
 }
 
 // Expiry is driven through the registry's injected clock, not by reaching
-// into expiresAt: a run that replays a script advances time instead of
+// into markedAt: a run that replays a script advances time instead of
 // sleeping out the 5-minute TTL, so the same sequence of marks and queries
 // produces the same answers every time.
 func TestPendingAdoption_ExpiresOnInjectedClock(t *testing.T) {
@@ -251,7 +274,7 @@ func TestPendingAdoption_ExpiresOnInjectedClock(t *testing.T) {
 		t.Fatalf("MigrationFor before TTL = %q, want mig-abc", got)
 	}
 
-	// Expiry is strict: an entry is still live at exactly expiresAt and
+	// Expiry is strict: an entry is still live at exactly the TTL and
 	// lapses the moment the clock passes it.
 	now = now.Add(pendingAdoptionTTL)
 	if got := reg.MigrationFor(uid); got != "mig-abc" {

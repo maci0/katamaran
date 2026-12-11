@@ -1,6 +1,21 @@
 package main
 
-import "github.com/maci0/katamaran/internal/orchestrator"
+import (
+	"time"
+
+	"github.com/maci0/katamaran/internal/orchestrator"
+)
+
+// formatStatusTime renders an update's instant in UTC. A zero When —
+// an update the producer never stamped — renders empty rather than
+// year 1, which consumers would read as a real (sortably ancient)
+// instant.
+func formatStatusTime(when time.Time) string {
+	if when.IsZero() {
+		return ""
+	}
+	return when.UTC().Format("2006-01-02T15:04:05.000Z07:00")
+}
 
 type statusOutput struct {
 	ID                orchestrator.MigrationID `json:"id"`
@@ -18,9 +33,15 @@ type statusOutput struct {
 
 func newStatusOutput(u orchestrator.StatusUpdate) statusOutput {
 	out := statusOutput{
-		ID:                u.ID,
-		Phase:             u.Phase,
-		Time:              u.When.UTC().Format("2006-01-02T15:04:05.000Z07:00"),
+		ID:    u.ID,
+		Phase: u.Phase,
+		// Empty for a zero When: rendering year 1 ("0001-01-01T…") makes
+		// an un-stamped update indistinguishable from a real instant a
+		// consumer could sort or expire against. Every other stamp in
+		// the codebase falls back to a live clock reading before
+		// formatting; this CLI surface has no clock of its own, so it
+		// stays empty (omitempty is absent, so "" is explicit).
+		Time:              formatStatusTime(u.When),
 		Msg:               u.Message,
 		RAMTransferred:    u.RAMTransferred,
 		RAMTotal:          u.RAMTotal,

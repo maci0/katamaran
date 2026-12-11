@@ -667,7 +667,12 @@ func waitForStorageSync(ctx context.Context, client *qmp.Client, jobIDs ...strin
 	for _, id := range jobIDs {
 		state[id] = &jobState{lastLoggedPct: -1}
 	}
-	appearDeadline := time.Now().Add(jobAppearTimeout)
+	// Elapsed-time budget, measured with Sub on monotonic readings:
+	// comparing time.Now().After(start.Add(timeout)) would compare
+	// wall-clock readings (After ignores the monotonic clock), so a
+	// backward NTP step would hang the wait past its budget and a
+	// forward step would abort a healthy sync early.
+	appearStart := time.Now()
 	syncStart := time.Now()
 	ticker := time.NewTicker(storagePollInterval)
 	defer ticker.Stop()
@@ -708,7 +713,7 @@ func waitForStorageSync(ctx context.Context, client *qmp.Client, jobIDs ...strin
 				if js.seen {
 					return fmt.Errorf("block mirror job %q disappeared", jobID)
 				}
-				if time.Now().After(appearDeadline) {
+				if time.Now().Sub(appearStart) > jobAppearTimeout {
 					return fmt.Errorf("block mirror job %q did not appear", jobID)
 				}
 				allReady = false

@@ -1305,12 +1305,15 @@ func spawnAndTrack(name string, args []string) (int64, error) {
 // Returns ctx.Err() if the context is cancelled first, else a "did not
 // appear" error after the deadline.
 var waitForSocket = func(ctx context.Context, path string, total time.Duration) error {
-	deadline := time.Now().Add(total)
+	// Elapsed-time budget via Sub on monotonic readings: After(…)
+	// compares wall-clock readings only, so a backward clock step would
+	// hang past total and a forward step would time out early.
+	start := time.Now()
 	for {
 		if fi, err := os.Stat(path); err == nil && fi.Mode()&os.ModeSocket != 0 {
 			return nil
 		}
-		if time.Now().After(deadline) {
+		if time.Now().Sub(start) > total {
 			return fmt.Errorf("timed out after %s", total)
 		}
 		timer := time.NewTimer(destReplaySocketPollInterval)

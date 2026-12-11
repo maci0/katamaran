@@ -38,3 +38,14 @@ func TestNewStatusOutputTimeOffsetTruthful(t *testing.T) {
 		t.Fatalf("output not RFC3339-parseable: %v", err)
 	}
 }
+
+// TestNewStatusOutputZeroTimeEmpty pins the zero guard: an un-stamped
+// update must not render as year 1, which a consumer sorting by time
+// would place before every real migration.
+func TestNewStatusOutputZeroTimeEmpty(t *testing.T) {
+	t.Parallel()
+	out := newStatusOutput(orchestrator.StatusUpdate{})
+	if out.Time != "" {
+		t.Fatalf("zero When rendered %q, want empty (no year-1 instant)", out.Time)
+	}
+}
