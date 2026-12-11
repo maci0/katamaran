@@ -31,7 +31,12 @@ func ValidateSourceConfig(cfg SourceConfig) error {
 	// RunSource) fails fast instead of only the CLI's duplicate check.
 	// Zero stays valid for the existing library/test callers that rely
 	// on the fallback path; the CLI keeps its stricter 1..Max check
-	// for an explicitly supplied --downtime.
+	// for an explicitly supplied --downtime. Same ranges the CLI enforces
+	// before constructing SourceConfig (cli.go --downtime /
+	// --auto-downtime-floor-ms / --cni-convergence-delay) and
+	// orchestrator.Validate enforces on Request. Re-checking here keeps
+	// a direct RunSource caller from programming an out-of-range downtime
+	// limit into QEMU or a negative floor/delay into the auto-calc.
 	if cfg.DowntimeLimitMS < 0 || cfg.DowntimeLimitMS > migcontract.MaxDowntimeMS {
 		return fmt.Errorf("%w: --downtime must be between 0 and %d, got %d", ErrInvalidConfig, migcontract.MaxDowntimeMS, cfg.DowntimeLimitMS)
 	}

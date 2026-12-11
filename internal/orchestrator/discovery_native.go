@@ -134,6 +134,9 @@ func (d *nativeDiscoverer) LookupSourcePod(ctx context.Context, namespace, name 
 	namespace, name = nfc(namespace), nfc(name)
 	p, err := d.client.CoreV1().Pods(namespace).Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
+		if apierrors.IsNotFound(err) {
+			return SourcePodInfo{}, fmt.Errorf("get pod %s/%s: %w: %w", namespace, name, ErrPodNotFound, err)
+		}
 		return SourcePodInfo{}, fmt.Errorf("get pod %s/%s: %w", namespace, name, err)
 	}
 	return SourcePodInfo{
