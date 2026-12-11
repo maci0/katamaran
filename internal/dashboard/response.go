@@ -78,6 +78,9 @@ var trimFormKeys = formFieldSet(
 	"source_pod_name", "source_pod_namespace",
 	"dest_pod_name", "dest_pod_namespace",
 	"dest_ip", "vm_ip", "target",
+	"qmp_source", "qmp_dest", "tap", "tap_netns",
+	"image", "downtime", "tunnel_mode",
+	"shared_storage", "replay_cmdline", "auto_downtime",
 )
 
 // cleanFormValues applies stripBOM to every parsed form value and

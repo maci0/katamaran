@@ -54,6 +54,34 @@ func TestCappedCommandOutputUTF8(t *testing.T) {
 	}
 }
 
+// A byte cap landing inside a grapheme cluster (after "e" before its
+// combining mark, after a ZWJ, between regional indicators, before an
+// emoji modifier) must drop the whole cluster, not keep the orphaned
+// half that renders as different text.
+func TestCappedCommandOutputGraphemeBoundary(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		tail string
+		cut  int
+		bad  string
+	}{
+		{"combining", "e\u0301", 1, "e\n... [truncated]"},
+		{"zwj-after", "\U0001f468\u200d\U0001f469", 7, "‍\n... [truncated]"},
+		{"flag-half", "\U0001f1fa\U0001f1f8", 4, "\U0001f1fa\n... [truncated]"},
+		{"skin-mod", "\U0001f44b\U0001f3fd", 4, "\U0001f44b\n... [truncated]"},
+	}
+	for _, tc := range cases {
+		prefix := strings.Repeat("x", maxCommandOutputBytes-tc.cut)
+		input := prefix + tc.tail + "more-data-beyond-cap"
+		var out cappedCommandOutput
+		_, _ = out.Write([]byte(input))
+		if got := out.String(); strings.Contains(got, tc.bad) {
+			t.Errorf("%s: grapheme orphan survived truncation: suffix %q", tc.name, got[len(got)-40:])
+		}
+	}
+}
+
 func TestRunCmd(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("requires linux")

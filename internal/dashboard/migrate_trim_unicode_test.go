@@ -32,10 +32,13 @@ func TestHandleMigrate_TrimsPaddedIdentityFields(t *testing.T) {
 			form.Set("dest_node", padding+"worker-b"+padding)
 			form.Set("dest_ip", "10.0.0.20")
 			form.Set("vm_ip", "10.0.0.5")
-			form.Set("qmp_source", "/run/qmp.sock")
-			form.Set("qmp_dest", "/run/qmp-dest.sock")
-			form.Set("tap", "tap0")
-			form.Set("image", "katamaran:dev")
+			form.Set("qmp_source", padding+"/run/qmp.sock"+padding)
+			form.Set("qmp_dest", padding+"/run/qmp-dest.sock"+padding)
+			form.Set("tap", padding+"tap0"+padding)
+			form.Set("tap_netns", padding+"/run/netns"+padding)
+			form.Set("image", padding+"katamaran:dev"+padding)
+			form.Set("downtime", padding+"200"+padding)
+			form.Set("tunnel_mode", padding+"ipip"+padding)
 
 			req := httptest.NewRequest(http.MethodPost, "/api/migrate", strings.NewReader(form.Encode()))
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -48,6 +51,9 @@ func TestHandleMigrate_TrimsPaddedIdentityFields(t *testing.T) {
 			got := fake.LastRequest()
 			if got.SourceNode != "worker-a" || got.DestNode != "worker-b" {
 				t.Fatalf("Request nodes = %q/%q, want worker-a/worker-b (trimmed)", got.SourceNode, got.DestNode)
+			}
+			if got.SourceQMP != "/run/qmp.sock" || got.DestQMP != "/run/qmp-dest.sock" || got.TapIface != "tap0" || got.TapNetns != "/run/netns" || got.Image != "katamaran:dev" {
+				t.Fatalf("Request = %+v, want trimmed qmp/tap/image", got)
 			}
 		})
 	}

@@ -30,9 +30,22 @@ type cappedCommandOutput struct {
 func (o *cappedCommandOutput) Write(p []byte) (int, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	if o.truncated {
+		return len(p), nil
+	}
 	if remaining := maxCommandOutputBytes - o.b.Len(); remaining > 0 {
 		if len(p) > remaining {
-			_, _ = o.b.Write(p[:remaining])
+			// Keep only the grapheme-safe prefix of what fits: a byte
+			// cap landing after "e", a ZWJ, or one regional indicator
+			// would otherwise keep an orphan that renders as
+			// different text. TruncateUTF8PrefixBytes needs the byte
+			// after the cap to decide, which only this call sees.
+			joined := make([]byte, 0, o.b.Len()+len(p))
+			joined = append(joined, o.b.String()...)
+			joined = append(joined, p...)
+			keep := logging.TruncateUTF8PrefixBytes(joined, maxCommandOutputBytes)
+			o.b.Reset()
+			_, _ = o.b.Write(joined[:keep])
 			o.truncated = true
 		} else {
 			_, _ = o.b.Write(p)
