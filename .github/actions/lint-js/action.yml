@@ -3,14 +3,19 @@
 # on the previous release. biome.json is the single source of truth; there is
 # no package.json or lockfile governing this download.
 #
-# The runner-provided node is used, matching the `node --test` step in
-# `make test`.
+# Node comes from .node-version via setup-node (SHA-pinned like every
+# other action here), not the runner's floating preinstalled version:
+# `node --test` behavior must not change when a runner image bumps.
 name: Lint dashboard JS
 description: Run biome at the version pinned in biome.json's $schema
 
 runs:
   using: composite
   steps:
+    - name: Set up Node (pinned in .node-version)
+      uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      with:
+        node-version-file: .node-version
     - name: Resolve pinned biome version
       shell: bash
       run: |

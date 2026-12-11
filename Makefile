@@ -23,8 +23,12 @@ build: build-katamaran
 # images ship. -B none and -buildid= are linker flags: the former drops the
 # GNU build-id note the linker derives from the Go build ID, the latter
 # drops the Go build ID itself. Both otherwise differ on every invocation.
+# GOFLAGS= empties any ambient GOFLAGS (a host -tags= change otherwise
+# alters the shipped binary invisibly); GOTOOLCHAIN=local stops a newer
+# host toolchain silently retooling away from go.mod's go directive,
+# matching the Dockerfiles. LC_ALL=C TZ=UTC keep locale/timezone out.
 build-%:
-	CGO_ENABLED=0 go build -trimpath -buildvcs=false -mod=readonly -ldflags "$(LDFLAGS) -B none -buildid=" -o "bin/$*" "./cmd/$*/"
+	LC_ALL=C TZ=UTC GOFLAGS= GOTOOLCHAIN=local CGO_ENABLED=0 go build -trimpath -buildvcs=false -mod=readonly -ldflags "$(LDFLAGS) -B none -buildid=" -o "bin/$*" "./cmd/$*/"
 
 # Run go vet and gofmt checks (-s also enforces gofmt simplifications).
 # gofmt covers every tracked .go file so it stays in sync with `./...`

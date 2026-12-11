@@ -47,6 +47,11 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      # Node pinned in .node-version (see ci.yml); setup-node also serves
+      # the lint-js composite action below, which sets it up again.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .node-version
       - name: Validate release tag
         env:
           REF_NAME: ${{ github.ref_name }}

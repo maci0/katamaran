@@ -10,7 +10,9 @@ COPY cmd/katamaran-factory/ cmd/katamaran-factory/
 COPY cmd/containerd-shim-katamaran-adopted-v2/ cmd/containerd-shim-katamaran-adopted-v2/
 COPY internal/ internal/
 ARG VERSION=dev
-ENV GOTOOLCHAIN=local
+# GOFLAGS= TZ=UTC LC_ALL=C: no ambient host flags, locale or timezone may
+# reach the shipped binary (mirrors the Makefile build-% rule).
+ENV GOTOOLCHAIN=local GOFLAGS= TZ=UTC LC_ALL=C
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -buildvcs=false -mod=readonly \
     -ldflags "-X github.com/maci0/katamaran/internal/buildinfo.Version=${VERSION} -B none -buildid=" \
     -o /katamaran ./cmd/katamaran/ && \

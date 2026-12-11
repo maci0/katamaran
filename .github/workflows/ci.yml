@@ -38,6 +38,11 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      # Node for `node --test` in make test: pinned in .node-version, not
+      # the runner's floating preinstalled version (mirrors lint-js).
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .node-version
       - name: Verify go modules
         run: go mod verify
       - name: Lint
@@ -72,6 +77,9 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .node-version
       - name: Lint
         run: make vet
       - name: Unit tests
