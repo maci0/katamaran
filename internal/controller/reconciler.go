@@ -257,6 +257,22 @@ type Reconciler struct {
 
 	mu       sync.Mutex
 	tracking map[types.NamespacedName]*track // migrations currently being watched
+	// terminalClaimed records keys whose terminal outcome counters this
+	// process has already applied, keyed
+	// by Migration CR with its migrationID. Recovery and dispatch can both
+	// reach the terminal transition for the same CR (restart between the
+	// terminal patch and untrack, stale list before the patch lands);
+	// the status patch itself is idempotent, but counting the outcome and
+	// running sourceCleanup/adoption twice is not. Bounded by pruning on
+	// every reconcileAll pass to keys still present in the cluster (see
+	// pruneFinalizerErrors); a CR deleted here also drops its entry.
+	terminalClaimed map[types.NamespacedName]string
+	// outcomeClaimed is the same exactly-once claim for post-success side
+	// effects (handleMigrationOutcome): kept separate from
+	// terminalClaimed because recovery claims the terminal counters
+	// (patchStatusTerminal) immediately before running those effects, and
+	// dispatch counts success itself without patchStatusTerminal.
+	outcomeClaimed map[types.NamespacedName]string
 
 	// workers bounds concurrent dispatch/recover goroutines. Each holds
 	// Job watches and pollers for up to StatusTimeout, so one goroutine
@@ -459,6 +475,7 @@ func (r *Reconciler) reconcileAll(ctx context.Context) error {
 		opts.Continue = next
 		if opts.Continue == "" {
 			r.pruneFinalizerErrors(seen)
+			r.pruneTerminalClaimed(seen)
 			return nil
 		}
 	}
@@ -516,6 +533,62 @@ func (r *Reconciler) untrack(key types.NamespacedName) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	delete(r.tracking, key)
+}
+
+// claimTerminalOutcome reports whether this process should apply the
+// terminal outcome counters for (key, migrationID) exactly once. The first
+// caller wins; a duplicate (recovery replay, second dispatch goroutine)
+// loses and must skip the counters (post-success side effects use the
+// separate outcomeClaimed claim). Empty
+// migrationID (dispatch pre-Apply failures) still claims by key: such a CR
+// never reaches recovery (no migrationID is persisted), so key alone is
+// its dedup identity. A different migrationID under the same key (CR
+// recreated after delete) is a new claim.
+func (r *Reconciler) claimTerminalOutcome(key types.NamespacedName, migrationID string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.terminalClaimed == nil {
+		r.terminalClaimed = map[types.NamespacedName]string{}
+	}
+	if prev, ok := r.terminalClaimed[key]; ok && prev == migrationID {
+		return false
+	}
+	r.terminalClaimed[key] = migrationID
+	return true
+}
+
+// claimOutcomeSideEffects is claimTerminalOutcome for the post-success
+// side-effect set (see outcomeClaimed). Only called with a non-empty
+// migrationID (a succeeded migration always has one).
+func (r *Reconciler) claimOutcomeSideEffects(key types.NamespacedName, migrationID string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.outcomeClaimed == nil {
+		r.outcomeClaimed = map[types.NamespacedName]string{}
+	}
+	if prev, ok := r.outcomeClaimed[key]; ok && prev == migrationID {
+		return false
+	}
+	r.outcomeClaimed[key] = migrationID
+	return true
+}
+
+// pruneTerminalClaimed drops claims for Migrations absent from a complete
+// list pass, bounding the maps by the cluster's live Migration count
+// (same bound as finalizerErrs).
+func (r *Reconciler) pruneTerminalClaimed(seen map[types.NamespacedName]bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for k := range r.terminalClaimed {
+		if !seen[k] {
+			delete(r.terminalClaimed, k)
+		}
+	}
+	for k := range r.outcomeClaimed {
+		if !seen[k] {
+			delete(r.outcomeClaimed, k)
+		}
+	}
 }
 
 // logFinalizerError bumps key's consecutive addFinalizer failure count and
@@ -799,11 +872,18 @@ func (r *Reconciler) dispatch(ctx context.Context, key types.NamespacedName, obj
 	}
 	switch lastPhase {
 	case string(orchestrator.PhaseSucceeded):
-		mSucceeded.Add(1)
-		recordMigrationOutcome(r.clock().Sub(start), "success")
+		// Claim once per (key, id): a duplicate dispatch goroutine (or a
+		// recovery replay racing this watch) must not recount the outcome.
+		// The status patch above is naturally idempotent (same phase).
+		if r.claimTerminalOutcome(key, string(id)) {
+			mSucceeded.Add(1)
+			recordMigrationOutcome(r.clock().Sub(start), "success")
+		}
 	case string(orchestrator.PhaseFailed):
-		mFailed.Add(1)
-		recordMigrationOutcome(r.clock().Sub(start), "error")
+		if r.claimTerminalOutcome(key, string(id)) {
+			mFailed.Add(1)
+			recordMigrationOutcome(r.clock().Sub(start), "error")
+		}
 	default:
 		mWatchLost.Add(1)
 		// Duration here; the error outcome is counted by
@@ -838,6 +918,16 @@ func (r *Reconciler) dispatch(ctx context.Context, key types.NamespacedName, obj
 // steps are best-effort; failures are logged, never propagated.
 func (r *Reconciler) handleMigrationOutcome(key types.NamespacedName, req orchestrator.Request, id orchestrator.MigrationID, lastPhase string) {
 	if lastPhase != string(orchestrator.PhaseSucceeded) {
+		return
+	}
+	// Post-success side effects run exactly once per migration in this
+	// process: a recovery replay (or dispatch+recovery race) must not
+	// re-delete the source pod, re-mark adoption-pending, or re-create
+	// the adoption pod. Separate claim from the terminal counters
+	// because recovery claims counters first (patchStatusTerminal) and
+	// dispatch counts success itself.
+	if !r.claimOutcomeSideEffects(key, string(id)) {
+		slog.Info("Terminal outcome side effects already applied; skipping duplicate", "migration", key.String(), "migration_id", id)
 		return
 	}
 	var rsUID types.UID
@@ -1538,8 +1628,16 @@ func (r *Reconciler) patchStatusAnchored(ctx context.Context, key types.Namespac
 // its Jobs are done, and the next controller restart recovers it as if it
 // were still running. This is the call site for every terminal transition.
 func (r *Reconciler) patchStatusTerminal(ctx context.Context, key types.NamespacedName, migrationID, phase, message, errStr string) {
+	// Claim before patching: a concurrent duplicate (recovery replay vs
+	// dispatch watch-lost) must count the outcome once even if both
+	// patches succeed. The loser still patches (same terminal phase, a
+	// naturally idempotent write) so a lost first patch is not fatal.
+	claimed := r.claimTerminalOutcome(key, migrationID)
 	err := r.patchStatusRetry(ctx, key, migrationID, phase, message, errStr)
 	if err == nil {
+		if !claimed {
+			return
+		}
 		// Count the outcome here so every terminal path (recover success/
 		// failure, watch-lost) lands in results_by_outcome exactly once.
 		// Dispatch's own failures go through patchFailedStatus instead and
@@ -1583,11 +1681,16 @@ func (r *Reconciler) patchStatusUpdateRetry(ctx context.Context, key types.Names
 }
 
 func (r *Reconciler) patchFailedStatus(ctx context.Context, key types.NamespacedName, migrationID, message, errStr string) {
+	// Claim once per (key, migrationID): a replayed dispatch failure must
+	// not count (or patch) twice. The patch still runs for the loser.
+	claimed := r.claimTerminalOutcome(key, migrationID)
 	// Count the failure even when the status patch is lost: the migration
 	// did fail, and the results counter is the burn-rate input. Only the
 	// CR phase stays stale in that case (mTerminalPatchLost tracks it).
-	mFailed.Add(1)
-	mResultsByOutcome.Add("error", 1)
+	if claimed {
+		mFailed.Add(1)
+		mResultsByOutcome.Add("error", 1)
+	}
 	if err := r.patchStatusRetry(ctx, key, migrationID, string(orchestrator.PhaseFailed), message, errStr); err != nil {
 		mTerminalPatchLost.Add(1)
 		slog.Error("Terminal status patch exhausted its retry budget; Migration CR stays in its previous phase",
@@ -1600,8 +1703,10 @@ func (r *Reconciler) patchFailedStatus(ctx context.Context, key types.Namespaced
 // fail-fast rejection (invalid spec, denied image) does not skew the
 // duration histogram with a fabricated zero.
 func (r *Reconciler) patchFailedStatusTimed(ctx context.Context, key types.NamespacedName, migrationID, message, errStr string, start time.Time) {
-	mFailed.Add(1)
-	recordMigrationOutcome(r.clock().Sub(start), "error")
+	if r.claimTerminalOutcome(key, migrationID) {
+		mFailed.Add(1)
+		recordMigrationOutcome(r.clock().Sub(start), "error")
+	}
 	if err := r.patchStatusRetry(ctx, key, migrationID, string(orchestrator.PhaseFailed), message, errStr); err != nil {
 		mTerminalPatchLost.Add(1)
 		slog.Error("Terminal status patch exhausted its retry budget; Migration CR stays in its previous phase",
