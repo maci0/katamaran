@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"expvar"
 	"log/slog"
 	"os"
 	"sync"
@@ -32,6 +33,20 @@ import (
 // fresh migration-meta.json is far more likely to correspond to a still-
 // running surviving QEMU than an old one.
 const maxQueuedVMs = 8
+
+// Process-wide factory counters, exposed via debug/vars sampling in the
+// factory daemon's logs. The factory has no metrics HTTP endpoint (it is a
+// node-local gRPC daemon on a Unix socket), so these counters are the
+// adoption-rate signal an operator can correlate with the watcher's logs:
+// offered vs. served vs. dropped vs. empty-queue fallbacks. A factory that
+// offers many VMs but serves few is silently cold-creating every sandbox.
+var (
+	fOffered      = expvar.NewInt("katamaran_factory_vm_offered_total")
+	fServed       = expvar.NewInt("katamaran_factory_vm_served_total")
+	fDropped      = expvar.NewInt("katamaran_factory_vm_dropped_total")
+	fEmptyQueue   = expvar.NewInt("katamaran_factory_vm_empty_queue_total")
+	fConfigMisses = expvar.NewInt("katamaran_factory_vmconfig_unavailable_total")
+)
 
 // MigrationState is the metadata written by the destination katamaran
 // process after a successful incoming live migration (migration-meta.json
@@ -87,7 +102,9 @@ func (s *Server) OfferVM(state MigrationState) {
 	s.mu.Unlock()
 	// Logging happens after unlocking: slog writes to stderr, and a slow
 	// log consumer must not stall the watcher or gRPC handlers behind s.mu.
+	fOffered.Add(1)
 	if droppedID != "" {
+		fDropped.Add(1)
 		slog.Warn("Factory VM queue full, dropping oldest offer",
 			"dropped_id", droppedID, "incoming_id", state.ID, "queued", depth)
 	}
@@ -112,6 +129,7 @@ func (s *Server) Config(_ context.Context, _ *emptypb.Empty) (*cachepb.GrpcVMCon
 	shouldLog := !s.vmConfigUnavailableLogged
 	s.vmConfigUnavailableLogged = true
 	s.mu.Unlock()
+	fConfigMisses.Add(1)
 	if shouldLog {
 		slog.Warn("Factory VMConfig unavailable; Config RPC callers will fall back to cold VM creation", "queue_depth", queueDepth)
 	}
@@ -171,6 +189,7 @@ func (s *Server) GetBaseVM(ctx context.Context, _ *emptypb.Empty) (*cachepb.Grpc
 	}
 	if len(s.queue) == 0 {
 		s.mu.Unlock()
+		fEmptyQueue.Add(1)
 		return nil, status.Error(codes.Unavailable, "no migrated VM available; shim should cold-create")
 	}
 	state := s.queue[0]
@@ -178,6 +197,7 @@ func (s *Server) GetBaseVM(ctx context.Context, _ *emptypb.Empty) (*cachepb.Grpc
 	s.queue = s.queue[1:]
 	s.mu.Unlock()
 
+	fServed.Add(1)
 	slog.Info("Serving VM to shim", "id", state.ID, "qemu_pid", state.QEMUPid)
 	return &cachepb.GrpcVM{
 		Id:         state.ID,

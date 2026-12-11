@@ -734,6 +734,16 @@ kubectl apply -f deploy/dashboard.yaml
 
 The dashboard and controller expose Prometheus text endpoints. The ClusterIP Services in front of them live in the separate opt-in `deploy/metrics-services.yaml` and apply on any cluster; the `ServiceMonitor` objects that turn those Services into scrape targets live in `deploy/monitoring.yaml`, kept separate because that kind only exists when a Prometheus Operator is installed. Applying `deploy/dashboard.yaml` alone above does not apply the metrics Services. Warning: the dashboard Service fronts the whole unauthenticated `:8080` UI and API, not only `/metrics` — applying `deploy/metrics-services.yaml` (or `deploy/monitoring.yaml`'s recipe) publishes that API cluster-wide. See `docs/THREAT_MODEL.md` B1 (T1).
 
+Key series for incident response:
+
+- `katamaran_migrations_succeeded_total` / `katamaran_migrations_failed_total` — migration outcomes by terminal phase.
+- `katamaran_migrations_results_total{outcome}` — same outcomes split `success`/`error`, counted exactly once per migration on every terminal path (dispatch, watch-lost, and controller-restart recovery).
+- `katamaran_migrations_duration_ms_total` and `katamaran_migrations_duration_ms_bucket_total{bucket}` — elapsed time for dispatch-timed completions (watch-loop and early dispatch failures). Recovery completions have no in-process start time and are excluded from the duration series, though they still count in the outcome counters above.
+- `katamaran_migrations_inflight` — migrations currently being watched.
+- `katamaran_migrations_watch_lost_total`, `katamaran_migrations_terminal_status_patch_exhausted_total`, `katamaran_migrations_worker_panics_total` — blind-spot counters: the watch closed without a terminal phase, a terminal status patch exhausted its retries (the CR stays non-terminal), or a worker goroutine panicked and was recovered.
+
+Logs are structured (`slog`): set `--log-format json` on the long-running binaries to emit one JSON object per line with `@timestamp`, `log.level`, `message`, and `component` fields, plus `migration_id` correlation on the migration path. Text mode carries the same field names. The katamaran-factory daemon has no metrics endpoint; it exposes `katamaran_factory_vm_*` counters via its `debug/vars` output instead.
+
 ### Using the Dashboard
 
 `deploy/dashboard.yaml` defines no Service. The dashboard's ServiceAccount can list, patch, and delete pods in every namespace and creates hostPID migration Jobs, so the opt-in ClusterIP Service in `deploy/metrics-services.yaml` hands that whole surface to every pod that can reach it — do not apply it unless that exposure is intended (see `docs/THREAT_MODEL.md` B1). Without that Service, reach the pod through the apiserver instead; with it applied, the same port-forward works but proves nothing about who else can reach the Service directly:

@@ -60,6 +60,30 @@ func TransientLevel(consecutive int) slog.Level {
 	return slog.LevelDebug
 }
 
+// canonicalAttrs rewrites the built-in attribute names to the names
+// log aggregators already index: slog emits "time", "level", and "msg" in
+// JSON and "time=", "level=", "msg=" in text. ECS and most pipelines key
+// on "@timestamp", "log.level", and "message", so unrewritten entries
+// arrive with the text in a field nobody queries. Renaming here — once,
+// for every binary — keeps that pivot available without touching call
+// sites. Values are only renamed when they carry the default meaning
+// (a user field literally named "msg" is indistinguishable in the
+// handler anyway).
+func canonicalAttrs(groups []string, a slog.Attr) slog.Attr {
+	if len(groups) > 0 {
+		return a
+	}
+	switch a.Key {
+	case slog.TimeKey:
+		a.Key = "@timestamp"
+	case slog.LevelKey:
+		a.Key = "log.level"
+	case slog.MessageKey:
+		a.Key = "message"
+	}
+	return a
+}
+
 // SetupLogger configures the default slog logger with the given format, level,
 // and component name. The component is included as a default attribute on every
 // log entry to distinguish services in aggregated log systems. Logs are written
@@ -69,7 +93,7 @@ func SetupLogger(w io.Writer, format, level, component string) error {
 	if !ok {
 		return fmt.Errorf("invalid log level %q (valid: debug, info, warn, error)", level)
 	}
-	opts := &slog.HandlerOptions{Level: lvl}
+	opts := &slog.HandlerOptions{Level: lvl, ReplaceAttr: canonicalAttrs}
 	var h slog.Handler
 	switch asciiLower(format) {
 	case "json":

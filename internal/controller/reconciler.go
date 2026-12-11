@@ -68,6 +68,14 @@ var (
 	mTerminalPatchLost = expvar.NewInt("katamaran_migrations_terminal_status_patch_exhausted_total")
 	mWatchLost         = expvar.NewInt("katamaran_migrations_watch_lost_total")
 	mWorkerPanics      = expvar.NewInt("katamaran_migrations_worker_panics_total")
+	// Duration sum + histogram-style buckets by outcome, mirroring the
+	// dashboard's migration duration series so both entry points answer
+	// "how long did migrations take, and did they succeed" the same way.
+	// outcome is fixed ("success"/"error"), never a migration ID, so the
+	// series stay bounded.
+	mDurationMS       = expvar.NewInt("katamaran_migrations_duration_ms_total")
+	mDurationBuckets  = expvar.NewMap("katamaran_migrations_duration_ms_buckets")
+	mResultsByOutcome = expvar.NewMap("katamaran_migrations_results_by_outcome")
 )
 
 // migrationProgress tracks per-migration progress for Prometheus export.
@@ -137,6 +145,30 @@ func MigrationProgressSnapshot() map[string]MigrationProgressEntry {
 		return true
 	})
 	return out
+}
+
+// recordMigrationOutcome records a terminal migration outcome: the
+// duration sum/buckets and the per-outcome counter. outcome is
+// "success" or "error" only.
+func recordMigrationOutcome(d time.Duration, outcome string) {
+	mDurationMS.Add(d.Milliseconds())
+	mDurationBuckets.Add(migrationDurationBucket(d), 1)
+	mResultsByOutcome.Add(outcome, 1)
+}
+
+func migrationDurationBucket(d time.Duration) string {
+	switch {
+	case d < 30*time.Second:
+		return "lt_30s"
+	case d < 2*time.Minute:
+		return "lt_2m"
+	case d < 10*time.Minute:
+		return "lt_10m"
+	case d < 30*time.Minute:
+		return "lt_30m"
+	default:
+		return "gte_30m"
+	}
 }
 
 // MigrationGVR is the GroupVersionResource the controller reconciles.
@@ -335,7 +367,7 @@ func (r *Reconciler) logFinalizerError(key types.NamespacedName, err error) {
 	n := r.finalizerErrs[key]
 	r.mu.Unlock()
 	slog.Log(context.Background(), logging.TransientLevel(n), "add finalizer failed",
-		"migration", key, "error", err, "consecutive_errors", n)
+		"migration", key.String(), "error", err, "consecutive_errors", n)
 }
 
 // clearFinalizerErrors forgets key's failure count once the finalizer is present.
@@ -373,7 +405,7 @@ func (r *Reconciler) setTrackCancel(key types.NamespacedName, cancel context.Can
 // to the CR by the caller) when resolution fails.
 func (r *Reconciler) resolveSourcePodDiscovery(ctx, discoveryCtx context.Context, key types.NamespacedName, req *orchestrator.Request) error {
 	if r.Discoverer == nil {
-		slog.Error("Migration cannot be resolved: discoverer unavailable", "migration", key)
+		slog.Error("Migration cannot be resolved: discoverer unavailable", "migration", key.String())
 		r.patchFailedStatus(ctx, key, "", "resolve migration", "discoverer unavailable")
 		return fmt.Errorf("discoverer unavailable")
 	}
@@ -387,7 +419,7 @@ func (r *Reconciler) resolveSourcePodDiscovery(ctx, discoveryCtx context.Context
 		if lerr == nil {
 			lerr = fmt.Errorf("source pod node is empty")
 		}
-		slog.Error("Resolve source pod node failed", "migration", key, "source_pod", req.SourcePod.Namespace+"/"+req.SourcePod.Name, "error", lerr)
+		slog.Error("Resolve source pod node failed", "migration", key.String(), "source_pod", req.SourcePod.Namespace+"/"+req.SourcePod.Name, "error", lerr)
 		r.patchFailedStatus(ctx, key, "", "resolve source pod node", lerr.Error())
 		return lerr
 	}
@@ -417,13 +449,13 @@ func (r *Reconciler) resolveSourcePodDiscovery(ctx, discoveryCtx context.Context
 		if lerr == nil {
 			lerr = fmt.Errorf("destination node InternalIP is empty")
 		}
-		slog.Error("Resolve destination node IP failed", "migration", key, "dest_node", req.DestNode, "error", lerr)
+		slog.Error("Resolve destination node IP failed", "migration", key.String(), "dest_node", req.DestNode, "error", lerr)
 		r.patchFailedStatus(ctx, key, "", "resolve dest node IP", lerr.Error())
 		return lerr
 	}
 	req.DestIP = destIP
 	if req.SourceNode == req.DestNode {
-		slog.Warn("Migration spec invalid: source pod already on destination node", "migration", key, "node", req.SourceNode)
+		slog.Warn("Migration spec invalid: source pod already on destination node", "migration", key.String(), "node", req.SourceNode)
 		r.patchFailedStatus(ctx, key, "", "invalid spec", "source pod already runs on destNode")
 		return fmt.Errorf("source pod already runs on destNode %s", req.DestNode)
 	}
@@ -438,11 +470,11 @@ func (r *Reconciler) dispatch(ctx context.Context, key types.NamespacedName, obj
 	defer func() {
 		if rec := recover(); rec != nil {
 			mWorkerPanics.Add(1)
-			slog.Error("Migration dispatch panic", "migration", key, "panic", rec, "stack", string(debug.Stack()))
+			slog.Error("Migration dispatch panic", "migration", key.String(), "panic", rec, "stack", string(debug.Stack()))
 		}
 	}()
 
-	slog.Info("Dispatching new Migration", "migration", key)
+	slog.Info("Dispatching new Migration", "migration", key.String())
 
 	// Budget the whole dispatch up front and register its cancel func
 	// before any slow work (spec decode, discovery, Apply). Without this,
@@ -455,13 +487,13 @@ func (r *Reconciler) dispatch(ctx context.Context, key types.NamespacedName, obj
 
 	req, err := specToRequest(obj.Object, key.Namespace)
 	if err != nil {
-		slog.Warn("Migration spec invalid", "migration", key, "error", err)
-		r.patchFailedStatus(ctx, key, "", "invalid spec", err.Error())
+		slog.Warn("Migration spec invalid", "migration", key.String(), "error", err)
+		r.patchFailedStatusTimed(ctx, key, "", "invalid spec", err.Error(), start)
 		return
 	}
 	if err := r.authorizeImage(req.Image); err != nil {
-		slog.Warn("Migration image rejected", "migration", key, "error", err)
-		r.patchFailedStatus(ctx, key, "", "image not allowed", err.Error())
+		slog.Warn("Migration image rejected", "migration", key.String(), "error", err)
+		r.patchFailedStatusTimed(ctx, key, "", "image not allowed", err.Error(), start)
 		return
 	}
 	if req.SourcePod != nil {
@@ -471,13 +503,13 @@ func (r *Reconciler) dispatch(ctx context.Context, key types.NamespacedName, obj
 	}
 	id, err := r.Orchestrator.Apply(jobCtx, req)
 	if err != nil {
-		slog.Error("Apply failed", "migration", key, "error", err)
-		r.patchFailedStatus(ctx, key, "", "Apply failed", err.Error())
+		slog.Error("Apply failed", "migration", key.String(), "error", err)
+		r.patchFailedStatusTimed(ctx, key, "", "Apply failed", err.Error(), start)
 		return
 	}
 	mDispatched.Add(1)
 	defer migrationProgress.Delete(string(id))
-	slog.Info("Migration submitted", "migration", key, "migration_id", id, "source_node", req.SourceNode, "dest_node", req.DestNode)
+	slog.Info("Migration submitted", "migration", key.String(), "migration_id", id, "source_node", req.SourceNode, "dest_node", req.DestNode)
 	// This patch is the crash-recovery anchor: it persists status.migrationID
 	// + phase=Submitted, which routes a post-restart reconcile into recover()
 	// instead of re-dispatching a second set of Jobs against the same VM.
@@ -490,8 +522,8 @@ func (r *Reconciler) dispatch(ctx context.Context, key types.NamespacedName, obj
 
 	updates, err := r.Orchestrator.Watch(jobCtx, id)
 	if err != nil {
-		slog.Error("Watch failed", "migration", key, "migration_id", id, "error", err)
-		r.patchFailedStatus(ctx, key, string(id), "Watch failed", err.Error())
+		slog.Error("Watch failed", "migration", key.String(), "migration_id", id, "error", err)
+		r.patchFailedStatusTimed(ctx, key, string(id), "Watch failed", err.Error(), start)
 		return
 	}
 	// Keep draining the stream even if we abandon it early (recovered-panic
@@ -520,7 +552,7 @@ func (r *Reconciler) dispatch(ctx context.Context, key types.NamespacedName, obj
 			if from == "" {
 				from = "none"
 			}
-			attrs := []any{"migration", key, "migration_id", id, "from_phase", from, "phase", string(u.Phase)}
+			attrs := []any{"migration", key.String(), "migration_id", id, "from_phase", from, "phase", string(u.Phase)}
 			if u.Error != nil {
 				slog.Warn("Migration phase transition failed", attrs...)
 			} else {
@@ -548,10 +580,11 @@ func (r *Reconciler) dispatch(ctx context.Context, key types.NamespacedName, obj
 	switch lastPhase {
 	case string(orchestrator.PhaseSucceeded):
 		mSucceeded.Add(1)
+		recordMigrationOutcome(time.Since(start), "success")
 	case string(orchestrator.PhaseFailed):
 		mFailed.Add(1)
+		recordMigrationOutcome(time.Since(start), "error")
 	default:
-		mFailed.Add(1)
 		mWatchLost.Add(1)
 		msg := "watch closed without terminal status"
 		if lastPhase != "" {
@@ -560,7 +593,7 @@ func (r *Reconciler) dispatch(ctx context.Context, key types.NamespacedName, obj
 		lastError = msg
 		r.patchStatusTerminal(ctx, key, string(id), string(orchestrator.PhaseFailed), msg, "")
 	}
-	attrs := []any{"migration", key, "migration_id", id, "final_phase", lastPhase, "elapsed", time.Since(start)}
+	attrs := []any{"migration", key.String(), "migration_id", id, "final_phase", lastPhase, "elapsed", time.Since(start).Round(time.Microsecond)}
 	if lastMessage != "" {
 		attrs = append(attrs, "message", lastMessage)
 	}
@@ -611,7 +644,7 @@ func (r *Reconciler) handleMigrationOutcome(key types.NamespacedName, req orches
 			// pods, so surface why marking was skipped instead of failing
 			// open silently.
 			slog.Warn("Adoption-pending mark skipped: source pod lookup failed",
-				"migration", key, "migration_id", id,
+				"migration", key.String(), "migration_id", id,
 				"pod", req.SourcePod.Namespace+"/"+req.SourcePod.Name, "error", err)
 		} else {
 			srcLabels = maps.Clone(src.Labels)
@@ -664,7 +697,7 @@ func (r *Reconciler) handleMigrationOutcome(key types.NamespacedName, req orches
 		if destNode == "" {
 			resolved, rerr := r.lookupDestPodNode(adoptCtx, id)
 			if rerr != nil || resolved == "" {
-				slog.Warn("AdoptVM with auto-scheduled dest: dest node unknown, skipping adoption", "migration", key, "migration_id", id, "error", rerr)
+				slog.Warn("AdoptVM with auto-scheduled dest: dest node unknown, skipping adoption", "migration", key.String(), "migration_id", id, "error", rerr)
 				return
 			}
 			destNode = resolved
@@ -678,14 +711,14 @@ func (r *Reconciler) handleMigrationOutcome(key types.NamespacedName, req orches
 		adoptName := "adopted-" + idPrefix
 		// Wait for the factory to load VMConfig from the migration
 		// state or a sandbox persist.json before creating the pod.
-		slog.Info("Waiting for factory VMConfig before adoption", "migration", key, "migration_id", id, "delay", adoptionVMConfigDelay.String())
+		slog.Info("Waiting for factory VMConfig before adoption", "migration", key.String(), "migration_id", id, "delay", adoptionVMConfigDelay.String())
 		timer := time.NewTimer(adoptionVMConfigDelay)
 		select {
 		case <-adoptCtx.Done():
 			if !timer.Stop() {
 				<-timer.C
 			}
-			slog.Info("Adoption wait cancelled", "migration", key, "migration_id", id, "error", adoptCtx.Err())
+			slog.Info("Adoption wait cancelled", "migration", key.String(), "migration_id", id, "error", adoptCtx.Err())
 			return
 		case <-timer.C:
 		}
@@ -701,7 +734,7 @@ func (r *Reconciler) handleMigrationOutcome(key types.NamespacedName, req orches
 			// sandbox and dies when that pod is garbage-collected. Escalate
 			// so operators can re-create the adoption pod manually.
 			slog.Error("Failed to create adoption pod; migrated VM has no adoption pod and will die when the dest job pod is garbage-collected",
-				"migration", key, "migration_id", id, "name", adoptName, "node", destNode, "error", err)
+				"migration", key.String(), "migration_id", id, "name", adoptName, "node", destNode, "error", err)
 			return
 		}
 		// Deliberately leave the pending mark in place after the
@@ -716,7 +749,7 @@ func (r *Reconciler) handleMigrationOutcome(key types.NamespacedName, req orches
 		// expires, RS has long since accepted the adopted
 		// pod as its single replica.
 		slog.Info("Adoption pod created (pending mark left active until TTL expiry to cover RS settle window)",
-			"migration", key, "migration_id", id, "name", adoptName, "node", destNode, "rs_uid", rsUID)
+			"migration", key.String(), "migration_id", id, "name", adoptName, "node", destNode, "rs_uid", rsUID)
 	}
 }
 
@@ -734,7 +767,7 @@ func (r *Reconciler) recover(ctx context.Context, key types.NamespacedName, obj 
 	defer func() {
 		if rec := recover(); rec != nil {
 			mWorkerPanics.Add(1)
-			slog.Error("Migration recover panic", "migration", key, "panic", rec, "stack", string(debug.Stack()))
+			slog.Error("Migration recover panic", "migration", key.String(), "panic", rec, "stack", string(debug.Stack()))
 		}
 	}()
 
@@ -744,15 +777,15 @@ func (r *Reconciler) recover(ctx context.Context, key types.NamespacedName, obj 
 	// defer, so every recovered migration would stay in the process-global
 	// map, and in the /metrics series, for the life of the controller.
 	defer migrationProgress.Delete(id)
-	slog.Info("Recovering in-flight Migration after controller restart", "migration", key, "migration_id", id)
+	slog.Info("Recovering in-flight Migration after controller restart", "migration", key.String(), "migration_id", id)
 
 	if r.Kube == nil {
-		slog.Warn("Recovery skipped: no Kube clientset wired", "migration", key)
+		slog.Warn("Recovery skipped: no Kube clientset wired", "migration", key.String())
 		r.patchStatusTerminal(ctx, key, id, string(orchestrator.PhaseFailed), "controller restarted; recovery unavailable", "")
 		return
 	}
 	if id == "" {
-		slog.Error("Recovery failed: no migration ID on status", "migration", key)
+		slog.Error("Recovery failed: no migration ID on status", "migration", key.String())
 		r.patchStatusTerminal(ctx, key, "", string(orchestrator.PhaseFailed), "recovery: no migrationID on status", "")
 		return
 	}
@@ -780,7 +813,7 @@ func (r *Reconciler) recover(ctx context.Context, key types.NamespacedName, obj 
 		}
 		if jobCtx.Err() != nil {
 			if jobCtx.Err() == context.DeadlineExceeded && ctx.Err() == nil {
-				slog.Error("Recovery timed out waiting for jobs", "migration", key, "migration_id", id, "timeout", r.StatusTimeout)
+				slog.Error("Recovery timed out waiting for jobs", "migration", key.String(), "migration_id", id, "timeout", r.StatusTimeout)
 				patchCtx, patchCancel := context.WithTimeout(ctx, statusPatchTimeout)
 				defer patchCancel()
 				r.patchStatusTerminal(patchCtx, key, id, string(orchestrator.PhaseFailed), "recovery timed out waiting for jobs", "")
@@ -800,7 +833,7 @@ func (r *Reconciler) recover(ctx context.Context, key types.NamespacedName, obj 
 		if err != nil {
 			listJobErrs++
 			slog.Log(context.Background(), logging.TransientLevel(listJobErrs),
-				"recover: list jobs failed", "migration", key, "migration_id", id,
+				"recover: list jobs failed", "migration", key.String(), "migration_id", id,
 				"error", err, "consecutive_errors", listJobErrs)
 			continue
 		}
@@ -817,7 +850,7 @@ func (r *Reconciler) recover(ctx context.Context, key types.NamespacedName, obj 
 		}
 		if dest != nil {
 			if cond := orchestrator.TerminalJobCondition(dest); cond == batchv1.JobComplete {
-				slog.Info("Recovery completed from destination job", "migration", key, "migration_id", id, "dest_job", dest.Name)
+				slog.Info("Recovery completed from destination job", "migration", key.String(), "migration_id", id, "dest_job", dest.Name)
 				r.patchStatusTerminal(jobCtx, key, id, string(orchestrator.PhaseSucceeded), "recovered: dest job complete", "")
 				// Run the documented post-success side effects
 				// (sourceCleanup, adoptVM) exactly like the dispatch
@@ -825,14 +858,14 @@ func (r *Reconciler) recover(ctx context.Context, key types.NamespacedName, obj 
 				// silently drop them.
 				req, sErr := specToRequest(obj.Object, key.Namespace)
 				if sErr != nil {
-					slog.Warn("recover: specToRequest failed; skipping post-success cleanup/adoption", "migration", key, "migration_id", id, "error", sErr)
+					slog.Warn("recover: specToRequest failed; skipping post-success cleanup/adoption", "migration", key.String(), "migration_id", id, "error", sErr)
 					return
 				}
 				r.handleMigrationOutcome(key, req, orchestrator.MigrationID(id), string(orchestrator.PhaseSucceeded))
 				return
 			} else if cond == batchv1.JobFailed {
 				detail, attrs := jobFailureDetails(dest)
-				attrs = append([]any{"migration", key, "migration_id", id, "dest_job", dest.Name}, attrs...)
+				attrs = append([]any{"migration", key.String(), "migration_id", id, "dest_job", dest.Name}, attrs...)
 				slog.Error("Recovery failed from destination job", attrs...)
 				r.patchStatusTerminal(jobCtx, key, id, string(orchestrator.PhaseFailed), "recovered: dest job failed", detail)
 				return
@@ -840,7 +873,7 @@ func (r *Reconciler) recover(ctx context.Context, key types.NamespacedName, obj 
 		}
 		if dest == nil && src != nil && orchestrator.TerminalJobCondition(src) == batchv1.JobFailed {
 			detail, attrs := jobFailureDetails(src)
-			attrs = append([]any{"migration", key, "migration_id", id, "source_job", src.Name}, attrs...)
+			attrs = append([]any{"migration", key.String(), "migration_id", id, "source_job", src.Name}, attrs...)
 			slog.Error("Recovery failed from source job before destination started", attrs...)
 			r.patchStatusTerminal(jobCtx, key, id, string(orchestrator.PhaseFailed), "recovered: source job failed before dest started", detail)
 			return
@@ -860,11 +893,11 @@ func (r *Reconciler) recover(ctx context.Context, key types.NamespacedName, obj 
 		if dest == nil && src != nil && orchestrator.TerminalJobCondition(src) == "" {
 			req, sErr := specToRequest(obj.Object, key.Namespace)
 			if sErr != nil {
-				slog.Warn("recover: specToRequest failed; cannot resume", "migration", key, "error", sErr)
+				slog.Warn("recover: specToRequest failed; cannot resume", "migration", key.String(), "error", sErr)
 				continue
 			}
 			if err := r.authorizeImage(req.Image); err != nil {
-				slog.Warn("Recovery image rejected", "migration", key, "error", err)
+				slog.Warn("Recovery image rejected", "migration", key.String(), "error", err)
 				r.patchFailedStatus(jobCtx, key, id, "image not allowed", err.Error())
 				return
 			}
@@ -873,18 +906,18 @@ func (r *Reconciler) recover(ctx context.Context, key types.NamespacedName, obj 
 			case rErr != nil:
 				resumeErrs++
 				slog.Log(context.Background(), logging.TransientLevel(resumeErrs),
-					"recover: Resume failed; will retry next tick", "migration", key,
+					"recover: Resume failed; will retry next tick", "migration", key.String(),
 					"migration_id", id, "error", rErr, "consecutive_errors", resumeErrs)
 			default:
 				resumeErrs = 0
 				if created {
 					mResumed.Add(1)
-					slog.Info("Recovery: triggered Resume to create destination job", "migration", key, "migration_id", id, "source_job", src.Name)
+					slog.Info("Recovery: triggered Resume to create destination job", "migration", key.String(), "migration_id", id, "source_job", src.Name)
 				}
 			}
 		}
 		if dest == nil && src == nil {
-			slog.Error("Recovery failed: source and destination jobs disappeared", "migration", key, "migration_id", id)
+			slog.Error("Recovery failed: source and destination jobs disappeared", "migration", key.String(), "migration_id", id)
 			r.patchStatusTerminal(jobCtx, key, id, string(orchestrator.PhaseFailed), "recovered: source/dest jobs disappeared", "")
 			return
 		}
@@ -913,7 +946,7 @@ func (r *Reconciler) handleDeletion(ctx context.Context, key types.NamespacedNam
 		return // nothing to do; kube-apiserver already finished deleting
 	}
 	id, _, _ := unstructured.NestedString(obj.Object, "status", "migrationID")
-	slog.Info("Migration deleted; stopping orchestrator + removing finalizer", "migration", key, "migration_id", id)
+	slog.Info("Migration deleted; stopping orchestrator + removing finalizer", "migration", key.String(), "migration_id", id)
 
 	// A tracking entry without a cancel func means dispatch/recover claimed
 	// this key but has not yet reached its setTrackCancel call. Removing the
@@ -925,7 +958,7 @@ func (r *Reconciler) handleDeletion(ctx context.Context, key types.NamespacedNam
 	r.mu.Lock()
 	if t, ok := r.tracking[key]; ok && t.cancel == nil {
 		r.mu.Unlock()
-		slog.Debug("Migration deletion deferred one tick: worker has not registered its cancel func yet", "migration", key)
+		slog.Debug("Migration deletion deferred one tick: worker has not registered its cancel func yet", "migration", key.String())
 		return
 	}
 	if t, ok := r.tracking[key]; ok && t.cancel != nil {
@@ -939,12 +972,12 @@ func (r *Reconciler) handleDeletion(ctx context.Context, key types.NamespacedNam
 		err := r.Orchestrator.Stop(stopCtx, orchestrator.MigrationID(id))
 		cancel()
 		if err != nil {
-			slog.Warn("Stop failed; retaining finalizer for retry", "migration", key, "migration_id", id, "error", err)
+			slog.Warn("Stop failed; retaining finalizer for retry", "migration", key.String(), "migration_id", id, "error", err)
 			return
 		}
 	}
 	if err := r.removeFinalizer(ctx, obj); err != nil {
-		slog.Error("remove finalizer failed", "migration", key, "error", err)
+		slog.Error("remove finalizer failed", "migration", key.String(), "error", err)
 	} else {
 		mDeleted.Add(1)
 	}
@@ -1149,11 +1182,22 @@ func (r *Reconciler) patchStatusRetry(ctx context.Context, key types.NamespacedN
 func (r *Reconciler) patchStatusTerminal(ctx context.Context, key types.NamespacedName, migrationID, phase, message, errStr string) {
 	err := r.patchStatusRetry(ctx, key, migrationID, phase, message, errStr)
 	if err == nil {
+		// Count the outcome here so every terminal path (recover success/
+		// failure, watch-lost) lands in results_by_outcome exactly once.
+		// Dispatch's own failures go through patchFailedStatus instead and
+		// are counted there.
+		if phase == string(orchestrator.PhaseSucceeded) {
+			mSucceeded.Add(1)
+			mResultsByOutcome.Add("success", 1)
+		} else if phase == string(orchestrator.PhaseFailed) {
+			mFailed.Add(1)
+			mResultsByOutcome.Add("error", 1)
+		}
 		return
 	}
 	mTerminalPatchLost.Add(1)
 	slog.Error("Terminal status patch exhausted its retry budget; Migration CR stays in its previous phase",
-		"migration", key, "migration_id", migrationID, "phase", phase, "message", message, "error", err)
+		"migration", key.String(), "migration_id", migrationID, "phase", phase, "message", message, "error", err)
 }
 
 func (r *Reconciler) patchStatusUpdateRetry(ctx context.Context, key types.NamespacedName, u orchestrator.StatusUpdate, errStr string) error {
@@ -1183,6 +1227,18 @@ func (r *Reconciler) patchStatusUpdateRetry(ctx context.Context, key types.Names
 func (r *Reconciler) patchFailedStatus(ctx context.Context, key types.NamespacedName, migrationID, message, errStr string) {
 	if err := r.patchStatusRetry(ctx, key, migrationID, string(orchestrator.PhaseFailed), message, errStr); err == nil {
 		mFailed.Add(1)
+		mResultsByOutcome.Add("error", 1)
+	}
+}
+
+// patchFailedStatusTimed is patchFailedStatus for dispatch paths that know
+// when the migration started: it also records the elapsed duration so a
+// fail-fast rejection (invalid spec, denied image) does not skew the
+// duration histogram with a fabricated zero.
+func (r *Reconciler) patchFailedStatusTimed(ctx context.Context, key types.NamespacedName, migrationID, message, errStr string, start time.Time) {
+	if err := r.patchStatusRetry(ctx, key, migrationID, string(orchestrator.PhaseFailed), message, errStr); err == nil {
+		mFailed.Add(1)
+		recordMigrationOutcome(time.Since(start), "error")
 	}
 }
 
@@ -1266,7 +1322,7 @@ func (r *Reconciler) patchStatusUpdate(ctx context.Context, key types.Namespaced
 	_, err = r.Dynamic.Resource(MigrationGVR).Namespace(key.Namespace).Patch(ctx, key.Name, types.MergePatchType, patchBytes, metav1.PatchOptions{}, "status")
 	if err != nil {
 		mStatusPatchErrs.Add(1)
-		slog.Error("patch status failed", "migration", key, "error", err)
+		slog.Error("patch status failed", "migration", key.String(), "error", err)
 	}
 	return err
 }

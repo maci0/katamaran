@@ -1,6 +1,8 @@
 package logging
 
 import (
+	"bytes"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"strings"
@@ -65,6 +67,41 @@ func TestTransientLevel(t *testing.T) {
 		if got := TransientLevel(tt.consecutive); got != tt.want {
 			t.Errorf("TransientLevel(%d) = %v, want %v", tt.consecutive, got, tt.want)
 		}
+	}
+}
+
+func TestSetupLoggerCanonical(t *testing.T) {
+	origCanon := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(origCanon) })
+	var buf bytes.Buffer
+	if err := SetupLogger(&buf, "json", "info", "katamaran-mgr"); err != nil {
+		t.Fatal(err)
+	}
+	slog.Info("hello", "k", "v")
+	var entry map[string]any
+	if err := json.Unmarshal(bytes.TrimSpace(buf.Bytes()), &entry); err != nil {
+		t.Fatalf("unmarshal %q: %v", buf.String(), err)
+	}
+	for _, want := range []string{"@timestamp", "log.level", "message", "component"} {
+		if _, ok := entry[want]; !ok {
+			t.Errorf("entry missing %q: %v", want, entry)
+		}
+	}
+	for _, gone := range []string{"time", "level", "msg"} {
+		if _, ok := entry[gone]; ok {
+			t.Errorf("entry still carries slog default %q: %v", gone, entry)
+		}
+	}
+	if entry["message"] != "hello" || entry["log.level"] != "INFO" || entry["component"] != "katamaran-mgr" {
+		t.Errorf("entry = %v", entry)
+	}
+	buf.Reset()
+	if err := SetupLogger(&buf, "text", "info", "katamaran-mgr"); err != nil {
+		t.Fatal(err)
+	}
+	slog.Info("hello")
+	if out := buf.String(); !strings.Contains(out, "@timestamp=") || !strings.Contains(out, "log.level=INFO") || !strings.Contains(out, "message=hello") {
+		t.Errorf("text entry = %q, want canonical fields", out)
 	}
 }
 

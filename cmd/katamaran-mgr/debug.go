@@ -178,6 +178,7 @@ func servePrometheusMetrics(w http.ResponseWriter, _ *http.Request) {
 		"katamaran_migrations_terminal_status_patch_exhausted_total": {"Terminal phase writes that exhausted their retry budget, leaving the Migration CR in a non-terminal phase.", "counter"},
 		"katamaran_migrations_watch_lost_total":                      {"Watch channels that closed before reaching a terminal phase.", "counter"},
 		"katamaran_migrations_worker_panics_total":                   {"Recovered panics in dispatch/recover goroutines.", "counter"},
+		"katamaran_migrations_duration_ms_total":                     {"Sum of completed migration durations in milliseconds (dispatch-timed outcomes).", "counter"},
 		"katamaran_webhook_admissions_total":                         {"Admission webhook requests handled.", "counter"},
 		"katamaran_webhook_denied_total":                             {"Pod creations denied by the admission webhook.", "counter"},
 		"katamaran_webhook_fail_open_total":                          {"Admission webhook requests that failed internally and fell through to allow (failurePolicy=Ignore).", "counter"},
@@ -193,7 +194,26 @@ func servePrometheusMetrics(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprintf(w, "%s %s\n", kv.Key, raw)
 	})
 
+	writeLabeledExpvarMap(w, "katamaran_migrations_duration_ms_bucket_total", "Completed migration duration bucket counts.", "bucket", "katamaran_migrations_duration_ms_buckets")
+	writeLabeledExpvarMap(w, "katamaran_migrations_results_total", "Completed migrations by outcome.", "outcome", "katamaran_migrations_results_by_outcome")
+
 	writeProgressMetrics(w, controller.MigrationProgressSnapshot())
+}
+
+// writeLabeledExpvarMap renders one expvar.Map as a labeled Prometheus
+// counter family. Series with no recorded keys emit nothing (an empty
+// family with only HELP/TYPE is still valid exposition).
+func writeLabeledExpvarMap(w io.Writer, name, help, labelName, expvarName string) {
+	v := expvar.Get(expvarName)
+	m, ok := v.(*expvar.Map)
+	if !ok {
+		return
+	}
+	fmt.Fprintf(w, "# HELP %s %s\n", name, help)
+	fmt.Fprintf(w, "# TYPE %s counter\n", name)
+	m.Do(func(kv expvar.KeyValue) {
+		fmt.Fprintf(w, "%s{%s=%q} %s\n", name, labelName, kv.Key, kv.Value.String())
+	})
 }
 
 func writeProgressMetrics(w io.Writer, snap map[string]controller.MigrationProgressEntry) {
