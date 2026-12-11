@@ -1217,11 +1217,42 @@ func TestSafeDialContext_ConnectsToSafeAddress(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = l.Close() })
 
+	// Accept in the background so a dialer that returns a non-connected
+	// conn (or one to the wrong peer) fails instead of passing on err==nil.
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		c, err := l.Accept()
+		if err != nil {
+			accepted <- nil
+			return
+		}
+		accepted <- c
+	}()
 	conn, err := safeDialContext(context.Background(), "tcp", l.Addr().String())
 	if err != nil {
 		t.Fatalf("safeDialContext(%s) = %v, want successful connection", l.Addr(), err)
 	}
-	_ = conn.Close()
+	t.Cleanup(func() { _ = conn.Close() })
+	if conn.RemoteAddr().String() != l.Addr().String() {
+		t.Fatalf("dialed peer = %s, want listener %s", conn.RemoteAddr(), l.Addr())
+	}
+	select {
+	case srv := <-accepted:
+		if srv == nil {
+			t.Fatal("listener accept failed; dialer did not connect")
+		}
+		t.Cleanup(func() { _ = srv.Close() })
+		if _, err := conn.Write([]byte("ping")); err != nil {
+			t.Fatalf("write on dialed conn: %v", err)
+		}
+		buf := make([]byte, 4)
+		_ = srv.SetReadDeadline(time.Now().Add(2 * time.Second))
+		if _, err := io.ReadFull(srv, buf); err != nil || string(buf) != "ping" {
+			t.Fatalf("accepted conn read %q err=%v, want ping", buf, err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("dialer returned a conn but listener never accepted; not a real connection")
+	}
 }
 
 func TestHandleHTTPStart_MissingTarget(t *testing.T) {

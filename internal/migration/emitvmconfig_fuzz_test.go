@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/maci0/katamaran/internal/migcontract"
 	"github.com/maci0/katamaran/internal/sandboxpersist"
 )
 
@@ -15,9 +16,12 @@ import (
 // a trust boundary into log markers consumed by the dest binary and
 // factory. Invariants: (1) never panics; (2) bytes that fail to decode,
 // or decode with a HypervisorState.Pid != qemuPID, emit nothing and
-// return false; (3) a matching persist emits exactly one VMConfig and
-// one AgentConfig marker line whose base64 payloads decode to the
-// config blobs verbatim (VMConfig via MarshalVMConfig, AgentConfig raw).
+// return false; (3) a matching persist with a usable HypervisorConfig
+// emits exactly one VMConfig and one AgentConfig marker line whose
+// base64 payloads decode to the config blobs verbatim (VMConfig via
+// MarshalVMConfig, AgentConfig raw); (4) a matching persist whose
+// HypervisorConfig is empty reports matched but emits nothing (the
+// dest then falls back to cold start, loudly in its own logs).
 func FuzzEmitVMConfigFrom(f *testing.F) {
 	seeds := [][]byte{
 		[]byte(`{"HypervisorState":{"Pid":4242},"Config":{"HypervisorType":"qemu","HypervisorConfig":{"path":"/opt/kata/bin/qemu-a"},"KataAgentConfig":{"debug":true}}}`),
@@ -62,8 +66,17 @@ func FuzzEmitVMConfigFrom(f *testing.F) {
 		if !matched {
 			t.Fatalf("matching persist %q (qemuPID=%d) not emitted", raw, qemuPID)
 		}
-		vmPayloads := markerLines(t, buf.String(), VMConfigB64Marker)
-		agentPayloads := markerLines(t, buf.String(), AgentConfigB64Marker)
+		if len(persist.Config.HypervisorConfig) == 0 {
+			// MarshalVMConfig rejects empty config; emitVMConfigFrom must
+			// report matched (PID owned the VM) but emit no markers, so
+			// downstream never decodes a present-but-broken VMConfig.
+			if buf.Len() != 0 {
+				t.Fatalf("matching persist %q with empty HypervisorConfig emitted %q, want no markers", raw, buf.String())
+			}
+			return
+		}
+		vmPayloads := markerLines(t, buf.String(), migcontract.VMConfigB64Marker)
+		agentPayloads := markerLines(t, buf.String(), migcontract.AgentConfigB64Marker)
 		wantVM, merr := sandboxpersist.MarshalVMConfig(persist.Config.HypervisorType, persist.Config.HypervisorConfig, persist.Config.KataAgentConfig)
 		if merr != nil {
 			if len(vmPayloads) != 0 || len(agentPayloads) != 0 {

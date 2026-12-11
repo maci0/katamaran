@@ -37,6 +37,14 @@ func TestValidAdoptedSandboxID(t *testing.T) {
 		{"space", "foo bar", false},
 		{"newline", "foo\nbar", false},
 		{"too long", strings.Repeat("a", 254), false},
+		{"at max length", strings.Repeat("a", 253), true},
+		{"single dot", ".", false},
+		{"leading dotdot", "..foo", false},
+		{"trailing dotdot", "foo..", false},
+		{"embedded dotdot", "foo..bar", false},
+		{"backslash", `foo\bar`, false},
+		{"non-ascii", "caf\u00e9", false},
+		{"tilde", "foo~bar", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

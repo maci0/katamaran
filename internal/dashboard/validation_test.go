@@ -33,6 +33,14 @@ func TestBlockedTargetIP(t *testing.T) {
 		{"100.64.0.1", true},             // CGNAT range (metadata-adjacent)
 		{"::ffff:127.0.0.1", true},       // IPv4-mapped loopback
 		{"::ffff:169.254.169.254", true}, // IPv4-mapped metadata
+		{"100.64.0.0", true},             // CGNAT lower edge /10
+		{"100.127.255.255", true},        // CGNAT upper edge /10
+		{"100.128.0.1", false},           // just above CGNAT /10
+		{"100.63.255.255", false},        // just below CGNAT /10
+		{"::ffff:100.100.100.200", true}, // IPv4-mapped Alibaba metadata (CGNAT)
+		{"64:ff9b:1::1", true},           // local-use NAT64 /48
+		{"64:ff9b:2::1", false},          // just outside local-use NAT64 /48
+		{"::ffff:10.244.1.5", false},     // IPv4-mapped routable must stay allowed
 		{"10.244.1.5", false},            // routable unicast must stay allowed
 		{"192.0.2.1", false},             // documentation range, allowed
 		{"2001:db8::1", false},           // documentation range, allowed
