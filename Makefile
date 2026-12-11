@@ -77,13 +77,18 @@ build: build-katamaran
 # cannot silently ship a foreign-OS binary into bin/, while
 # `make build-x GOARCH=arm64` still works as an explicit make input.
 # GOAMD64=v1 is the Go default micro-
-# architecture level for amd64 (a no-op on arm64) so an ambient GOAMD64=v3
-# cannot change the shipped instruction set. GOEXPERIMENT= empties any
+# architecture level for amd64 so an ambient GOAMD64=v3 cannot change the
+# shipped instruction set. GOARM64=v8.0 is the Go default micro-architecture
+# level for arm64 (verified: GOARM64= and GOARM64=v8.0 hash identically)
+# so an ambient GOARM64=v8.3/v9.0 cannot change an arm64 cross-build
+# (`make build-x GOARCH=arm64`), and GOWORK=off ignores any ambient
+# go.work (an explicit GOWORK path or a parent workspace otherwise
+# re-resolves modules outside go.mod). GOEXPERIMENT= empties any
 # ambient experiment, GOENV=off ignores the host's `go env -w` file, and
 # GOPROXY=off/GOSUMDB=off fail loud instead of fetching a module the
 # readonly build should never need (cache hits stay offline).
 build-%: check-go
-	@LC_ALL=C TZ=UTC GOFLAGS= GOTOOLCHAIN=local GOENV=off GOPROXY=off GOSUMDB=off GOEXPERIMENT= GOOS= GOARCH=$(GOARCH) GOAMD64=v1 CGO_ENABLED=0 go build -trimpath -buildvcs=false -mod=readonly -ldflags "$(LDFLAGS) -B none -buildid=" -o "bin/$*" "./cmd/$*/" || { \
+	@LC_ALL=C TZ=UTC GOFLAGS= GOTOOLCHAIN=local GOENV=off GOWORK=off GOPROXY=off GOSUMDB=off GOEXPERIMENT= GOOS= GOARCH=$(GOARCH) GOAMD64=v1 GOARM64=v8.0 CGO_ENABLED=0 go build -trimpath -buildvcs=false -mod=readonly -ldflags "$(LDFLAGS) -B none -buildid=" -o "bin/$*" "./cmd/$*/" || { \
 		printf 'build failed; on a fresh clone the module cache may be empty (GOPROXY=off above never fetches):\n' >&2; \
 		printf '  go mod download   # populate the cache, then re-run make\n' >&2; \
 		printf '  make doctor       # check every pinned tool/toolchain version at once\n' >&2; \
@@ -233,18 +238,24 @@ doctor:
 # Build every binary twice from the same tree and diff the results. Two
 # builds of the same source must be byte-identical; a diff means the build
 # reads host state (VCS metadata, the build directory, the clock). The
-# second pass runs under a different locale, timezone, and ambient Go
-# target (GOOS/GOAMD64), because none of them may reach a Go binary:
-# build-% pins GOOS= and GOAMD64=v1, so the hostile second pass must
-# still produce the identical bytes. It also runs with a hostile GOENV
-# file (GOFLAGS=-tags=) the build must ignore via GOENV=off. Run this
-# checkout as well to cover the build-path case that -trimpath handles.
-# The second pass therefore runs from a copy of the tree at a different
-# path (.repro-tree-b): building it in place would leave -trimpath's
-# path stripping unverified, since both passes share the module path.
-# The copy excludes VCS metadata and prior build output; -buildvcs=false
-# means neither pass reads the other input. GOFLAGS=-tags= in the hostile
-# GOENV file must likewise not reach the second pass.
+# second pass runs under a different locale (en_US.UTF-8), timezone
+# (Pacific/Kiritimati, UTC+14), and ambient Go target
+# (GOOS/GOAMD64/GOARM64/GOWORK), because none of them may reach a Go
+# binary: build-% pins LC_ALL=C TZ=UTC GOOS= GOAMD64=v1 GOARM64=v8.0
+# GOWORK=off, so the hostile second pass must still produce the
+# identical bytes. (Locale/TZ are passed to the sub-make, which build-%
+# overrides per-command, so a future build-% that stops pinning them is
+# caught here instead of passing on two identical environments.) It also
+# runs with a hostile GOENV file (GOFLAGS=-tags=) the build must ignore
+# via GOENV=off, and a hostile GOWORK path the build must ignore via
+# GOWORK=off. Run this checkout as well to cover the build-path case
+# that -trimpath handles. The second pass therefore runs from a copy of
+# the tree at a different path (.repro-tree-b): building it in place
+# would leave -trimpath's path stripping unverified, since both passes
+# share the module path. The copy excludes VCS metadata and prior build
+# output; -buildvcs=false means neither pass reads the other input.
+# GOFLAGS=-tags= in the hostile GOENV file must likewise not reach the
+# second pass.
 repro-check:
 	@set -eu; \
 	rm -rf bin .repro-a .repro-b .repro-tree-b .repro-goenv .repro-tree.tar; \
@@ -252,7 +263,7 @@ repro-check:
 	printf 'GOFLAGS=-tags=reproprobe\n' > .repro-goenv; \
 	mkdir .repro-tree-b; \
 	tar --exclude=.git --exclude=bin --exclude=.repro-a --exclude=.repro-b --exclude=.repro-tree-b --exclude=.repro-goenv --exclude='*.tar' --exclude=.repro-tree.tar -cf .repro-tree.tar . && tar -xf .repro-tree.tar -C .repro-tree-b && rm -f .repro-tree.tar; \
-	LC_ALL=C TZ=UTC GOOS=darwin GOAMD64=v3 GOENV=$(CURDIR)/.repro-goenv $(MAKE) -s -C .repro-tree-b all; cp -R .repro-tree-b/bin .repro-b; rm -rf bin .repro-tree-b; \
+	LC_ALL=en_US.UTF-8 TZ=Pacific/Kiritimati GOOS=darwin GOAMD64=v3 GOARM64=v9.0 GOWORK=$(CURDIR)/.repro-goenv GOENV=$(CURDIR)/.repro-goenv $(MAKE) -s -C .repro-tree-b all; cp -R .repro-tree-b/bin .repro-b; rm -rf bin .repro-tree-b; \
 	if diff -r .repro-a .repro-b; then \
 		echo "reproducible: $(words $(BINARIES)) binaries byte-identical across two builds (second from a different path)"; \
 	else \

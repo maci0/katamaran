@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -16,6 +17,24 @@ var (
 func atoiOr0(s string) int {
 	n, _ := strconv.Atoi(s)
 	return n
+}
+
+// TestBuilderPinsMicroarchAndWorkspace pins the reproducibility env the
+// builder stage exports: GOARM64=v8.0 (Go's arm64 default, so an ambient
+// GOARM64=v8.3/v9.0 cannot change an arm64 cross-build) and GOWORK=off
+// (so an ambient go.work cannot re-resolve modules outside go.mod),
+// mirroring GOAMD64=v1 and the Makefile build-% rule. Dropping either
+// reopens a verified hash divergence (arm64 builds differ across
+// GOARM64 levels; a hostile GOWORK path fails or redirects the build).
+func TestBuilderPinsMicroarchAndWorkspace(t *testing.T) {
+	for name := range dockerfiles {
+		body := readDockerfile(t, name)
+		for _, want := range []string{"GOAMD64=v1", "GOARM64=v8.0", "GOWORK=off", "GOENV=off"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s: builder stage does not pin %q (mirrors Makefile build-%%)", name, want)
+			}
+		}
+	}
 }
 
 // TestBuilderGoNotOlderThanGoMod pins the one drift that breaks builds:

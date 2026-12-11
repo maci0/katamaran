@@ -7,14 +7,14 @@ ARG TARGETARCH=amd64
 ARG SOURCE_DATE_EPOCH=0
 WORKDIR /src
 COPY go.mod go.sum ./
-RUN GOTOOLCHAIN=local GOFLAGS= go mod download
+RUN GOTOOLCHAIN=local GOFLAGS= GOENV=off GOWORK=off go mod download
 COPY cmd/katamaran-factory/ cmd/katamaran-factory/
 COPY internal/ internal/
 ARG VERSION=dev
-# GOFLAGS= GOENV=off GOEXPERIMENT= GOAMD64=v1 TZ=UTC LC_ALL=C: no ambient
-# host flags, go/env file, experiment, microarch level, locale or timezone
+# GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOAMD64=v1 GOARM64=v8.0 TZ=UTC LC_ALL=C: no ambient
+# host flags, go/env file, workspace, experiment, microarch level, locale or timezone
 # may reach the shipped binary (mirrors the Makefile build-% rule).
-ENV GOTOOLCHAIN=local GOFLAGS= GOENV=off GOEXPERIMENT= GOAMD64=v1 TZ=UTC LC_ALL=C SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}
+ENV GOTOOLCHAIN=local GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOAMD64=v1 GOARM64=v8.0 TZ=UTC LC_ALL=C SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -buildvcs=false -mod=readonly \
     -ldflags "-X github.com/maci0/katamaran/internal/buildinfo.Version=${VERSION} -B none -buildid=" \
     -o /katamaran-factory ./cmd/katamaran-factory/

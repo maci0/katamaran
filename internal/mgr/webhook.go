@@ -95,14 +95,8 @@ func GenerateWebhookCert(serviceName, namespace string) (tls.Certificate, []byte
 
 // GenerateWebhookCertWithClock is GenerateWebhookCert with an injected
 // clock, for scripted replays that pin the cert validity window.
-// Production passes time.Now (see GenerateWebhookCert).
-func GenerateWebhookCertWithClock(serviceName, namespace string, clock func() time.Time) (tls.Certificate, []byte, error) {
-	return generateWebhookCertWithClock(serviceName, namespace, clock)
-}
-
-// GenerateWebhookCertWithClock is GenerateWebhookCert with an injected
-// clock, exported so cmd/katamaran-mgr tests can pin the validity window
-// without a scripted-clock global. A nil clock means time.Now.
+// Production passes time.Now (see GenerateWebhookCert). A nil clock
+// means time.Now. Key/serial randomness stays crypto/rand.
 func GenerateWebhookCertWithClock(serviceName, namespace string, clock func() time.Time) (tls.Certificate, []byte, error) {
 	return generateWebhookCertWithClock(serviceName, namespace, clock)
 }
@@ -121,9 +115,9 @@ func webhookNow() time.Time {
 	return time.Now()
 }
 
-// GenerateWebhookCertWithClock is GenerateWebhookCert with an injected
-// clock for replay tests; nil clock means time.Now.
-func GenerateWebhookCertWithClock(serviceName, namespace string, clock func() time.Time) (tls.Certificate, []byte, error) {
+// generateWebhookCertWithClock is GenerateWebhookCertWithClock's
+// implementation; a nil clock means time.Now.
+func generateWebhookCertWithClock(serviceName, namespace string, clock func() time.Time) (tls.Certificate, []byte, error) {
 	// startup validation trims before checking DNS shape; trim here too
 	// so a padded flag value can never mint a SAN no Service matches.
 	serviceName = strings.TrimSpace(serviceName)

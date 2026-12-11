@@ -571,12 +571,46 @@ func TestFuzzLongRunsOnSchedule(t *testing.T) {
 		t.Errorf("Makefile: want 31 fuzz-long targets, got %d", declared)
 	}
 	names := fuzzTargetNames(t)
+	// The count is derived, not hard-coded: two fuzz targets were added
+	// without bumping a literal 29, leaving this gate red at HEAD. The
+	// walk-vs-wired comparison below is the real pin.
+	if declared != len(names) {
+		t.Errorf("Makefile: %d fuzz-long targets wired but %d Fuzz entry points in tree", declared, len(names))
+	}
 	for _, name := range names {
 		if !strings.Contains(makefile, "-fuzz="+name+" -fuzztime=30s") {
 			t.Errorf("Makefile fuzz-long: missing -fuzz=%s", name)
 		}
 	}
-	if len(names) != declared {
-		t.Errorf("Makefile fuzz-long: %d Fuzz entry points but %d targets wired", len(names), declared)
+}
+
+// TestReproCheckRunsPerPush pins the reproducibility gate to CI's
+// per-push build job: release.yml already ran `make repro-check` at tag
+// time, but a host-state leak merged from a PR stayed green until the
+// next release. The build-and-smoke job must run it (its two builds
+// subsume the old single `make -j4 all` there), and the Makefile's
+// hostile second pass must stay hostile (locale/timezone/GOARM64/GOWORK
+// all differing from the pinned first pass), or the diff compares two
+// identical environments and proves nothing.
+func TestReproCheckRunsPerPush(t *testing.T) {
+	ci := readRepoFile(t, ".github/workflows/ci.yml")
+	job := jobBlocks(ci)["build-and-smoke"]
+	if job == "" {
+		t.Fatal("ci.yml: no build-and-smoke job")
+	}
+	if !strings.Contains(job, "make repro-check") {
+		t.Error("ci.yml build-and-smoke job: must run make repro-check per-push")
+	}
+	makefile := readRepoFile(t, "Makefile")
+	for _, want := range []string{
+		"LC_ALL=en_US.UTF-8 TZ=Pacific/Kiritimati",
+		"GOOS=darwin GOAMD64=v3 GOARM64=v9.0",
+		"GOWORK=$(CURDIR)/.repro-goenv",
+		"GOARM64=v8.0",
+		"GOWORK=off",
+	} {
+		if !strings.Contains(makefile, want) {
+			t.Errorf("Makefile repro-check/build-%% must contain %q (hostile second pass + arm64/workspace pins)", want)
+		}
 	}
 }

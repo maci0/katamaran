@@ -171,8 +171,14 @@ jobs:
         with:
           go-version: '1.27.5'
           cache: true
-      - name: Build binaries
-        run: make -j4 all
+      # repro-check builds all binaries twice under a hostile locale/
+      # timezone/GOOS/GOAMD64/GOARM64/GOWORK second pass and diffs them,
+      # so it subsumes the plain build below: a separate `make -j4 all`
+      # first would repeat the first of those two builds for no signal.
+      # It must run per-push here, not only at release: a host-state leak
+      # merged green would ship until the next tag's verify job caught it.
+      - name: Reproducible build check (builds all binaries twice)
+        run: make repro-check
       - name: Smoke tests
         run: make smoke
 
