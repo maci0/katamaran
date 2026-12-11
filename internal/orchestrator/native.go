@@ -687,8 +687,23 @@ func (n *native) poll(ctx context.Context, id MigrationID, run *nativeRun) {
 			run.send(StatusUpdate{ID: id, Phase: PhaseFailed, When: time.Now(), Error: ctx.Err()})
 			return
 		case <-ticker.C:
-			srcJob, srcErr := n.client.BatchV1().Jobs(n.namespace).Get(ctx, run.srcJob, cacheRead)
-			destJob, destErr := n.client.BatchV1().Jobs(n.namespace).Get(ctx, run.destJob, cacheRead)
+			// Both Gets are watch-cache reads of independent objects; issuing
+			// them concurrently halves the tick's apiserver round trips
+			// instead of serializing two sequential Gets per tick for the
+			// life of a migration.
+			var srcJob, destJob *batchv1.Job
+			var srcErr, destErr error
+			var wg sync.WaitGroup
+			wg.Add(2)
+			go func() {
+				defer wg.Done()
+				srcJob, srcErr = n.client.BatchV1().Jobs(n.namespace).Get(ctx, run.srcJob, cacheRead)
+			}()
+			go func() {
+				defer wg.Done()
+				destJob, destErr = n.client.BatchV1().Jobs(n.namespace).Get(ctx, run.destJob, cacheRead)
+			}()
+			wg.Wait()
 
 			// Dest=Complete → success, even if source failed.
 			if destErr == nil {

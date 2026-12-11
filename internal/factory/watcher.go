@@ -26,18 +26,30 @@ const (
 type Watcher struct {
 	dir    string
 	server *Server
-	// seen records the content fingerprint of each migration-meta.json already
-	// offered. Keying on the path alone would treat a republish of the same
-	// file (the dest sandbox directory is reused across migrations, and the
-	// dest binary rewrites the file in place) as already handled, so the new
-	// VM would never be offered. A changed fingerprint is a new migration and
-	// is offered again; an unchanged one is a repeated poll and is skipped.
-	seen map[string][sha256.Size]byte
+	// seen records, per migration-meta.json already offered, the content
+	// fingerprint plus the size/mtime observed for that content. Keying on the path alone would treat a republish of the
+	// same file (the dest sandbox directory is reused across migrations, and
+	// the dest binary rewrites the file in place) as already handled, so the
+	// new VM would never be offered. A changed fingerprint is a new migration
+	// and is offered again. The (size, mtime) pair lets a repeated poll skip
+	// the read, hash, and JSON parse entirely: stat-ing an unchanged file is
+	// an order of magnitude cheaper than re-reading and re-parsing it every
+	// 2s for as long as the sandbox directory lingers. The writer publishes
+	// via temp+fsync+rename, so a rewrite always changes mtime_ns.
+	seen map[string]seenEntry
 	// consecutiveErrors counts scans that ended with at least one error. A
 	// persistent error (unmounted hostPath, wrong permissions) otherwise
 	// re-logs the same warning every poll interval for the life of the
 	// node daemon, which buries real signal. Reset by a clean scan.
 	consecutiveErrors int
+}
+
+// seenEntry is the per-path record of an already-offered migration-meta.json:
+// its content fingerprint and the stat observed at read time.
+type seenEntry struct {
+	sum   [sha256.Size]byte
+	size  int64
+	mtime time.Time
 }
 
 // NewWatcher returns a Watcher that scans dir for sandbox
@@ -46,7 +58,7 @@ func NewWatcher(dir string, server *Server) *Watcher {
 	return &Watcher{
 		dir:    dir,
 		server: server,
-		seen:   make(map[string][sha256.Size]byte),
+		seen:   make(map[string]seenEntry),
 	}
 }
 
@@ -120,6 +132,17 @@ func (w *Watcher) scan() {
 		metaPath := filepath.Join(w.dir, e.Name(), migration.MigrationMetaFile)
 		current[metaPath] = struct{}{}
 
+		// Cheap unchanged check first: if (size, mtime) match the entry from
+		// the poll that offered this exact content, nothing changed since
+		// then, so skip the read+hash+parse. A stat miss is not an error here:
+		// fall through to the read, which has to distinguish IsNotExist from
+		// a real I/O failure anyway.
+		if fi, serr := os.Stat(metaPath); serr == nil {
+			if prev, ok := w.seen[metaPath]; ok && prev.size == fi.Size() && prev.mtime.Equal(fi.ModTime()) {
+				continue
+			}
+		}
+
 		data, err := os.ReadFile(metaPath)
 		if err != nil {
 			// File doesn't exist (yet) in this sandbox dir, which is expected.
@@ -154,12 +177,21 @@ func (w *Watcher) scan() {
 		// payload is a new VM; an identical rewrite is the same migration seen
 		// on a later poll and must not be offered twice.
 		sum := sha256.Sum256(data)
-		if prev, ok := w.seen[metaPath]; ok && prev == sum {
+		if prev, ok := w.seen[metaPath]; ok && prev.sum == sum {
 			continue
 		}
 
 		slog.Info("Discovered migration metadata", "path", metaPath, "id", state.ID)
-		w.seen[metaPath] = sum
+		// Record the size/mtime of the bytes just read so the next poll can
+		// take the stat fast path. Re-stat rather than reuse the pre-read stat:
+		// a rename landing between stat and read would pair the old stat with
+		// new bytes. If this stat fails the entry simply never matches the
+		// fast path and every poll falls back to the hash check.
+		entry := seenEntry{sum: sum}
+		if fi, serr := os.Stat(metaPath); serr == nil {
+			entry.size, entry.mtime = fi.Size(), fi.ModTime()
+		}
+		w.seen[metaPath] = entry
 		if len(state.VMConfig) > 0 {
 			w.server.SetConfig(state.VMConfig, state.AgentConfig)
 			slog.Info("VMConfig set from migration metadata", "id", state.ID)

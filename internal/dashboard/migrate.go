@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -193,10 +194,37 @@ func (a *App) handleMigrate(w http.ResponseWriter, r *http.Request) {
 		pod := r.PostFormValue("source_pod_name")
 		ns := r.PostFormValue("source_pod_namespace")
 		dest := r.PostFormValue("dest_node")
-		var err error
-		resolvedSrcNode, err = disc.LookupPodNode(r.Context(), ns, pod)
-		if err != nil {
-			slog.Warn("Migration request rejected: source pod lookup failed", "source_pod", ns+"/"+pod, "dest_node", dest, "error", err, "request_id", requestIDFromContext(r.Context()))
+		// The pod lookup and the node lookup are independent apiserver Gets
+		// (different objects, neither input depends on the other), so run
+		// them concurrently instead of paying two sequential round trips.
+		// Error precedence stays pod-first, matching the sequential order.
+		var srcErr, destErr error
+		var wg sync.WaitGroup
+		wg.Add(2)
+		// A panic in a spawned goroutine is not recovered by the HTTP
+		// server and would crash the process, so recover here and surface
+		// it as that lookup's error instead.
+		go func() {
+			defer wg.Done()
+			defer func() {
+				if rec := recover(); rec != nil {
+					srcErr = fmt.Errorf("pod lookup panic: %v", rec)
+				}
+			}()
+			resolvedSrcNode, srcErr = disc.LookupPodNode(r.Context(), ns, pod)
+		}()
+		go func() {
+			defer wg.Done()
+			defer func() {
+				if rec := recover(); rec != nil {
+					destErr = fmt.Errorf("node lookup panic: %v", rec)
+				}
+			}()
+			resolvedDestIP, destErr = disc.LookupNodeInternalIP(r.Context(), dest)
+		}()
+		wg.Wait()
+		if srcErr != nil {
+			slog.Warn("Migration request rejected: source pod lookup failed", "source_pod", ns+"/"+pod, "dest_node", dest, "error", srcErr, "request_id", requestIDFromContext(r.Context()))
 			// 502, not 400: the form was well-formed, the apiserver lookup
 			// behind it failed. Matches List pods/nodes, which answer an
 			// upstream discoverer failure the same way. The same-node check
@@ -209,26 +237,25 @@ func (a *App) handleMigrate(w http.ResponseWriter, r *http.Request) {
 			status := http.StatusBadGateway
 			msg := "Source pod lookup failed"
 			switch {
-			case apierrors.IsNotFound(err) || errors.Is(err, orchestrator.ErrPodNotFound):
+			case apierrors.IsNotFound(srcErr) || errors.Is(srcErr, orchestrator.ErrPodNotFound):
 				status = http.StatusNotFound
 				msg = "Source pod not found (" + ns + "/" + pod + ")"
-			case strings.Contains(err.Error(), "has no nodeName"):
+			case strings.Contains(srcErr.Error(), "has no nodeName"):
 				status = http.StatusBadRequest
 				msg = "Source pod lookup failed (pod not yet scheduled)"
 			}
 			jsonError(w, r, msg, status)
 			return
 		}
-		resolvedDestIP, err = disc.LookupNodeInternalIP(r.Context(), dest)
-		if err != nil {
-			slog.Warn("Migration request rejected: destination node lookup failed", "source_pod", ns+"/"+pod, "dest_node", dest, "error", err, "request_id", requestIDFromContext(r.Context()))
+		if destErr != nil {
+			slog.Warn("Migration request rejected: destination node lookup failed", "source_pod", ns+"/"+pod, "dest_node", dest, "error", destErr, "request_id", requestIDFromContext(r.Context()))
 			status := http.StatusBadGateway
 			msg := "Destination node lookup failed"
 			switch {
-			case apierrors.IsNotFound(err) || errors.Is(err, orchestrator.ErrNodeNotFound):
+			case apierrors.IsNotFound(destErr) || errors.Is(destErr, orchestrator.ErrNodeNotFound):
 				status = http.StatusNotFound
 				msg = "Destination node not found (" + dest + ")"
-			case strings.Contains(err.Error(), "has no InternalIP"):
+			case strings.Contains(destErr.Error(), "has no InternalIP"):
 				status = http.StatusBadRequest
 				msg = "Destination node lookup failed (node has no InternalIP)"
 			}
