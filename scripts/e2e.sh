@@ -545,6 +545,17 @@ kubectl --context "${CTX}" apply -f "${PROJECT_ROOT}/deploy/dashboard.yaml"
 # --- Storage: deploy NFS server for shared storage test ---
 NFS_DISK_IMG=""
 if [[ "${STORAGE}" == "nfs" ]]; then
+    # The pinned NFS server image (scripts/manifests/nfs-server.yaml) is
+    # linux/amd64-only, while the runtime claim covers linux/arm64 too
+    # (README "Supported platforms"). Gate on the node's arch here so an
+    # arm64 run fails fast with the reason instead of surfacing as an
+    # ImagePullBackOff / exec-format error at `kubectl wait` below.
+    # NODE_ARCH is captured above from Node1; both nodes share its arch
+    # in every supported provider (minikube/kind nodes are homogeneous).
+    if ! is_amd64 "${NODE_ARCH}"; then
+        error "--storage nfs is unsupported on this node architecture ('${NODE_ARCH}'): the pinned NFS server image is linux/amd64-only. Use --storage none or --storage local on arm64."
+        exit 1
+    fi
     log "Deploying NFS server on Node 1..."
     export NODE_NAME="${NODE1}"
     export NFS_EXPORT_PATH="/exports"

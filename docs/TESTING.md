@@ -1248,6 +1248,10 @@ PASS: E2E Test Passed!
   post-migration. Use `--method job` instead.
 - **`--storage nfs` unsupported on kind**: the kind container kernel lacks
   the NFS client module. Not TCG-specific.
+- **`--storage nfs` is amd64-only**: the pinned NFS server image
+  (`scripts/manifests/nfs-server.yaml`) ships `linux/amd64` only, so the
+  harness exits on arm64 nodes instead of applying it. Use
+  `--storage none` or `--storage local` there.
 - **x86_64 TCG is impractical**: same-arch software emulation on x86 is
   ~10x slower than aarch64 on Apple Silicon. VM boot exceeds 10 minutes
   on typical CI runners.

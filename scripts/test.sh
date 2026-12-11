@@ -26,7 +26,8 @@
 #  22. migrate.sh waits for each job's full activeDeadlineSeconds
 #  23. Shell scripts have valid syntax (bash -n)
 #  24. e2e.sh TCG QEMU wrappers are POSIX sh (node-side, busybox) and rewrite args
-#  25. Required project files exist
+#  25. e2e.sh gates --storage nfs on amd64 (pinned NFS image is amd64-only)
+#  26. Required project files exist
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -560,6 +561,36 @@ if [[ ${WRAPPER_COUNT} -ne 2 ]]; then
     fail "expected 2 TCG wrappers in e2e.sh (arm64 + x86_64), found ${WRAPPER_COUNT}"
 fi
 rm -rf "${WRAPPER_DIR}"
+
+# The pinned NFS server image is linux/amd64-only (see the image comment
+# in scripts/manifests/nfs-server.yaml), while the runtime claim covers
+# arm64 too, so the harness must fail fast on arm64 instead of applying
+# it and surfacing an ImagePullBackOff at `kubectl wait`. This pins the
+# gate: the predicate is lib.sh's is_amd64 (both uname spellings), and
+# the gate sits inside the --storage nfs block before the apply. A live
+# arm64 cluster run is the only stronger proof; this runs everywhere.
+echo "--- e2e.sh --storage nfs arch gate ---"
+# shellcheck disable=SC1091
+source "${SCRIPT_DIR}/lib.sh"
+if is_amd64 "x86_64" && is_amd64 "amd64" && ! is_amd64 "aarch64" && ! is_amd64 "arm64"; then
+    pass "is_amd64 accepts x86_64/amd64 and rejects aarch64/arm64"
+else
+    fail "is_amd64 spelling handling regressed (see lib.sh)"
+fi
+# shellcheck disable=SC2016
+NFS_GATE_LINE="$(grep -n 'is_amd64 "${NODE_ARCH}"' "${SCRIPT_DIR}/e2e.sh" | head -n 1 | cut -d: -f1)"
+# The storage block after the NODE_ARCH capture (line ~547), not the
+# teardown umount check at the top of the file.
+NFS_BLOCK_LINE="$(grep -n 'STORAGE}" == "nfs"' "${SCRIPT_DIR}/e2e.sh" | tail -n +2 | head -n 1 | cut -d: -f1)"
+# The envsubst apply line, not the gate comment naming the manifest.
+NFS_APPLY_LINE="$(grep -n 'envsubst.*nfs-server.yaml' "${SCRIPT_DIR}/e2e.sh" | head -n 1 | cut -d: -f1)"
+if [[ -n "${NFS_GATE_LINE}" && -n "${NFS_BLOCK_LINE}" && -n "${NFS_APPLY_LINE}" \
+    && "${NFS_BLOCK_LINE}" -lt "${NFS_GATE_LINE}" && "${NFS_GATE_LINE}" -lt "${NFS_APPLY_LINE}" ]] \
+    && sed -n "$((NFS_GATE_LINE + 1))p" "${SCRIPT_DIR}/e2e.sh" | grep -q 'linux/amd64-only'; then
+    pass "e2e.sh gates --storage nfs on is_amd64 NODE_ARCH before applying the amd64-only NFS image"
+else
+    fail "e2e.sh --storage nfs arch gate missing or misplaced (block=${NFS_BLOCK_LINE:-?} gate=${NFS_GATE_LINE:-?} apply=${NFS_APPLY_LINE:-?})"
+fi
 
 # --- 4. Required files ---
 echo "--- Required files ---"
