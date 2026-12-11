@@ -76,6 +76,20 @@ func (a *App) loadgenIdempotencyKey(w http.ResponseWriter, r *http.Request) (str
 	return key, true
 }
 
+// loadgenKeyMismatch reports whether idemKey was already used to start
+// the running generator with a different type or target. Mirrors
+// /api/migrate: reusing a key for a different request is a 422, while a
+// retry of the same request replays the accepted start above and a
+// different key keeps the legacy 409.
+func (a *App) loadgenKeyMismatch(loadgenType, target, idemKey string) bool {
+	if idemKey == "" {
+		return false
+	}
+	a.loadgenMutex.Lock()
+	defer a.loadgenMutex.Unlock()
+	return a.loadgenRunning && a.loadgenIdemKey == idemKey && !(a.loadgenType == loadgenType && a.loadgenTarget == target)
+}
+
 // loadgenAlreadyRunningAs reports whether the running generator is
 // exactly this logical start (same type and target). A retry whose
 // 202 was lost, or a double-click, carries the same type and target;
@@ -235,6 +249,11 @@ func (a *App) handlePingStart(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, r, http.StatusAccepted, map[string]string{"message": "Ping load generator already running", "target": pingTarget})
 		return
 	}
+	if a.loadgenKeyMismatch("ping", pingTarget, idemKey) {
+		slog.Warn("Load generator request rejected: Idempotency-Key reused for a different request", "request_id", requestIDFromContext(r.Context()))
+		jsonError(w, r, "Idempotency-Key already used for a different load generator request", http.StatusUnprocessableEntity)
+		return
+	}
 
 	ctx, ok := a.tryStartLoadgen(w, r, "ping", pingTarget, idemKey)
 	if !ok {
@@ -375,6 +394,11 @@ func (a *App) handleHTTPStart(w http.ResponseWriter, r *http.Request) {
 	}
 	if a.loadgenAlreadyRunningAs("http", target) {
 		writeJSON(w, r, http.StatusAccepted, map[string]string{"message": "HTTP load generator already running", "target": target})
+		return
+	}
+	if a.loadgenKeyMismatch("http", target, idemKey) {
+		slog.Warn("Load generator request rejected: Idempotency-Key reused for a different request", "request_id", requestIDFromContext(r.Context()))
+		jsonError(w, r, "Idempotency-Key already used for a different load generator request", http.StatusUnprocessableEntity)
 		return
 	}
 

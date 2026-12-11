@@ -76,10 +76,14 @@ var ReadinessFailuresTotal = expvar.NewInt("katamaran_readiness_failures_total")
 // fallback for an unknown path or wrong method, uses this shape matching
 // the dashboard API envelope instead of net/http's default text/plain body.
 func jsonError(w http.ResponseWriter, r *http.Request, msg string, status int) {
+	writeJSON(w, r, status, map[string]string{"error": msg})
+}
+
+func writeJSON(w http.ResponseWriter, r *http.Request, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
+	_ = json.NewEncoder(w).Encode(v)
 }
 
 // muxFallback answers requests no registered pattern matched: 405 with an
@@ -91,7 +95,10 @@ func muxFallback(allowed map[string]string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if allow, ok := allowed[r.URL.Path]; ok {
 			w.Header().Set("Allow", allow)
-			jsonError(w, r, fmt.Sprintf("Method %s not allowed", r.Method), http.StatusMethodNotAllowed)
+			writeJSON(w, r, http.StatusMethodNotAllowed, map[string]string{
+				"error": fmt.Sprintf("Method %s not allowed", r.Method),
+				"allow": allow,
+			})
 			return
 		}
 		jsonError(w, r, "Not found", http.StatusNotFound)

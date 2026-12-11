@@ -148,6 +148,12 @@ func (a *App) handleMigrate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if v := r.PostFormValue("tunnel_mode"); v != "" && v != string(migcontract.TunnelModeIPIP) && v != string(migcontract.TunnelModeGRE) && v != string(migcontract.TunnelModeNone) {
+		slog.Warn("Rejected invalid tunnel_mode value", "field", "tunnel_mode", "request_id", requestIDFromContext(r.Context()))
+		jsonError(w, r, "Invalid value for tunnel_mode (must be 'ipip', 'gre', or 'none')", http.StatusBadRequest)
+		return
+	}
+
 	// A missing image is a malformed request (400, like every other
 	// required field below), not a forbidden one: only a supplied image
 	// that differs from the pinned one is the 403 case.
