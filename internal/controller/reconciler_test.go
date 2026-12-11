@@ -962,6 +962,16 @@ func TestReconciler_DispatchCoalescesProgressUpdates(t *testing.T) {
 	}
 }
 
+func TestStatusPatchBackoffSaturates(t *testing.T) {
+	if got := statusPatchBackoff(-1); got != statusPatchBackoffBase {
+		t.Fatalf("statusPatchBackoff(-1) = %s, want base %s", got, statusPatchBackoffBase)
+	}
+	big := statusPatchBackoff(100)
+	if big != statusPatchBackoff(20) || big <= 0 {
+		t.Fatalf("statusPatchBackoff(100) = %s, want saturated %s (positive, no wrap)", big, statusPatchBackoff(20))
+	}
+}
+
 func TestReconciler_DispatchRetriesFailedStatusWrites(t *testing.T) {
 	savedBackoff := statusPatchBackoff
 	statusPatchBackoff = func(int) time.Duration { return time.Millisecond }

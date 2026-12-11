@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-var pingRe = regexp.MustCompile(`time=([0-9.]+) ms`)
+var pingRe = regexp.MustCompile(`time=([0-9]+(?:\.[0-9]+)?) ms`)
 
 // cLocaleEnv is the environment handed to the ping subprocess. iputils
 // renders both the latency line and the "Destination Host Unreachable" text

@@ -582,9 +582,18 @@ func phaseBreakdown(start time.Time, phaseAt map[orchestrator.StatusPhase]time.T
 	if !ok || xferStart.IsZero() || xferStart.Sub(start) < 0 || end.Sub(xferStart) < 0 {
 		return fmt.Sprintf("%s wall", wall)
 	}
-	setup := xferStart.Sub(start).Round(time.Second)
-	xfer := end.Sub(xferStart).Round(time.Second)
-	return fmt.Sprintf("%s wall (%s setup + %s xfer)", wall, setup, xfer)
+	setup := xferStart.Sub(start)
+	// Round the split, then reconcile with the independently rounded wall
+	// total: rounding each piece separately makes setup+xfer differ from
+	// wall by a second (e.g. wall 1s = 0s setup + 0s xfer at 100ms/400ms).
+	// Attribute the residual to xfer so the printed parts sum to the total.
+	setupR := setup.Round(time.Second)
+	xferR := wall - setupR
+	if xferR < 0 {
+		xferR = 0
+		setupR = wall
+	}
+	return fmt.Sprintf("%s wall (%s setup + %s xfer)", wall, setupR, xferR)
 }
 
 // humanBytes formats a byte count as MiB / GiB for log lines (binary

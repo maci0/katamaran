@@ -56,8 +56,10 @@ var (
 )
 
 func recordHTTPRequest(status int, duration time.Duration) {
-	// Negative (clock step between the two Sub stamps) must not subtract
-	// from the monotonic ms sum; matches recordMigrationDuration.
+	// A negative duration (clock step between the two Sub stamps,
+	// injected replay clock) must not subtract from the monotonic ms sum
+	// or drop into a sub-zero bucket: every sibling record*Duration
+	// clamps before Add.
 	if duration < 0 {
 		duration = 0
 	}

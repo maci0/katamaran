@@ -1405,6 +1405,18 @@ const statusPatchBackoffBase = 500 * time.Millisecond
 
 // statusPatchBackoff is a var so tests can shrink the waits.
 var statusPatchBackoff = func(attempt int) time.Duration {
+	// Saturate instead of shifting unchecked: attempt is bounded by
+	// statusPatchAttempts today (max shift 4), but a bare << wraps to 0
+	// or negative once the shift passes the duration's bit width, and
+	// negative attempt (uint conversion) shifts by a huge amount.
+	if attempt < 0 {
+		attempt = 0
+	}
+	// 500ms << 32 already exceeds any sane wait; cap the shift so the
+	// result saturates at a large positive duration, never wraps.
+	if attempt > 20 {
+		attempt = 20
+	}
 	return statusPatchBackoffBase << uint(attempt)
 }
 

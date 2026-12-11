@@ -1914,6 +1914,14 @@ func TestHandleHealthz_HEAD(t *testing.T) {
 	}
 }
 
+func TestRecordHTTPRequestNegativeDuration(t *testing.T) {
+	before := dashboardHTTPRequestDurationMSTotal.Value()
+	recordHTTPRequest(http.StatusOK, -time.Second)
+	if got := dashboardHTTPRequestDurationMSTotal.Value(); got != before {
+		t.Fatalf("duration total = %d, want unchanged %d after negative duration", got, before)
+	}
+}
+
 func TestServeDashboardMetrics(t *testing.T) {
 	app := &App{}
 	recordHTTPRequest(http.StatusServiceUnavailable, 6*time.Second)
@@ -2166,6 +2174,8 @@ func TestPingRegex(t *testing.T) {
 		{"64 bytes from 10.0.0.1: icmp_seq=1 ttl=64 time=0.123 ms", "0.123"},
 		{"64 bytes from 10.0.0.1: icmp_seq=2 ttl=64 time=42.5 ms", "42.5"},
 		{"64 bytes from 10.0.0.1: icmp_seq=3 ttl=64 time=1000 ms", "1000"},
+		{"64 bytes from 10.0.0.1: icmp_seq=1 ttl=64 time=1.2.3 ms", ""},
+		{"64 bytes from 10.0.0.1: icmp_seq=1 ttl=64 time=.5 ms", ""},
 		{"Request timeout for icmp_seq 0", ""},
 		{"PING 10.0.0.1 (10.0.0.1) 56(84) bytes of data.", ""},
 	}

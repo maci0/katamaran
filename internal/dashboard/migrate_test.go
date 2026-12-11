@@ -142,6 +142,16 @@ func TestPhaseBreakdown(t *testing.T) {
 			want: "36s wall (4s setup + 32s xfer)",
 		},
 		{
+			// Independent per-piece rounding made 0s+0s claim a 1s wall;
+			// the residual belongs to xfer so the parts sum to wall.
+			name: "split reconciles with wall at rounding boundary",
+			end:  start.Add(600 * time.Millisecond),
+			phaseAt: map[orchestrator.StatusPhase]time.Time{
+				orchestrator.PhaseTransferring: start.Add(200 * time.Millisecond),
+			},
+			want: "1s wall (0s setup + 1s xfer)",
+		},
+		{
 			name: "unstamped transferring phase reports bare wall clock",
 			end:  start.Add(35 * time.Second),
 			phaseAt: map[orchestrator.StatusPhase]time.Time{
