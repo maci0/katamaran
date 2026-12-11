@@ -31,6 +31,7 @@ type Error struct {
 	Desc  string `json:"desc"`
 }
 
+// Error returns the QMP error class and description.
 func (e *Error) Error() string {
 	return fmt.Sprintf("QMP error [%s]: %s", e.Class, e.Desc)
 }
@@ -78,25 +79,30 @@ type MigrateInfo struct {
 	TotalTime int64 `json:"total-time,omitempty"`
 }
 
+// NBDServerStartArgs are the arguments to nbd-server-start.
 type NBDServerStartArgs struct {
 	Addr NBDServerAddr `json:"addr"`
 }
 
+// NBDServerAddr is the listen address for the NBD server.
 type NBDServerAddr struct {
 	Type string            `json:"type"`
 	Data NBDServerAddrData `json:"data"`
 }
 
+// NBDServerAddrData carries the host and port for an inet NBD address.
 type NBDServerAddrData struct {
 	Host string `json:"host"`
 	Port string `json:"port"`
 }
 
+// NBDServerAddArgs are the arguments to nbd-server-add.
 type NBDServerAddArgs struct {
 	Device   string `json:"device"`
 	Writable bool   `json:"writable"`
 }
 
+// DriveMirrorArgs are the arguments to drive-mirror.
 type DriveMirrorArgs struct {
 	Device string `json:"device"`
 	Target string `json:"target"`
@@ -105,30 +111,36 @@ type DriveMirrorArgs struct {
 	JobID  string `json:"job-id"`
 }
 
+// BlockJobCancelArgs are the arguments to block-job-cancel.
 type BlockJobCancelArgs struct {
 	Device string `json:"device"` // accepts either a device name or job-id
 	Force  bool   `json:"force"`
 }
 
+// MigrateSetCapabilitiesArgs are the arguments to migrate-set-capabilities.
 type MigrateSetCapabilitiesArgs struct {
 	Capabilities []MigrationCapability `json:"capabilities"`
 }
 
+// MigrationCapability is one capability toggled by migrate-set-capabilities.
 type MigrationCapability struct {
 	Capability string `json:"capability"`
 	State      bool   `json:"state"`
 }
 
+// MigrateSetParametersArgs are the arguments to migrate-set-parameters.
 type MigrateSetParametersArgs struct {
 	DowntimeLimit   int64 `json:"downtime-limit,omitempty"`
 	MaxBandwidth    int64 `json:"max-bandwidth,omitempty"`
 	MultifdChannels int64 `json:"multifd-channels,omitempty"`
 }
 
+// MigrateArgs are the arguments to migrate.
 type MigrateArgs struct {
 	URI string `json:"uri"`
 }
 
+// AnnounceSelfArgs are the arguments to announce-self.
 type AnnounceSelfArgs struct {
 	Initial int `json:"initial"` // Delay before first announcement (ms).
 	Max     int `json:"max"`     // Maximum delay between announcements (ms).
@@ -136,6 +148,7 @@ type AnnounceSelfArgs struct {
 	Step    int `json:"step"`    // Delay increase per round (ms).
 }
 
+// BlockdevAddArgs are the arguments to blockdev-add.
 type BlockdevAddArgs struct {
 	Driver   string           `json:"driver"`
 	NodeName string           `json:"node-name"`
@@ -156,6 +169,7 @@ type BlockdevInfo struct {
 	File     string `json:"file,omitempty"`
 }
 
+// DeviceAddArgs are the arguments to device-add.
 type DeviceAddArgs struct {
 	Driver string `json:"driver"`
 	Drive  string `json:"drive"`

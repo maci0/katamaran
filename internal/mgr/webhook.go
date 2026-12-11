@@ -151,7 +151,7 @@ func generateWebhookCertWithClock(serviceName, namespace string, clock func() ti
 	return tlsCert, certPEM, nil
 }
 
-// patchWebhookConfigCABundle updates a ValidatingWebhookConfiguration's
+// PatchWebhookConfigCABundle updates a ValidatingWebhookConfiguration's
 // clientConfig.caBundle field to caBundle for every webhook entry.
 // Idempotent; called once per leader-election win.
 func PatchWebhookConfigCABundle(ctx context.Context, kube kubernetes.Interface, configName string, caBundle []byte) error {
@@ -194,7 +194,7 @@ const WebhookConfigName = "katamaran-mgr"
 // internal/mgr stay off internal/controller for its HTTP surface
 // (debug.go's metrics snapshot still reads controller progress).
 type AdmissionDecider interface {
-	ShouldDenyPodCreate(pod *corev1.Pod) string
+	ShouldDenyPodCreateForUser(pod *corev1.Pod, creator string) string
 }
 
 // webhookMux is ServeWebhook's route table, extracted so tests exercise

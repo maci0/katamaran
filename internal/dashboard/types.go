@@ -9,12 +9,14 @@ import (
 	"github.com/maci0/katamaran/internal/orchestrator"
 )
 
+// PingData is one latency sample in the dashboard ping graph.
 type PingData struct {
 	Time    string  `json:"time"`
 	Latency float64 `json:"latency"`
 	Error   string  `json:"error,omitempty"`
 }
 
+// MigrationProgress carries the latest RAM transfer state for the progress bar.
 type MigrationProgress struct {
 	Phase          string `json:"phase"`
 	RAMTransferred int64  `json:"ram_transferred"`
@@ -37,6 +39,7 @@ type MigrationHistoryEntry struct {
 
 const maxHistoryEntries = 100
 
+// StatusResponse is the JSON body of GET /api/status.
 type StatusResponse struct {
 	Version                 string                  `json:"version"`
 	UptimeSeconds           int64                   `json:"uptime_seconds"`
@@ -60,6 +63,7 @@ type StatusResponse struct {
 	PingsReset              bool                    `json:"pings_reset"`
 }
 
+// App holds the dashboard server state: namespace scope, orchestrator handle, migration logs, and loadgen slots.
 type App struct {
 	allowedImage string
 	draining     atomic.Bool

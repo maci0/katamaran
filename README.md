@@ -379,8 +379,9 @@ internal/
   hotplug/
     hotplug.go                  # QMP disk-attach logic behind cmd/qmp-hotplug-disk
     hotplug_test.go             # Disk-attach unit tests
+    fuzz_test.go                # Fuzz tests for the query-blockdev matcher
   httpserve/
-    httpserve.go                # Leaf HTTP helpers shared by dashboard and mgr servers
+    httpserve.go                # Shared HTTP helpers (listen-address validation, graceful shutdown, Prometheus label quoting) for the dashboard/mgr servers
     httpserve_test.go           # HTTP helper tests
   images/
     images_test.go              # Shipped-image invariants (pins, labels, USER, ENTRYPOINT)
@@ -494,6 +495,7 @@ internal/
   migcontract/
     migcontract.go              # Shared KATAMARAN_* markers, Job deadline, and tuning bounds
     migcontract_test.go         # Marker and bound contract tests
+    dnsvalidate_test.go         # DNS-1123 reference validation tests
   mgr/
     debug.go                    # /healthz, /readyz, /metrics handlers; /debug/vars behind --enable-debug
     webhook.go                  # Admission webhook server (deny RS replacements during adoption)
