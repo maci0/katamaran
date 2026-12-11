@@ -40,9 +40,17 @@ func (e *Error) Error() string {
 type BlockJobStatus string
 
 const (
+	BlockJobStatusCreated   BlockJobStatus = "created"
+	BlockJobStatusRunning   BlockJobStatus = "running"
+	BlockJobStatusReady     BlockJobStatus = "ready"
 	BlockJobStatusConcluded BlockJobStatus = "concluded"
 	BlockJobStatusNull      BlockJobStatus = "null"
 )
+
+// IsTerminal reports whether the job reached a finished state.
+func (s BlockJobStatus) IsTerminal() bool {
+	return s == BlockJobStatusConcluded || s == BlockJobStatusNull
+}
 
 // BlockJobInfo represents a single entry returned by query-block-jobs.
 type BlockJobInfo struct {
@@ -58,11 +66,16 @@ type BlockJobInfo struct {
 type MigrateStatus string
 
 const (
-	MigrateStatusSetup     MigrateStatus = "setup"
-	MigrateStatusActive    MigrateStatus = "active"
-	MigrateStatusCompleted MigrateStatus = "completed"
-	MigrateStatusFailed    MigrateStatus = "failed"
-	MigrateStatusCancelled MigrateStatus = "cancelled"
+	MigrateStatusSetup               MigrateStatus = "setup"
+	MigrateStatusActive              MigrateStatus = "active"
+	MigrateStatusPreSwitchover       MigrateStatus = "pre-switchover"
+	MigrateStatusDeviceAndContention MigrateStatus = "device-and-contention"
+	MigrateStatusPostSwitchover      MigrateStatus = "post-switchover"
+	MigrateStatusPaused              MigrateStatus = "paused"
+	MigrateStatusCancelling          MigrateStatus = "cancelling"
+	MigrateStatusCompleted           MigrateStatus = "completed"
+	MigrateStatusFailed              MigrateStatus = "failed"
+	MigrateStatusCancelled           MigrateStatus = "cancelled"
 )
 
 // MigrateInfo represents the response from query-migrate.
@@ -102,13 +115,30 @@ type NBDServerAddArgs struct {
 	Writable bool   `json:"writable"`
 }
 
+// DriveMirrorSync is the drive-mirror sync mode.
+type DriveMirrorSync string
+
+const (
+	DriveMirrorSyncFull DriveMirrorSync = "full"
+	DriveMirrorSyncTop  DriveMirrorSync = "top"
+	DriveMirrorSyncNone DriveMirrorSync = "none"
+)
+
+// DriveMirrorMode is the drive-mirror mode for the target backend.
+type DriveMirrorMode string
+
+const (
+	DriveMirrorModeExisting      DriveMirrorMode = "existing"
+	DriveMirrorModeAbsolutePaths DriveMirrorMode = "absolute-paths"
+)
+
 // DriveMirrorArgs are the arguments to drive-mirror.
 type DriveMirrorArgs struct {
-	Device string `json:"device"`
-	Target string `json:"target"`
-	Sync   string `json:"sync"`
-	Mode   string `json:"mode"`
-	JobID  string `json:"job-id"`
+	Device string          `json:"device"`
+	Target string          `json:"target"`
+	Sync   DriveMirrorSync `json:"sync"`
+	Mode   DriveMirrorMode `json:"mode"`
+	JobID  string          `json:"job-id"`
 }
 
 // BlockJobCancelArgs are the arguments to block-job-cancel.

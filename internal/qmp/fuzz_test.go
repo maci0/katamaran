@@ -184,7 +184,7 @@ func FuzzArgsSerialization(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, device, target, sync, mode, jobID string, force bool) {
 		args := []Args{
-			DriveMirrorArgs{Device: device, Target: target, Sync: sync, Mode: mode, JobID: jobID},
+			DriveMirrorArgs{Device: device, Target: target, Sync: DriveMirrorSync(sync), Mode: DriveMirrorMode(mode), JobID: jobID},
 			BlockJobCancelArgs{Device: device, Force: force},
 			NBDServerAddArgs{Device: device, Writable: force},
 			MigrateArgs{URI: target},
