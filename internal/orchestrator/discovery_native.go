@@ -89,13 +89,15 @@ func (d *nativeDiscoverer) ListKataNodes(ctx context.Context) ([]NodeInfo, error
 	return out, nil
 }
 
-// NFC-canonicalize lookup keys at this boundary: apiserver object names
-// are NFC, so an NFD spelling from a manual entry (macOS client, CR spec
-// that skipped the controller's own canonicalization) would miss the Get
-// by byte equality. Every caller shares this one implementation, so the
-// normalization lives here rather than in each caller.
+// nfc is the one normalization applied to apiserver object keys: node
+// and pod names are registered NFC, while callers may supply the NFD
+// spelling (macOS client, manual entry). SameNode already compares
+// node names under NFC, so a raw-byte Get here would miss the object
+// SameNode then treats as equal. ASCII keys are unaffected.
+func nfc(s string) string { return norm.NFC.String(s) }
+
 func (d *nativeDiscoverer) LookupPodNode(ctx context.Context, namespace, name string) (string, error) {
-	namespace, name = norm.NFC.String(namespace), norm.NFC.String(name)
+	namespace, name = nfc(namespace), nfc(name)
 	p, err := d.client.CoreV1().Pods(namespace).Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
 		if apierrors.IsNotFound(err) {
@@ -110,7 +112,7 @@ func (d *nativeDiscoverer) LookupPodNode(ctx context.Context, namespace, name st
 }
 
 func (d *nativeDiscoverer) LookupNodeInternalIP(ctx context.Context, name string) (string, error) {
-	name = norm.NFC.String(name)
+	name = nfc(name)
 	n, err := d.client.CoreV1().Nodes().Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
 		if apierrors.IsNotFound(err) {
@@ -129,7 +131,7 @@ func (d *nativeDiscoverer) LookupNodeInternalIP(ctx context.Context, name string
 // scheduling constraints, so the auto-select dispatch path does not issue two
 // sequential Gets for the same object.
 func (d *nativeDiscoverer) LookupSourcePod(ctx context.Context, namespace, name string) (SourcePodInfo, error) {
-	namespace, name = norm.NFC.String(namespace), norm.NFC.String(name)
+	namespace, name = nfc(namespace), nfc(name)
 	p, err := d.client.CoreV1().Pods(namespace).Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
 		return SourcePodInfo{}, fmt.Errorf("get pod %s/%s: %w", namespace, name, err)

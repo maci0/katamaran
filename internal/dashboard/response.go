@@ -8,6 +8,7 @@ import (
 	"mime"
 	"net/http"
 	"slices"
+	"strings"
 )
 
 // writeJSON sends a JSON response with the given status code. Sets
@@ -61,16 +62,38 @@ func parseFormPOST(w http.ResponseWriter, r *http.Request, logCtx string) bool {
 		}
 		return false
 	}
-	stripFormBOM(r)
+	cleanFormValues(r)
 	return true
 }
 
-// stripFormBOM applies stripBOM to every parsed form value. Percent-decoding
+// trimFormKeys are the form fields carrying a single identity token (node
+// or pod names, IPs, loadgen target). The dashboard UI validates
+// value.trim() but submits the raw field, so a pasted value padded with
+// ASCII or Unicode spaces (NBSP included, which Go TrimSpace strips like
+// JS trim) passed the client and then failed the server gate. Trimming
+// these fields at ingestion makes the two agree; interior whitespace is
+// untouched and still rejected by the existing validators.
+var trimFormKeys = formFieldSet(
+	"source_node", "dest_node",
+	"source_pod_name", "source_pod_namespace",
+	"dest_pod_name", "dest_pod_namespace",
+	"dest_ip", "vm_ip", "target",
+)
+
+// cleanFormValues applies stripBOM to every parsed form value and
+// TrimSpace to the identity fields in trimFormKeys. Percent-decoding
 // already happened, so a BOM here is a decoded U+FEFF at a value head.
-func stripFormBOM(r *http.Request) {
+func cleanFormValues(r *http.Request) {
+	clean := func(key, v string) string {
+		v = stripBOM(v)
+		if _, ok := trimFormKeys[key]; ok {
+			v = strings.TrimSpace(v)
+		}
+		return v
+	}
 	for key, vals := range r.PostForm {
 		for i, v := range vals {
-			vals[i] = stripBOM(v)
+			vals[i] = clean(key, v)
 		}
 		r.PostForm[key] = vals
 	}
@@ -79,7 +102,7 @@ func stripFormBOM(r *http.Request) {
 			continue
 		}
 		for i, v := range vals {
-			vals[i] = stripBOM(v)
+			vals[i] = clean(key, v)
 		}
 		r.Form[key] = vals
 	}

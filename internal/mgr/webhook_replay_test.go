@@ -4,9 +4,35 @@ import (
 	"crypto/x509"
 	"testing"
 	"time"
-
-	"github.com/maci0/katamaran/internal/mgr"
 )
+
+// The scripted-clock replay pin lives with the seam in internal/mgr
+// (TestGenerateWebhookCertWithClockScriptedReplay). This test
+// pins the public contract the binary relies on: GenerateWebhookCert
+// mints a cert whose validity window is backdated 5 minutes and
+// expires one year out.
+func TestGenerateWebhookCert_ValidityWindow(t *testing.T) {
+	t.Parallel()
+	before := time.Now()
+	cert, _, err := GenerateWebhookCert("svc", "ns")
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := time.Now()
+	leaf, err := x509.ParseCertificate(cert.Certificate[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if leaf.NotBefore.Before(before.Add(-5*time.Minute).Add(-time.Minute)) ||
+		leaf.NotBefore.After(after.Add(-5*time.Minute).Add(time.Minute)) {
+		t.Fatalf("NotBefore = %v, want ~5m before %v..%v", leaf.NotBefore, before, after)
+	}
+	// NotAfter = now+1 calendar year; NotBefore = now-5m, so the window
+	// is one year plus the 5-minute backdate (leap-day clamp aside).
+	if want := leaf.NotBefore.Add(5*time.Minute).AddDate(1, 0, 0); !leaf.NotAfter.Equal(want) {
+		t.Fatalf("NotAfter = %v, want %v", leaf.NotAfter, want)
+	}
+}
 
 // TestGenerateWebhookCert_ScriptedClockReplay pins the cert clock seam:
 // NotBefore/NotAfter derive only from the injected reading, so two
@@ -18,9 +44,9 @@ func TestGenerateWebhookCert_ScriptedClockReplay(t *testing.T) {
 	stamp := time.Date(2026, time.September, 18, 1, 2, 3, 0, time.UTC)
 	clock := func() time.Time { return stamp }
 	run := func() (time.Time, time.Time) {
-		cert, _, err := mgr.GenerateWebhookCertWithClock("svc", "ns", clock)
+		cert, _, err := generateWebhookCertWithClock("svc", "ns", clock)
 		if err != nil {
-			t.Fatalf("GenerateWebhookCertWithClock: %v", err)
+			t.Fatalf("generateWebhookCertWithClock: %v", err)
 		}
 		leaf, err := x509.ParseCertificate(cert.Certificate[0])
 		if err != nil {
@@ -39,7 +65,7 @@ func TestGenerateWebhookCert_ScriptedClockReplay(t *testing.T) {
 	if want := stamp.AddDate(1, 0, 0); !na1.Equal(want) {
 		t.Fatalf("NotAfter = %v, want scripted %v", na1, want)
 	}
-	if _, _, err := mgr.GenerateWebhookCertWithClock("svc", "ns", nil); err != nil {
+	if _, _, err := generateWebhookCertWithClock("svc", "ns", nil); err != nil {
 		t.Fatalf("nil clock: %v", err)
 	}
 }
