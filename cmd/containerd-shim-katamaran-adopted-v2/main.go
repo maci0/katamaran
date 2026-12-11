@@ -704,7 +704,17 @@ func (s *adoptedTaskService) Kill(_ context.Context, req *taskAPI.KillRequest) (
 	if pid == 0 {
 		return &emptypb.Empty{}, nil
 	}
-	if err := syscall.Kill(pid, syscall.Signal(req.Signal)); err != nil {
+	// Signal the process group (-pid), not the pid alone: adopted QEMU
+	// is a session leader (setsid on spawn) and forks helpers (virtiofsd,
+	// vhost-user, chardev backends) whose sockets/fds keep the sandbox
+	// alive after QEMU dies. A pid-only kill orphans them per Delete.
+	// A negative ESRCH (no such group) falls back to the pid so a QEMU
+	// adopted from a foreign spawn without its own group still dies.
+	err := syscall.Kill(-pid, syscall.Signal(req.Signal))
+	if err != nil && errors.Is(err, syscall.ESRCH) {
+		err = syscall.Kill(pid, syscall.Signal(req.Signal))
+	}
+	if err != nil {
 		if errors.Is(err, syscall.ESRCH) {
 			s.logFn("Kill pid=%d signal=%d: process already gone", pid, req.Signal)
 			return &emptypb.Empty{}, nil

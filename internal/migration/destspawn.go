@@ -1372,6 +1372,19 @@ func spawnReplayedQEMU(ctx context.Context, cfg *DestConfig) error {
 		return fmt.Errorf("start virtiofsd: %w", err)
 	}
 	cfg.replayVirtiofsdPID = virtiofsdPID
+	// Until dest QEMU is up and takes over the sandbox, virtiofsd is this
+	// attempt's orphan risk: every return below before qemuSpawned must
+	// kill it, or a crash-loop retry spawns another holding the vhost
+	// socket (the next attempt unlinks the stale socket and hides the
+	// pile-up). Disarmed once QEMU is spawned and its socket appears,
+	// mirroring the nvdimm defer above.
+	virtiofsdLive := true
+	defer func() {
+		if virtiofsdLive {
+			killDetachedProcess(virtiofsdPID)
+			cfg.replayVirtiofsdPID = 0
+		}
+	}()
 
 	_, qemuArgs, err := transformCmdline(args, cmdlineRewrite{
 		srcSandboxDir: srcSandboxDir,
@@ -1430,6 +1443,7 @@ func spawnReplayedQEMU(ctx context.Context, cfg *DestConfig) error {
 		return fmt.Errorf("dest QEMU QMP socket %s did not appear: %w", dstSocket, err)
 	}
 	slog.Info("Destination QEMU is up; QMP socket ready", "qmp_socket", dstSocket)
+	virtiofsdLive = false
 
 	cfg.QMPSocket = dstSocket
 	cfg.replaySpawned = true
