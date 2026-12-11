@@ -88,12 +88,35 @@ func TestNativeRun_DispatchToLateWatcherAfterTerminal(t *testing.T) {
 	n.mu.Lock()
 	n.inflight[MigrationID("late1")] = run
 	n.mu.Unlock()
+	// startRun calls ensureDispatcher before any send in production;
+	// without it dispatch never records history and the old fixed
+	// 50ms sleep only ever passed because subscribe() (via Watch)
+	// started the dispatcher lazily and then blocked forever waiting
+	// for updates already buffered in run.updates... except the
+	// buffered sends land before the goroutine starts, so history
+	// was empty at subscribe time and the first receive timed out
+	// only on loaded hosts. Start it explicitly, as production does.
+	run.ensureDispatcher()
 	go func() {
 		run.send(StatusUpdate{ID: "late1", Phase: PhaseSubmitted})
 		run.send(StatusUpdate{ID: "late1", Phase: PhaseSucceeded})
 	}()
-	// Give dispatcher a moment to record history.
-	time.Sleep(50 * time.Millisecond)
+	// Poll until the dispatcher has recorded both updates instead of
+	// sleeping a fixed 50ms: on a loaded CI host the goroutine above may
+	// not have run yet, and subscribe() would then replay empty history
+	// and block (flake), while on a fast host the sleep is dead time.
+	historyLen := func() int {
+		run.dispatchMu.Lock()
+		defer run.dispatchMu.Unlock()
+		return len(run.history)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for historyLen() < 2 {
+		if time.Now().After(deadline) {
+			t.Fatalf("dispatcher recorded %d history entries, want 2 (submitted+succeeded)", historyLen())
+		}
+		time.Sleep(time.Millisecond)
+	}
 	ch, err := n.Watch(context.Background(), "late1")
 	if err != nil {
 		t.Fatal(err)
@@ -105,5 +128,16 @@ func TestNativeRun_DispatchToLateWatcherAfterTerminal(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("late watcher got no history")
+	}
+	// The terminal must also replay, not just the head: a late watcher
+	// that sees only submitted would keep waiting for a phase that
+	// already happened (the bug this test exists to pin).
+	select {
+	case u := <-ch:
+		if u.Phase != PhaseSucceeded {
+			t.Fatalf("late watcher second = %s, want succeeded", u.Phase)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("late watcher got no terminal update")
 	}
 }

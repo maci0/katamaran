@@ -202,10 +202,13 @@ func TestWatcherScanThrottlesRepeatedReadFailures(t *testing.T) {
 		t.Fatalf("mkdir %s: %v", broken, err)
 	}
 
+	// Not parallel: replaces the process-global slog default, so a
+	// parallel sibling could interleave its logs into the buffer below
+	// and either fake the WARN line or drown the throttling assertion.
 	var logs bytes.Buffer
 	prev := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
-	defer slog.SetDefault(prev)
+	t.Cleanup(func() { slog.SetDefault(prev) })
 
 	for i := 1; i <= 9; i++ {
 		watcher.scan()

@@ -18,6 +18,9 @@ import (
 // The context stays live throughout (bounded by the caller's 5s budget),
 // so the debug branch fires.
 func TestScrapeResultMarker_NoSourcePodLogsDebug(t *testing.T) {
+	// Not parallel: replaces the process-global slog default. A parallel
+	// sibling would race the swap and could both lose this test's log
+	// assertion and read a half-swapped handler in storms of debug logs.
 	previous := slog.Default()
 	t.Cleanup(func() { slog.SetDefault(previous) })
 	var logs bytes.Buffer

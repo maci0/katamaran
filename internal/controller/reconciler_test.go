@@ -582,6 +582,22 @@ func TestReconciler_AddsFinalizerOnNewCR(t *testing.T) {
 	if !hasFinalizer(got) {
 		t.Fatalf("finalizer missing: %v", got.GetFinalizers())
 	}
+	// reconcileAll spawns dispatch on a goroutine. With no Discoverer it
+	// exits via patchFailedStatus, which bumps the process-global
+	// "error" outcome counter. Wait for that goroutine to finish
+	// (untrack runs in its defer) before returning, so its counter bump
+	// cannot land inside the next serial test's exact-delta window
+	// (TestReconciler_DispatchWatchLostRecordsDurationOnce measured
+	// delta=2 with this leak: its own 1 + this goroutine's 1, which the
+	// old >= 1 assertion silently masked).
+	key := types.NamespacedName{Namespace: "default", Name: "m1"}
+	deadline := time.Now().Add(5 * time.Second)
+	for rec.isTracked(key) {
+		if time.Now().After(deadline) {
+			t.Fatal("dispatch goroutine for m1 never finished")
+		}
+		time.Sleep(time.Millisecond)
+	}
 }
 
 func mapValue(m *expvar.Map, key string) int64 {
@@ -600,7 +616,12 @@ func mapValue(m *expvar.Map, key string) int64 {
 // the duration skews the histogram toward the migrations that reported
 // cleanly, hiding watch-loss latency.
 func TestReconciler_DispatchWatchLostRecordsDurationOnce(t *testing.T) {
-	// Not parallel: asserts deltas on process-global expvar counters.
+	// Not parallel (no t.Parallel) and must stay that way: it asserts
+	// exact deltas on process-global expvar counters, so no other test
+	// may run concurrently. Parallel siblings resume only after serial
+	// tests finish, which is what makes delta == 1 sound here; relaxing
+	// to >= 1 (the old assertion) let a double-recorded duration or a
+	// double-counted error outcome pass silently.
 	cr := newMigrationCR("m-watchlost", []string{finalizerName}, false, nil)
 	updates := make(chan orchestrator.StatusUpdate, 1)
 	updates <- orchestrator.StatusUpdate{ID: "id-watchlost", Phase: orchestrator.PhaseTransferring}
@@ -623,11 +644,11 @@ func TestReconciler_DispatchWatchLostRecordsDurationOnce(t *testing.T) {
 	bucketsBefore := bucketTotal()
 	key := types.NamespacedName{Namespace: "default", Name: "m-watchlost"}
 	rec.dispatch(context.Background(), key, cr)
-	if delta := bucketTotal() - bucketsBefore; delta < 1 {
-		t.Fatalf("duration bucket delta = %d, want >= 1 (parallel tests share the counters)", delta)
+	if delta := bucketTotal() - bucketsBefore; delta != 1 {
+		t.Fatalf("duration bucket delta = %d, want exactly 1 (watch-lost duration recorded once)", delta)
 	}
-	if delta := mapValue(mResultsByOutcome, "error") - errBefore; delta < 1 {
-		t.Fatalf("error outcome delta = %d, want >= 1", delta)
+	if delta := mapValue(mResultsByOutcome, "error") - errBefore; delta != 1 {
+		t.Fatalf("error outcome delta = %d, want exactly 1 (watch-lost error counted once via patchStatusTerminal)", delta)
 	}
 }
 
