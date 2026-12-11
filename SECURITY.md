@@ -28,9 +28,12 @@ short, a report is in scope when it concerns:
   through the `Migration` CRD (B9).
 - Reading or altering guest memory or disk images in flight (B7), which
   cross node boundaries unencrypted.
-- Controlling the destination QEMU's argument vector, and through it the
-  guest, through a crafted source pod log (B6). The binary executed is pinned
-  and is not attacker-chosen.
+- Controlling the destination QEMU's flags that carry no host path, and
+  through it the guest, through a crafted source pod log (B6). The binary
+  executed is pinned and is not attacker-chosen, and host-path-bearing
+  captured options are sanitized in `transformCmdline`
+  (`internal/migration/destspawn.go:291`); path-free device/model flags
+  remain attacker-chosen.
 - Reaching the factory gRPC socket or the QMP socket on a node (B5).
 - Bypassing the target screening on the dashboard load generators (B1).
 - Pushing a compromised image through the node DaemonSet, whose privileged
@@ -58,8 +61,11 @@ threat model's severity ratings are stated against:
   install already has that shape.
 - `KATAMARAN_MIGRATION_IMAGE` is expected to be set to a trusted image
   (`README.md:776` says "prefer a digest"); the shipped manifests use
-  mutable `localhost/*:dev` tags, so digest-pinning is operator homework,
-  not a shipped default.
+  mutable `localhost/*:dev` tags with `imagePullPolicy: IfNotPresent`
+  (`deploy/dashboard.yaml:124`, `deploy/manager.yaml:171`, and the
+  `${IMAGE}` Jobs at `internal/orchestrator/templates/job-source.yaml:62`,
+  `internal/orchestrator/templates/job-dest.yaml:58`), so digest-pinning
+  is operator homework, not a shipped default.
 - The `katamaran-adopted` runtime class is optional and experimental
   (`AGENTS.md`).
 

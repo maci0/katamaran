@@ -9,7 +9,8 @@ import (
 )
 
 func TestLogWriterPreservesLineWithInvalidByte(t *testing.T) {
-	t.Parallel()
+	// Not parallel: swaps the process-global slog default, racing any
+	// parallel test that logs (e.g. TestTransformCmdline_PathSubstitutions).
 	var logs bytes.Buffer
 	prev := slog.Default()
 	t.Cleanup(func() { slog.SetDefault(prev) })
@@ -32,7 +33,7 @@ func TestLogWriterPreservesLineWithInvalidByte(t *testing.T) {
 }
 
 func TestLogWriterLongLineWithEarlyInvalidByte(t *testing.T) {
-	t.Parallel()
+	// Not parallel: swaps the process-global slog default (see above).
 	var logs bytes.Buffer
 	prev := slog.Default()
 	t.Cleanup(func() { slog.SetDefault(prev) })
