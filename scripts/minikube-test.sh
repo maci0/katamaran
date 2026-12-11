@@ -28,6 +28,11 @@ readonly BINARY="${PROJECT_ROOT}/bin/katamaran"
 readonly PROFILE="katamaran-test"
 readonly KATA_CHART="oci://ghcr.io/kata-containers/kata-deploy-charts/kata-deploy"
 readonly KATA_CHART_VERSION="3.27.0"
+# Pin the cluster Kubernetes version (matches scripts/e2e.sh and the
+# client-go line in go.mod, k8s.io/* v0.37.x) so a minikube upgrade cannot
+# silently change the version under test. Override via env when vetted.
+KUBERNETES_VERSION="${KUBERNETES_VERSION:-v1.37.0}"
+readonly KUBERNETES_VERSION
 
 cd "${SCRIPT_DIR}"
 
@@ -152,6 +157,7 @@ minikube start \
     --driver=kvm2 \
     --memory=16384 \
     --cpus=8 \
+    --kubernetes-version="${KUBERNETES_VERSION}" \
     --container-runtime=containerd
 
 if minikube status -p "${PROFILE}" &>/dev/null; then

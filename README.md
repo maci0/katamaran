@@ -93,6 +93,7 @@ minikube start -p katamaran-demo \
   --driver=kvm2 \
   --memory=8192 \
   --cpus=4 \
+  --kubernetes-version=v1.37.0 \
   --container-runtime=containerd \
   --cni=calico
 

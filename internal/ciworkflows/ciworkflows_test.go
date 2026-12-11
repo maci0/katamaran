@@ -372,6 +372,9 @@ func TestE2EFetchesArePinned(t *testing.T) {
 		"d078019743c5e0194ce965125fc80ef00af0c1661ec9e12396311f1cfec860a2",
 		"FLANNEL_MANIFEST_SHA256",
 		"ovn_head",
+		"KUBERNETES_VERSION",
+		"kindest/node:",
+		"--kubernetes-version=",
 	} {
 		if !strings.Contains(e2e, want) {
 			t.Errorf("scripts/e2e.sh must pin/hash third-party CNI fetches (missing %q)", want)
@@ -384,6 +387,12 @@ func TestE2EFetchesArePinned(t *testing.T) {
 	mods := readRepoFile(t, "scripts/build-minikube-modules.sh")
 	if !strings.Contains(mods, "aa2d7ca53f704af901f6c33c13e4bb1591886700") {
 		t.Errorf("scripts/build-minikube-modules.sh must verify the buildroot tag resolves to the pinned commit")
+	}
+	mkt := readRepoFile(t, "scripts/minikube-test.sh")
+	for _, want := range []string{"KUBERNETES_VERSION", "--kubernetes-version="} {
+		if !strings.Contains(mkt, want) {
+			t.Errorf("scripts/minikube-test.sh must pin the cluster Kubernetes version (missing %q)", want)
+		}
 	}
 }
 

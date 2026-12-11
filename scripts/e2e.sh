@@ -51,6 +51,11 @@ OVN_KUBERNETES_VERSION="${OVN_KUBERNETES_VERSION:-v1.3.0}"
 # Peeled commit for ovn-kubernetes v1.3.0: a moved tag must fail the clone
 # check below rather than deploy different CNI code. Bump with the version.
 OVN_KUBERNETES_COMMIT="${OVN_KUBERNETES_COMMIT:-251895cd534fcdc797a9fdbb7f289a95b63ea4af}"
+# Pin the cluster node image so a kind/minikube tool upgrade cannot silently
+# change the Kubernetes version (and node image bytes) the harness runs.
+# Matches the client-go line in go.mod (k8s.io/* v0.37.x); bump together.
+# Override via env when a newer pin is vetted.
+KUBERNETES_VERSION="${KUBERNETES_VERSION:-v1.37.0}"
 CNI="auto"
 STORAGE="none"
 METHOD="job"
@@ -204,7 +209,7 @@ done
 log "Starting 2-node ${PROVIDER} cluster (CNI: ${CNI})..."
 
 if [[ "${PROVIDER}" == "minikube" ]]; then
-    MINIKUBE_ARGS=("--nodes" "2" "--driver=kvm2" "--memory=12288" "--cpus=6" "--container-runtime=containerd" "--extra-config=kubelet.runtime-request-timeout=10m")
+    MINIKUBE_ARGS=("--nodes" "2" "--driver=kvm2" "--memory=12288" "--cpus=6" "--container-runtime=containerd" "--kubernetes-version=${KUBERNETES_VERSION}" "--extra-config=kubelet.runtime-request-timeout=10m")
     # Use custom ISO with sch_plug if available. The build scripts only
     # produce an amd64 ISO (build-minikube-iso.sh pins the x86_64 defconfig),
     # so only offer it on an x86_64 host: minikube with a foreign-arch ISO
@@ -243,9 +248,9 @@ else
         fi
     fi
     if [[ "${CE}" == "podman" ]]; then
-        KIND_EXPERIMENTAL_PROVIDER=podman kind create cluster --name "${PROFILE}" --config "${KIND_CONFIG}" --wait 120s
+        KIND_EXPERIMENTAL_PROVIDER=podman kind create cluster --name "${PROFILE}" --config "${KIND_CONFIG}" --image "kindest/node:${KUBERNETES_VERSION}" --wait 120s
     else
-        kind create cluster --name "${PROFILE}" --config "${KIND_CONFIG}" --wait 120s
+        kind create cluster --name "${PROFILE}" --config "${KIND_CONFIG}" --image "kindest/node:${KUBERNETES_VERSION}" --wait 120s
     fi
     NODE1="${PROFILE}-control-plane"
     NODE2="${PROFILE}-worker"
