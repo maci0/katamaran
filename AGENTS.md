@@ -12,9 +12,9 @@ without weakening the gate.
 `node` (version in `.node-version`), `biome` (version in `biome.json`'s
 `$schema`), `yamllint` (version in the `lint-yaml` CI job's
 `YAMLLINT_VERSION`), and `shellcheck` (version in the `shellcheck` CI job's
-`SHELLCHECK_VERSION`) must be on `PATH`: the repo ships no `package.json`,
-so nothing installs them, and `test`, `lint-js`, `lint-yaml`, and
-`lint-shell` fail loud when one is absent.
+`SHELLCHECK_VERSION`) must be on `PATH`: the repo ships no `package.json`, so
+nothing installs them, and `test`, `lint-js`, `lint-yaml`, and `lint-shell`
+fail loud when one is absent.
 
 ## Constraints
 
@@ -30,21 +30,21 @@ so nothing installs them, and `test`, `lint-js`, `lint-yaml`, and
   means host state reached the build.
 - The four shipped images (`Dockerfile`, `Dockerfile.dashboard`,
   `Dockerfile.factory`, `Dockerfile.mgr`) are checked by
-  `internal/images/images_test.go`: digest-pinned bases, exec-form ENTRYPOINT,
-  exec-form HEALTHCHECK where present, `STOPSIGNAL SIGTERM`, pinned
+  `internal/images/images_test.go`: digest-pinned bases, exec-form ENTRYPOINT
+  and HEALTHCHECK where present, `STOPSIGNAL SIGTERM`, pinned
   `SOURCE_DATE_EPOCH`, the OCI title/source/documentation/description/version
   labels, and a `USER` in the runtime stage unless the file carries a
   `No USER:` rationale.
 - `cmd/containerd-shim-katamaran-adopted-v2` is experimental. It is not a user CLI.
-- User-facing commands accept `schema` and `-o` / `--output` `auto|text|json` before the command. `auto` stays text on a pipe. Log format stays on stderr. `KATAMARAN_*` marker lines and orchestrator status lines stay unchanged in every output mode.
+- User-facing commands accept `schema` and `-o` / `--output` `auto|text|json` before the command. `auto` is text on TTY and pipe alike. Log format stays on stderr. `KATAMARAN_*` marker lines and orchestrator status lines stay unchanged in every output mode. `containerd-shim-katamaran-adopted-v2` is the exception above: no `schema`/`-o`.
 - Dashboard assets are vendored under `internal/dashboard/assets/` and served
   same-origin. No CDN references, no remote script loads.
 - Every vendored bundle under `internal/dashboard/assets/` is third-party
   code, so it carries a digest in `assets/SHA256SUMS` and an origin, version,
-  and license entry in `assets/ATTRIBUTION.md`. Adding or bumping a bundle
-  updates both; `TestVendoredAssetsMatchSHA256SUMS` fails otherwise. The
-  two manifests themselves carry no digest. `newMux` serves each asset by
-  name, so neither manifest has an HTTP route.
+  and license entry in `assets/ATTRIBUTION.md` (the two manifests themselves
+  carry no digest). Adding or bumping a bundle updates both;
+  `TestVendoredAssetsMatchSHA256SUMS` fails otherwise. `newMux` serves each
+  bundle by name, so neither manifest has an HTTP route.
 - Every fuzz target added under `internal/` or `cmd/` gets a `fuzz-long` entry
   in the Makefile.
 - Edit Job manifests only in `internal/orchestrator/templates/`: Go embeds them
@@ -60,8 +60,10 @@ so nothing installs them, and `test`, `lint-js`, `lint-yaml`, and
   the same object makes the applier's ordering decide which one's teardown
   removes it, so each object has exactly one owner. `internal/manifests` fails
   the gate if a referenced ServiceAccount gains a second owner in `deploy/`,
-  or if any non-CRD manifest stops decoding into a typed API object (CRDs
-  get `TestCRDsAreWellFormed` instead).
+  or if any non-CRD manifest in `deploy/`, `config/crd/`, `demo/`,
+  `internal/orchestrator/templates/`, or `scripts/manifests/` stops decoding
+  into a typed API object (CRDs get `TestCRDsAreWellFormed` instead). No
+  other file may declare those objects either.
 - Migration timeouts and buffer sizes are named constants, not literals. Keep
   the controller's `StatusTimeout` and both Jobs' `activeDeadlineSeconds` equal
   in duration and above `storageSyncTimeout + migrationTimeout`, with headroom

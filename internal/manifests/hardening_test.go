@@ -3,6 +3,7 @@ package manifests
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -148,9 +149,13 @@ var noProbeContainers = map[string]map[string]bool{
 // readiness probe, or a startup probe when it has no HTTP surface (the
 // factory's unix-socket containers). One-shot Jobs are exempt: they are
 // not restarted, so a liveness probe only adds noise. Pause placeholders
-// are exempt (probeExemptContainers): pause pods (mig-helper, kata-src)
-// run no server, so a probe can only exec a path the pause image does
-// not ship.
+// are exempt (probeExemptContainers, and any container on the
+// registry.k8s.io/pause image): pause pods (mig-helper, kata-src) run
+// no server, so a probe can only exec a path the pause image does not
+// ship. The infra image serves no HTTP surface to probe and its
+// liveness is the pod's own state, so kubelet restart would only
+// recreate the same pause pod. They stay on the hardening and image-pin
+// floors above.
 func TestLongRunningWorkloadsDeclareProbes(t *testing.T) {
 	checked := 0
 	for _, path := range manifestFiles(t) {
@@ -181,6 +186,9 @@ func TestLongRunningWorkloadsDeclareProbes(t *testing.T) {
 				}
 				name, _ := c["name"].(string)
 				if probeExemptContainers[rel][name] {
+					continue
+				}
+				if image, _ := c["image"].(string); strings.HasPrefix(image, "registry.k8s.io/pause:") {
 					continue
 				}
 				checked++
