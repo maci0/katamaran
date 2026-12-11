@@ -43,6 +43,7 @@ import (
 	"github.com/maci0/katamaran/internal/buildinfo"
 	"github.com/maci0/katamaran/internal/clispec"
 	"github.com/maci0/katamaran/internal/controller"
+	"github.com/maci0/katamaran/internal/httpserve"
 	"github.com/maci0/katamaran/internal/logging"
 	"github.com/maci0/katamaran/internal/mgr"
 	"github.com/maci0/katamaran/internal/orchestrator"
@@ -187,7 +188,7 @@ func main() {
 	// but stored raw would make the listener fail on a value startup
 	// appeared to accept.
 	*addr = strings.TrimSpace(*addr)
-	if !mgr.ValidListenAddr(*addr) {
+	if !httpserve.ValidListenAddr(*addr) {
 		fmt.Fprintf(os.Stderr, "Error: invalid --addr %q (expected host:port, for example :8081 or 0.0.0.0:8081)\n\n", *addr)
 		printUsage(os.Stderr)
 		exitCLI(2)
@@ -195,7 +196,7 @@ func main() {
 	if !*disableWebhook {
 		*webhookAddr = strings.TrimSpace(*webhookAddr)
 	}
-	if !*disableWebhook && !mgr.ValidListenAddr(*webhookAddr) {
+	if !*disableWebhook && !httpserve.ValidListenAddr(*webhookAddr) {
 		fmt.Fprintf(os.Stderr, "Error: invalid --webhook-addr %q (expected host:port, for example :9443 or 0.0.0.0:9443)\n\n", *webhookAddr)
 		printUsage(os.Stderr)
 		exitCLI(2)

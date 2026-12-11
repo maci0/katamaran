@@ -221,11 +221,7 @@ func recordMigrationDuration(d time.Duration) {
 		d = 0
 	}
 	mDurationMS.Add(d.Milliseconds())
-	mDurationBuckets.Add(migrationDurationBucket(d), 1)
-}
-
-func migrationDurationBucket(d time.Duration) string {
-	return migcontract.MigrationDurationBucket(d)
+	mDurationBuckets.Add(migcontract.MigrationDurationBucket(d), 1)
 }
 
 // MigrationGVR is the GroupVersionResource the controller reconciles.

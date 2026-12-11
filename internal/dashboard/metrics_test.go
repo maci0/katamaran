@@ -6,6 +6,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/maci0/katamaran/internal/migcontract"
 )
 
 // TestStatusClass pins the Prometheus status-class label at every class
@@ -74,8 +76,8 @@ func TestMigrationDurationBucket(t *testing.T) {
 		{30 * time.Minute, "gte_30m"},
 		{-time.Minute, "lt_30s"},
 	} {
-		if got := migrationDurationBucket(tc.d); got != tc.want {
-			t.Errorf("migrationDurationBucket(%s) = %q, want %q", tc.d, got, tc.want)
+		if got := migcontract.MigrationDurationBucket(tc.d); got != tc.want {
+			t.Errorf("MigrationDurationBucket(%s) = %q, want %q", tc.d, got, tc.want)
 		}
 	}
 }

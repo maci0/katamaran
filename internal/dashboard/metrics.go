@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/maci0/katamaran/internal/buildinfo"
+	"github.com/maci0/katamaran/internal/httpserve"
 	"github.com/maci0/katamaran/internal/migcontract"
 )
 
@@ -164,14 +165,10 @@ func recordMigrationDuration(duration time.Duration, outcome string) {
 		duration = 0
 	}
 	dashboardMigrationDurationMSTotal.Add(duration.Milliseconds())
-	dashboardMigrationDurationMSBuckets.Add(migrationDurationBucket(duration), 1)
+	dashboardMigrationDurationMSBuckets.Add(migcontract.MigrationDurationBucket(duration), 1)
 	if outcome != "" {
 		dashboardMigrationResultsByOutcome.Add(outcome, 1)
 	}
-}
-
-func migrationDurationBucket(d time.Duration) string {
-	return migcontract.MigrationDurationBucket(d)
 }
 
 func serveDashboardMetrics(w http.ResponseWriter, r *http.Request) {
@@ -218,17 +215,8 @@ func writePromMapMetric(w io.Writer, name, help, labelName string, m *expvar.Map
 	})
 }
 
-// promLabelValue quotes a Prometheus label value. Go's %q is not a
-// substitute: it emits \xNN escapes for control and invalid bytes
-// (e.g. a CR-writer-controlled migration id "a\x01b" or invalid
-// UTF-8 "bad\xff"), and the Prometheus text parser accepts only
-// \\, \" and \n, rejecting the whole scrape on such a line. Sanitize
-// invalid UTF-8 to U+FFFD first so the exposition stays valid UTF-8.
-func promLabelValue(v string) string {
-	v = strings.ToValidUTF8(v, "�")
-	r := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`)
-	return `"` + r.Replace(v) + `"`
-}
+// promLabelValue delegates to httpserve.PromLabelValue.
+func promLabelValue(v string) string { return httpserve.PromLabelValue(v) }
 
 // expvarApp is the App the published counter gauges read from. The gauges
 // dereference it on every scrape instead of closing over an App, so a later

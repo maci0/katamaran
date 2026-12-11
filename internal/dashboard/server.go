@@ -10,7 +10,6 @@ import (
 	"bytes"
 	"context"
 	"embed"
-	"errors"
 	"expvar"
 	"flag"
 	"fmt"
@@ -26,8 +25,8 @@ import (
 
 	"github.com/maci0/katamaran/internal/buildinfo"
 	"github.com/maci0/katamaran/internal/clispec"
+	"github.com/maci0/katamaran/internal/httpserve"
 	"github.com/maci0/katamaran/internal/logging"
-	"github.com/maci0/katamaran/internal/mgr"
 	"github.com/maci0/katamaran/internal/orchestrator"
 )
 
@@ -210,7 +209,7 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer, mode s
 	// stored here is the one net.Listen dials, so a padded value validated
 	// trimmed but stored raw would fail on a value startup appeared to accept.
 	*addr = strings.TrimSpace(*addr)
-	if !mgr.ValidListenAddr(*addr) {
+	if !httpserve.ValidListenAddr(*addr) {
 		fmt.Fprintf(stderr, "Error: invalid --addr %q (expected host:port, for example :8080 or 0.0.0.0:8080)\n\n", *addr)
 		printUsage(stderr)
 		return 2
@@ -307,26 +306,10 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer, mode s
 }
 
 func (a *App) serve(ctx context.Context, srv *http.Server, listener net.Listener) error {
-	serveDone := make(chan error, 1)
-	go func() { serveDone <- srv.Serve(listener) }()
-	select {
-	case err := <-serveDone:
-		return err
-	case <-ctx.Done():
-	}
-	a.draining.Store(true)
-	slog.Info("Shutting down", "addr", srv.Addr)
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
-	defer cancel()
-	err := srv.Shutdown(shutdownCtx)
-	if err != nil {
-		err = errors.Join(err, srv.Close())
-	}
-	serveErr := <-serveDone
-	if !errors.Is(serveErr, http.ErrServerClosed) {
-		err = errors.Join(err, serveErr)
-	}
-	return err
+	return httpserve.Serve(ctx, srv, func() error { return srv.Serve(listener) }, shutdownTimeout, func() {
+		a.draining.Store(true)
+		slog.Info("Shutting down", "addr", srv.Addr)
+	})
 }
 
 // apiRoutes is the complete list of /api endpoints. newMux registers each

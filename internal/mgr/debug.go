@@ -3,13 +3,11 @@ package mgr
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"expvar"
 	"fmt"
 	"io"
 	"log/slog"
 	"maps"
-	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -17,6 +15,7 @@ import (
 	"time"
 
 	"github.com/maci0/katamaran/internal/controller"
+	"github.com/maci0/katamaran/internal/httpserve"
 	"github.com/maci0/katamaran/internal/logging"
 	"k8s.io/client-go/kubernetes"
 )
@@ -191,23 +190,7 @@ func APIServerReachable(kube kubernetes.Interface) DependencyCheck {
 }
 
 func ServeHTTP(ctx context.Context, srv *http.Server, serve func() error) error {
-	done := make(chan error, 1)
-	go func() { done <- serve() }()
-	select {
-	case err := <-done:
-		return err
-	case <-ctx.Done():
-	}
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), httpShutdownTimeout)
-	defer cancel()
-	err := srv.Shutdown(shutdownCtx)
-	if err != nil {
-		err = errors.Join(err, srv.Close())
-	}
-	if serveErr := <-done; !errors.Is(serveErr, http.ErrServerClosed) {
-		err = errors.Join(err, serveErr)
-	}
-	return err
+	return httpserve.Serve(ctx, srv, serve, httpShutdownTimeout, nil)
 }
 
 // ServePrometheusMetrics writes controller expvar counters in Prometheus
@@ -259,14 +242,8 @@ func ServePrometheusMetrics(w http.ResponseWriter, _ *http.Request) {
 	WriteProgressMetrics(w, controller.MigrationProgressSnapshot())
 }
 
-// promLabelValue quotes a Prometheus label value using only the escapes
-// the text parser accepts (\\, \" and \n). Go %q also emits \xNN for
-// control/invalid bytes, which the parser rejects, failing the scrape.
-func promLabelValue(v string) string {
-	v = strings.ToValidUTF8(v, "�")
-	r := strings.NewReplacer("\\", "\\\\", "\"", "\\\"", "\n", "\\n")
-	return "\"" + r.Replace(v) + "\""
-}
+// promLabelValue delegates to httpserve.PromLabelValue.
+func promLabelValue(v string) string { return httpserve.PromLabelValue(v) }
 
 // writeLabeledExpvarMap renders one expvar.Map as a labeled Prometheus
 // counter family. Series with no recorded keys emit nothing (an empty
@@ -313,22 +290,7 @@ func WriteProgressMetrics(w io.Writer, snap map[string]controller.MigrationProgr
 		func(e controller.MigrationProgressEntry) int64 { return e.RTTMS })
 }
 
-func ValidListenAddr(addr string) bool {
-	// Trim so a value padded by a manifest generator validates and the
-	// caller stores the trimmed form: a padded address SplitHostPort
-	// rejects outright, while validating trimmed but storing raw would
-	// hand net.Listen a host:port it cannot parse. Callers must store
-	// strings.TrimSpace(addr) once this returns true (both daemon
-	// entrypoints do), matching the --leader-namespace trim in
-	// katamaran-mgr and the callers' other validated flags (leader
-	// namespace, factory socket): a padded value must not validate and
-	// then fail in net.Listen with a lookup error naming neither flag
-	// nor value.
-	addr = strings.TrimSpace(addr)
-	_, port, err := net.SplitHostPort(addr)
-	if err != nil || port == "" {
-		return false
-	}
-	_, err = net.LookupPort("tcp", port)
-	return err == nil
-}
+// ValidListenAddr delegates to httpserve.ValidListenAddr; kept for existing callers.
+// Trim so a padded value validates (callers store the trimmed form, so
+// net.Listen never receives a padded host:port startup appeared to accept).
+func ValidListenAddr(addr string) bool { return httpserve.ValidListenAddr(strings.TrimSpace(addr)) }
