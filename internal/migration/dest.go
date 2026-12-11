@@ -390,12 +390,23 @@ func RunDestination(ctx context.Context, cfg DestConfig) (retErr error) {
 func surviveContainerExit(qmpSocket string) {
 	pidPath := filepath.Join(filepath.Dir(qmpSocket), "pid")
 	pidBytes, err := os.ReadFile(pidPath)
+	var pid string
 	if err != nil {
-		slog.Warn("Cannot re-parent QEMU (pid file unreadable): VM will die at container exit",
-			"path", pidPath, "error", err)
-		return
+		// Replay mode spawns QEMU from this binary; the captured cmdline
+		// may carry no -pidfile, so fall back to the spawned PID instead
+		// of giving up on re-parenting the VM.
+		if replayPIDs.qemu == 0 {
+			slog.Warn("Cannot re-parent QEMU (pid file unreadable): VM will die at container exit",
+				"path", pidPath, "error", err)
+			return
+		}
+		pid = strconv.FormatInt(replayPIDs.qemu, 10)
+	} else {
+		pid = strings.TrimSpace(string(pidBytes))
 	}
-	pid := strings.TrimSpace(string(pidBytes))
+	if replayPIDs.qemu != 0 {
+		pid = strconv.FormatInt(replayPIDs.qemu, 10)
+	}
 	if pid == "" {
 		slog.Warn("Cannot re-parent QEMU: pid file empty", "path", pidPath)
 		return
@@ -541,6 +552,15 @@ func writeMigrationMeta(ctx context.Context, cfg DestConfig, client *qmp.Client)
 		slog.Warn("Could not parse QEMU pid file (factory adoption will be skipped)", "path", pidPath, "error", err)
 	} else {
 		meta.QEMUPid = pid
+	}
+	// Replay mode spawns QEMU/virtiofsd from this binary, so the pid file
+	// (written only by Kata's -pidfile, which the captured cmdline may not
+	// carry) is not a reliable source; the spawned PIDs are exact.
+	if replayPIDs.qemu != 0 {
+		meta.QEMUPid = replayPIDs.qemu
+	}
+	if replayPIDs.virtiofsd != 0 {
+		meta.VirtiofsdPid = replayPIDs.virtiofsd
 	}
 
 	// Query VM status via QMP (informational).
