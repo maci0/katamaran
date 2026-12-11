@@ -1644,6 +1644,9 @@ func (r *Reconciler) createAdoptionPod(ctx context.Context, req orchestrator.Req
 				// config/crd/runtimeclass-adopted.yaml on the cluster.
 				"runtimeClassName": "katamaran-adopted",
 				"nodeName":         destNode,
+				// pause never calls the apiserver; mounting the default
+				// SA token only hands the adopted VM a credential.
+				"automountServiceAccountToken": false,
 				// pause ships no USER, so without this floor kubelet runs
 				// it as root. Values mirror scripts/manifests/pod-*.yaml.
 				// The real workload is the adopted VM; pause only holds
@@ -1661,7 +1664,8 @@ func (r *Reconciler) createAdoptionPod(ctx context.Context, req orchestrator.Req
 						"name": "vm",
 						// Digest-pinned like scripts/manifests/pod-*.yaml: a
 						// floating tag lets a re-pull change the sandbox image
-						// with no commit saying so.
+						// with no commit saying so, or swap the sandbox
+						// holder under a running adoption with no commit.
 						"image": "registry.k8s.io/pause:3.9@sha256:7031c1b283388d2c2e09b57badb803c05ebed362dc88d84b480cc47f72a21097",
 						"resources": map[string]any{
 							"requests": map[string]any{"cpu": "1m", "memory": "4Mi"},

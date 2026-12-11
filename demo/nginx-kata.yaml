@@ -24,6 +24,9 @@ metadata:
 spec:
   runtimeClassName: kata-qemu
   nodeName: katamaran-demo
+  terminationGracePeriodSeconds: 30
+  # nginx never calls the apiserver; the default SA token is pure exposure.
+  automountServiceAccountToken: false
   containers:
   - name: nginx
     # Pinned by index digest (docker-library repo-info, nginx:alpine);
@@ -62,6 +65,11 @@ spec:
     # stays writable because nginx writes its pid, temp bodies, and cache
     # under /var/cache/nginx. runAsNonRoot deliberately unset: the
     # master binds :80 as root and drops privileges for workers.
+    # Grace period covers the preStop sleep plus nginx's own drain.
+    lifecycle:
+      preStop:
+        exec:
+          command: ["/bin/sleep", "5"]
     securityContext:
       allowPrivilegeEscalation: false
       capabilities:

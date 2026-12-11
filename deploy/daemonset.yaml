@@ -323,6 +323,13 @@ spec:
           periodSeconds: 30
           timeoutSeconds: 3
           failureThreshold: 3
+        # Remove the socket file on termination: GracefulStop leaves it
+        # behind, and a stale socket makes the next factory's startup
+        # probe pass before it has bound. Within the 30s grace below.
+        lifecycle:
+          preStop:
+            exec:
+              command: ["/bin/sh", "-c", "rm -f /var/run/katamaran/factory.sock"]
         volumeMounts:
         - name: run-vc
           mountPath: /run/vc

@@ -582,6 +582,14 @@ spec:
   nodeName: ${DEST_NODE}
   restartPolicy: Never
   automountServiceAccountToken: false
+  # Image ships no USER (root by design); pin the floor so kubelet runs
+  # it non-root. The stager only writes the cmdline hostPath dir.
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    seccompProfile:
+      type: RuntimeDefault
   containers:
   - name: stager
     image: ${IMAGE_REF}
@@ -597,6 +605,9 @@ spec:
     securityContext:
       allowPrivilegeEscalation: false
       readOnlyRootFilesystem: true
+      runAsNonRoot: true
+      runAsUser: 1000
+      runAsGroup: 1000
       capabilities:
         drop: ["ALL"]
       seccompProfile:

@@ -20,18 +20,10 @@ spec:
   containers:
   - name: pause
     image: registry.k8s.io/pause:3.9@sha256:7031c1b283388d2c2e09b57badb803c05ebed362dc88d84b480cc47f72a21097
-    # pause has no HTTP/TCP surface; a startup probe that execs /pause
-    # (always present) proves the binary started. Without it the pod
-    # reports Ready before the sandbox is usable for migration.
-    # pause ships only /pause (no shell), so every probe execs that path;
-    # see TestLongRunningWorkloadsDeclareProbes for why pause pods are
-    # nevertheless started without liveness/readiness probes.
-    startupProbe:
-      exec:
-        command: ["/pause"]
-      timeoutSeconds: 3
-      periodSeconds: 5
-      failureThreshold: 24
+    # No probes: pause ships only /pause (no shell, no exiting binary),
+    # so an exec probe either times out (/pause never exits) or fails
+    # to exec (`true` absent) and the pod never reports Ready.
+    # Exempt in TestLongRunningWorkloadsDeclareProbes.
     resources:
       requests:
         cpu: 1m

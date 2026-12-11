@@ -2052,6 +2052,14 @@ func TestCreateAdoptionPod_PreservesWorkloadLabels(t *testing.T) {
 			if c.SecurityContext == nil || c.SecurityContext.AllowPrivilegeEscalation == nil || *c.SecurityContext.AllowPrivilegeEscalation || c.SecurityContext.Capabilities == nil || len(c.SecurityContext.Capabilities.Drop) != 1 || c.SecurityContext.Capabilities.Drop[0] != "ALL" {
 				t.Errorf("adoption pod container securityContext not hardened: %+v", c.SecurityContext)
 			}
+			// pause never calls the apiserver and its image must be
+			// digest-pinned like scripts/manifests/pod-*.yaml.
+			if pod.Spec.AutomountServiceAccountToken == nil || *pod.Spec.AutomountServiceAccountToken {
+				t.Errorf("adoption pod must not automount a service account token")
+			}
+			if !strings.Contains(c.Image, "@sha256:") {
+				t.Errorf("adoption pod image %q is not digest-pinned", c.Image)
+			}
 		})
 	}
 }

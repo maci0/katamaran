@@ -84,6 +84,24 @@ roleRef:
   name: katamaran-dashboard-cluster
   apiGroup: rbac.authorization.k8s.io
 ---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: katamaran-dashboard
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/name: katamaran
+    app.kubernetes.io/component: dashboard
+    app.kubernetes.io/part-of: katamaran
+    app.kubernetes.io/managed-by: kubectl
+spec:
+  # replicas: 1, so maxUnavailable: 1 permits a voluntary eviction
+  # (node drain) while never pretending a second replica exists;
+  # minAvailable: 1 would block every drain forever.
+  maxUnavailable: 1
+  selector:
+    matchLabels: { app: katamaran-dashboard }
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
