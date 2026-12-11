@@ -77,3 +77,32 @@ func TestClientClockOrReal_NilDefaultsToWall(t *testing.T) {
 		t.Fatalf("scripted elapsed = %v, want 2s", d)
 	}
 }
+
+// TestInterruptOnCancel_UsesClientClock pins the cancel seam: the
+// deadline collapsed on ctx cancel comes from Client.now, not the
+// wall clock, so a scripted run's cancel-unblocked read replays
+// identically. Before the fix the callback stamped time.Now directly,
+// escaping every other qmp clock seam.
+func TestInterruptOnCancel_UsesClientClock(t *testing.T) {
+	t.Parallel()
+	base := time.Date(2026, time.September, 18, 1, 2, 3, 0, time.UTC)
+	ctx, cancel := context.WithCancel(context.Background())
+	c := &Client{now: func() time.Time { return base }}
+	var got time.Time
+	release := c.interruptOnCancel(ctx, func(d time.Time) error { got = d; return nil })
+	cancel()
+	release()
+	if !got.Equal(base) {
+		t.Fatalf("interrupt deadline = %v, want scripted %v", got, base)
+	}
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	plain := &Client{}
+	var got2 time.Time
+	release2 := plain.interruptOnCancel(ctx2, func(d time.Time) error { got2 = d; return nil })
+	before := time.Now()
+	cancel2()
+	release2()
+	if got2.Before(before) {
+		t.Fatalf("nil-clock interrupt deadline = %v, want >= %v", got2, before)
+	}
+}

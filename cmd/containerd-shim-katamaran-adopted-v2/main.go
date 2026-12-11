@@ -290,11 +290,21 @@ func runStart(logFn func(format string, args ...any)) error {
 // outlive the pod by design: Delete only removes shim-local state
 // (none yet).
 func runDelete(logFn func(format string, args ...any)) error {
+	return runDeleteWithClock(logFn, time.Now)
+}
+
+// runDeleteWithClock is runDelete on an injected clock, for scripted
+// replays that read back the DeleteResponse ExitedAt stamp. A nil
+// clock means time.Now.
+func runDeleteWithClock(logFn func(format string, args ...any), clock func() time.Time) error {
+	if clock == nil {
+		clock = time.Now
+	}
 	logFn("delete: noop (QEMU + cgroup intentionally outlive the pod)")
 	// Containerd reads a DeleteResponse from stdout for the delete
 	// command. Empty exit info is fine.
 	resp := &taskAPI.DeleteResponse{
-		ExitedAt: timestamppb.New(time.Now()),
+		ExitedAt: timestamppb.New(clock()),
 	}
 	data, err := proto.Marshal(resp)
 	if err != nil {

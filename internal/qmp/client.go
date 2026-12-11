@@ -192,10 +192,10 @@ func (c *Client) ioDeadline(ctx context.Context, budget time.Duration) time.Time
 // destroying the connection. The release func must be called before the
 // caller clears the deadline itself: it waits for an already-fired callback
 // so the two cannot race and undo the shortened deadline.
-func interruptOnCancel(ctx context.Context, setDeadline func(time.Time) error) func() {
+func (c *Client) interruptOnCancel(ctx context.Context, setDeadline func(time.Time) error) func() {
 	callbackDone := make(chan struct{})
 	stop := context.AfterFunc(ctx, func() {
-		_ = setDeadline(time.Now())
+		_ = setDeadline(c.clockOrReal())
 		close(callbackDone)
 	})
 	return func() {
@@ -380,7 +380,7 @@ func (c *Client) execute(ctx context.Context, cmd string, args Args) (json.RawMe
 	}
 	defer func() { _ = conn.SetDeadline(time.Time{}) }()
 
-	release := interruptOnCancel(ctx, conn.SetDeadline)
+	release := c.interruptOnCancel(ctx, conn.SetDeadline)
 	defer release()
 
 	cmdStart := c.clockOrReal()
@@ -481,7 +481,7 @@ func (c *Client) waitForEvent(ctx context.Context, eventName string, timeout tim
 	}
 	defer func() { _ = conn.SetReadDeadline(time.Time{}) }()
 
-	release := interruptOnCancel(ctx, conn.SetReadDeadline)
+	release := c.interruptOnCancel(ctx, conn.SetReadDeadline)
 	defer release()
 
 	eventWaitStart := c.clockOrReal()

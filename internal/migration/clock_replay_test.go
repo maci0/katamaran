@@ -65,3 +65,26 @@ func TestMigrationElapsedStamps_ScriptedClockReplayIdentical(t *testing.T) {
 	// runCmd/setupTunnel above pin the pattern; spawn's elapsed uses
 	// the same one-line form at destspawn.go.
 }
+
+// TestMeasureRTTSettleBound_UsesMigrationClock pins the RTT settle
+// seam: settleDeadline and the abandon check read migrationNow, not
+// time.Now, so the bound arithmetic is script-driven. A frozen clock
+// keeps every derived deadline at base+bound; the real ICMP socket
+// still governs the read itself. Both replays must agree.
+func TestMeasureRTTSettleBound_UsesMigrationClock(t *testing.T) {
+	// Not parallel: swaps package-level migrationClock.
+	base := time.Date(2026, time.September, 18, 1, 2, 3, 0, time.UTC)
+	run := func() string {
+		defer withMigrationClock(func() time.Time { return base })()
+		_, err := measureRTT(netip.MustParseAddr("127.0.0.1"))
+		if err == nil {
+			return "ok"
+		}
+		return err.Error()
+	}
+	first, second := run(), run()
+	if first != second {
+		t.Fatalf("frozen-clock measureRTT diverged: %q vs %q", first, second)
+	}
+	_ = strings.Contains
+}

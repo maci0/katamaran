@@ -90,16 +90,29 @@ func certExpiry(now time.Time) time.Time {
 // field. SAN includes the full Service DNS form so the apiserver can
 // dial https://<service>.<namespace>.svc:9443.
 func GenerateWebhookCert(serviceName, namespace string) (tls.Certificate, []byte, error) {
-	return GenerateWebhookCertWithClock(serviceName, namespace, time.Now)
+	return GenerateWebhookCertWithClock(serviceName, namespace, webhookNow)
 }
 
 // GenerateWebhookCertWithClock is GenerateWebhookCert with an injected
 // clock for replay tests in other packages; nil means time.Now. It pins
-// the cert validity window for scripted replays, without a
-// scripted-clock global. The key and serial stay crypto/rand so a
-// scripted clock never mints a predictable TLS key.
+// the cert validity window for scripted replays. The key and serial stay
+// crypto/rand so a scripted clock never mints a predictable TLS key.
 func GenerateWebhookCertWithClock(serviceName, namespace string, clock func() time.Time) (tls.Certificate, []byte, error) {
 	return generateWebhookCertWithClock(serviceName, namespace, clock)
+}
+
+// webhookClock stamps the cert validity window. Production is time.Now;
+// a replay substitutes a scripted reading so NotBefore/NotAfter are
+// byte-identical instead of depending on when the binary happened to
+// start. Crypto rand stays production-only (key/serial must be
+// unguessable; a scripted source must never mint a predictable key).
+var webhookClock func() time.Time
+
+func webhookNow() time.Time {
+	if webhookClock != nil {
+		return webhookClock()
+	}
+	return time.Now()
 }
 
 // generateWebhookCertWithClock is GenerateWebhookCertWithClock's
@@ -241,7 +254,7 @@ func ServeWebhook(ctx context.Context, addr string, cert tls.Certificate, rec *c
 // webhook config means decode/internal errors fall through to "allow",
 // so the cluster never wedges on a busted webhook.
 func HandleAdmit(w http.ResponseWriter, r *http.Request, rec *controller.Reconciler) {
-	start := time.Now()
+	start := webhookNow()
 	// A panic here must not vanish into net/http's per-connection recovery
 	// (std-log line outside the slog stream, no counter): with
 	// failurePolicy=Ignore the apiserver allows the Pod either way, so the
@@ -249,7 +262,7 @@ func HandleAdmit(w http.ResponseWriter, r *http.Request, rec *controller.Reconci
 	// structured log must explain. Recovered here, the response is the
 	// same allow every other internal error returns.
 	defer func() {
-		recordWebhookDuration(time.Since(start))
+		recordWebhookDuration(webhookNow().Sub(start))
 	}()
 	defer func() {
 		if v := recover(); v != nil {

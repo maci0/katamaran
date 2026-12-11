@@ -1,4 +1,4 @@
-package mgr_test
+package mgr
 
 import (
 	"crypto/x509"

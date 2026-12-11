@@ -514,6 +514,7 @@ func measureRTT(destIP netip.Addr) (time.Duration, error) {
 	// sample.
 	settleStart := migrationNow()
 	settleBudget := time.Duration(samples) * rttDialTimeout * 2
+	settleDeadline := migrationNow().Add(samples * rttDialTimeout * 2)
 	var best time.Duration
 	bestSet := false // i-- retries below can revisit i==0 after a success, so track "first sample" explicitly
 	unrelated := 0
@@ -548,6 +549,9 @@ func measureRTT(destIP netip.Addr) (time.Duration, error) {
 		}
 		if err := conn.SetReadDeadline(readDeadline); err != nil {
 			return 0, fmt.Errorf("RTT sample %d/%d set deadline: %w", i+1, samples, err)
+		}
+		if migrationNow().After(settleDeadline) {
+			return 0, fmt.Errorf("RTT measurement abandoned after %s of unrelated replies/slow path", samples*rttDialTimeout*2)
 		}
 		reply := make([]byte, replyBufferSize)
 		n, _, err := conn.ReadFrom(reply)

@@ -4,10 +4,13 @@ package main
 
 import (
 	"context"
+	"io"
+	"os"
 	"testing"
 	"time"
 
 	taskAPI "github.com/containerd/containerd/api/runtime/task/v3"
+	"google.golang.org/protobuf/proto"
 )
 
 // TestAdoptedTaskService_ScriptedClockReplayIdentical pins the shim
@@ -51,5 +54,70 @@ func TestAdoptedTaskService_ScriptedClockReplayIdentical(t *testing.T) {
 	after := time.Now()
 	if got.Before(before) || got.After(after) {
 		t.Fatalf("clockOrReal() = %v, want within [%v, %v]", got, before, after)
+	}
+}
+
+// TestRunDeleteWithClock_UsesInjectedClock pins the delete-command
+// seam: the DeleteResponse ExitedAt stamp comes from the injected
+// clock, not time.Now, so a scripted delete-command replay emits
+// the same bytes. runDeleteWithClock writes the marshaled response
+// to stdout; capture it by swapping os.Stdout is racy in parallel
+// tests, so this test is not parallel and restores the pipe.
+func TestRunDeleteWithClock_UsesInjectedClock(t *testing.T) {
+	// Not parallel: swaps os.Stdout.
+	base := time.Date(2026, time.September, 18, 1, 2, 3, 0, time.UTC)
+	run := func() time.Time {
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatalf("pipe: %v", err)
+		}
+		orig := os.Stdout
+		os.Stdout = w
+		err = runDeleteWithClock(func(string, ...any) {}, func() time.Time { return base })
+		_ = w.Close()
+		os.Stdout = orig
+		if err != nil {
+			t.Fatalf("runDeleteWithClock: %v", err)
+		}
+		data, err := io.ReadAll(r)
+		if err != nil {
+			t.Fatalf("read pipe: %v", err)
+		}
+		var resp taskAPI.DeleteResponse
+		if err := proto.Unmarshal(data, &resp); err != nil {
+			t.Fatalf("unmarshal DeleteResponse: %v", err)
+		}
+		return resp.ExitedAt.AsTime()
+	}
+	first, second := run(), run()
+	if !first.Equal(base) || !second.Equal(base) {
+		t.Fatalf("delete stamps = %v, %v; want %v", first, second, base)
+	}
+	// Nil clock falls back to wall time: stamp lands near real now.
+	{
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatalf("pipe: %v", err)
+		}
+		orig := os.Stdout
+		os.Stdout = w
+		before := time.Now()
+		err = runDeleteWithClock(func(string, ...any) {}, nil)
+		_ = w.Close()
+		os.Stdout = orig
+		if err != nil {
+			t.Fatalf("nil-clock runDeleteWithClock: %v", err)
+		}
+		data, err := io.ReadAll(r)
+		if err != nil {
+			t.Fatalf("read pipe: %v", err)
+		}
+		var resp taskAPI.DeleteResponse
+		if err := proto.Unmarshal(data, &resp); err != nil {
+			t.Fatalf("unmarshal DeleteResponse: %v", err)
+		}
+		if got := resp.ExitedAt.AsTime(); got.Before(before) {
+			t.Fatalf("nil-clock stamp = %v, want >= %v", got, before)
+		}
 	}
 }
