@@ -1322,12 +1322,12 @@ var waitForSocket = func(ctx context.Context, path string, total time.Duration) 
 	// Elapsed-time budget via Sub on monotonic readings: After(…)
 	// compares wall-clock readings only, so a backward clock step would
 	// hang past total and a forward step would time out early.
-	start := time.Now()
+	start := migrationNow()
 	for {
 		if fi, err := os.Stat(path); err == nil && fi.Mode()&os.ModeSocket != 0 {
 			return nil
 		}
-		if time.Now().Sub(start) > total {
+		if migrationNow().Sub(start) > total {
 			return fmt.Errorf("timed out after %s", total)
 		}
 		timer := time.NewTimer(destReplaySocketPollInterval)

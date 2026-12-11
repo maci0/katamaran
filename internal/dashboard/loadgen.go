@@ -383,7 +383,7 @@ func (a *App) handleHTTPStart(w http.ResponseWriter, r *http.Request) {
 			default:
 			}
 
-			start := time.Now()
+			start := a.clockOrReal()
 			req, err := http.NewRequestWithContext(ctx, "GET", targetURL, nil)
 			if err != nil {
 				a.addPing(0, "Request error: "+err.Error())
@@ -393,7 +393,7 @@ func (a *App) handleHTTPStart(w http.ResponseWriter, r *http.Request) {
 			// Fractional milliseconds, matching the ping path: Duration
 			// .Milliseconds() truncates, and a sub-millisecond round trip to
 			// a local target would report as a 0ms sample.
-			lat := float64(time.Since(start)) / float64(time.Millisecond)
+			lat := float64(a.clockOrReal().Sub(start)) / float64(time.Millisecond)
 
 			if err != nil {
 				if ctx.Err() != nil {

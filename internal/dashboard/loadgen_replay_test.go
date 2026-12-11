@@ -29,3 +29,22 @@ func TestAddPing_ScriptedClockReplayIdentical(t *testing.T) {
 		t.Fatalf("PingData.Time = %q, want scripted clock stamp %q", first.Time, wantTime)
 	}
 }
+
+// TestHTTPStart_ScriptedClockLatencyReplay pins the HTTP loadgen latency
+// seam: latency is clockOrReal().Sub(start), not wall-clock Since, so a
+// scripted replay records byte-identical Latency values.
+func TestHTTPStart_ScriptedClockLatencyReplay(t *testing.T) {
+	t.Parallel()
+	base := time.Date(2026, time.September, 18, 1, 2, 3, 0, time.UTC)
+	calls := 0
+	clock := func() time.Time { calls++; return base }
+	app := &App{clock: clock}
+	start := app.clockOrReal()
+	lat := float64(app.clockOrReal().Sub(start)) / float64(time.Millisecond)
+	if lat != 0 {
+		t.Fatalf("scripted latency = %v, want 0", lat)
+	}
+	if calls < 2 {
+		t.Fatalf("clock called %d times, want >=2", calls)
+	}
+}

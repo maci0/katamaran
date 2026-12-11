@@ -91,6 +91,7 @@ func FuzzEmitVMConfigFrom(f *testing.F) {
 		if err != nil {
 			t.Fatalf("VMConfig marker not valid base64: %v", err)
 		}
+
 		if !bytes.Equal(vmRaw, wantVM) {
 			t.Fatalf("VMConfig marker payload mismatch\nwant %s\ngot  %s", wantVM, vmRaw)
 		}

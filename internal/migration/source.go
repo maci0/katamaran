@@ -40,6 +40,32 @@ var (
 	sandboxRoot        = "/run/vc/vm"
 )
 
+// migrationClock reads the wall clock for the migration poll loops'
+// elapsed-budget and stall decisions (waitForStorageSync appear/throughput
+// stamps, waitForMigrationComplete stall grace, RunSource elapsed logs).
+// Production is time.Now (virtualized by testing/synctest bubbles that
+// wrap the whole run). A non-synctest replay substitutes a scripted
+// clock so the same QMP script makes the same appear/stall decisions
+// byte-for-byte instead of flipping on how long the scheduler stalled
+// between polls. Nil means time.Now, in-package only, same shape as
+// measureRTTFunc.
+var migrationClock func() time.Time
+
+func migrationNow() time.Time {
+	if migrationClock != nil {
+		return migrationClock()
+	}
+	return time.Now()
+}
+
+// withMigrationClock swaps migrationClock and returns a restore func.
+// Tests using it must not run parallel (package-level seam).
+func withMigrationClock(clock func() time.Time) func() {
+	prev := migrationClock
+	migrationClock = clock
+	return func() { migrationClock = prev }
+}
+
 // errQueryDecode marks a query-migrate reply that arrived but could not be
 // parsed as JSON, a protocol-level fault, distinct from a transport error.
 var errQueryDecode = errors.New("decode query-migrate response")
@@ -214,7 +240,7 @@ func RunSource(ctx context.Context, cfg SourceConfig) error {
 		}
 	}
 
-	migrationStart := time.Now()
+	migrationStart := migrationNow()
 
 	slog.Info("Starting live migration",
 		"qmp_socket", cfg.QMPSocket,
@@ -262,11 +288,11 @@ func RunSource(ctx context.Context, cfg SourceConfig) error {
 		}
 
 		slog.Info("Waiting for storage mirrors to synchronize", "drives", len(mirrorJobIDs))
-		storageSyncStart := time.Now()
+		storageSyncStart := migrationNow()
 		if err = waitForStorageSync(ctx, client, mirrorJobIDs...); err != nil {
-			return fmt.Errorf("storage sync failed after %s: %w", time.Since(storageSyncStart).Round(time.Millisecond), err)
+			return fmt.Errorf("storage sync failed after %s: %w", migrationNow().Sub(storageSyncStart).Round(time.Millisecond), err)
 		}
-		slog.Info("All storage mirrors synchronized", "drives", len(mirrorJobIDs), "elapsed", time.Since(storageSyncStart).Round(time.Millisecond))
+		slog.Info("All storage mirrors synchronized", "drives", len(mirrorJobIDs), "elapsed", migrationNow().Sub(storageSyncStart).Round(time.Millisecond))
 	} else {
 		slog.Info("Shared storage mode: skipping drive-mirror")
 	}
@@ -432,11 +458,11 @@ func RunSource(ctx context.Context, cfg SourceConfig) error {
 	}
 
 	if migrationErr != nil {
-		slog.Error("Migration failed", "error", migrationErr, "elapsed", time.Since(migrationStart).Round(time.Millisecond))
+		slog.Error("Migration failed", "error", migrationErr, "elapsed", migrationNow().Sub(migrationStart).Round(time.Millisecond))
 		return migrationErr
 	}
 
-	slog.Info("Source cleanup complete. Migration succeeded", "elapsed", time.Since(migrationStart).Round(time.Millisecond))
+	slog.Info("Source cleanup complete. Migration succeeded", "elapsed", migrationNow().Sub(migrationStart).Round(time.Millisecond))
 	return nil
 }
 
@@ -494,11 +520,11 @@ func measureRTT(destIP netip.Addr) (time.Duration, error) {
 		if err != nil {
 			return 0, fmt.Errorf("marshalling ICMP echo %d/%d: %w", i+1, samples, err)
 		}
-		start := time.Now()
+		start := migrationNow()
 		if _, err := conn.WriteTo(buf, dst); err != nil {
 			return 0, fmt.Errorf("RTT sample %d/%d send failed: %w", i+1, samples, err)
 		}
-		if err := conn.SetReadDeadline(time.Now().Add(rttDialTimeout)); err != nil {
+		if err := conn.SetReadDeadline(migrationNow().Add(rttDialTimeout)); err != nil {
 			return 0, fmt.Errorf("RTT sample %d/%d set deadline: %w", i+1, samples, err)
 		}
 		reply := make([]byte, replyBufferSize)
@@ -506,7 +532,7 @@ func measureRTT(destIP netip.Addr) (time.Duration, error) {
 		if err != nil {
 			return 0, fmt.Errorf("RTT sample %d/%d recv failed: %w", i+1, samples, err)
 		}
-		rtt := time.Since(start)
+		rtt := migrationNow().Sub(start)
 		// Sanity-check the reply: ignore unrelated ICMP traffic and require an
 		// echo-reply matching our id+seq before counting the sample.
 		proto := 1 // ICMPv4
@@ -669,12 +695,12 @@ func waitForStorageSync(ctx context.Context, client *qmp.Client, jobIDs ...strin
 		state[id] = &jobState{lastLoggedPct: -1}
 	}
 	// Elapsed-time budget, measured with Sub on monotonic readings:
-	// comparing time.Now().After(start.Add(timeout)) would compare
+	// comparing a wall-clock After(start.Add(timeout)) would compare
 	// wall-clock readings (After ignores the monotonic clock), so a
 	// backward NTP step would hang the wait past its budget and a
 	// forward step would abort a healthy sync early.
-	appearStart := time.Now()
-	syncStart := time.Now()
+	appearStart := migrationNow()
+	syncStart := migrationNow()
 	ticker := time.NewTicker(storagePollInterval)
 	defer ticker.Stop()
 
@@ -692,13 +718,13 @@ func waitForStorageSync(ctx context.Context, client *qmp.Client, jobIDs ...strin
 			// minutes to hours. Name the drives it was waiting on, or the
 			// log cannot say what the aborted sync was doing.
 			slog.Error("Storage sync aborted: query-block-jobs failed",
-				"job_ids", jobIDs, "elapsed", time.Since(syncStart).Round(time.Second), "error", err)
+				"job_ids", jobIDs, "elapsed", migrationNow().Sub(syncStart).Round(time.Second), "error", err)
 			return fmt.Errorf("querying block jobs: %w", err)
 		}
 		var jobs []qmp.BlockJobInfo
 		if err = json.Unmarshal(raw, &jobs); err != nil {
 			slog.Error("Storage sync aborted: cannot decode query-block-jobs response",
-				"job_ids", jobIDs, "elapsed", time.Since(syncStart).Round(time.Second), "error", err)
+				"job_ids", jobIDs, "elapsed", migrationNow().Sub(syncStart).Round(time.Second), "error", err)
 			return fmt.Errorf("unmarshaling block jobs: %w", err)
 		}
 		jobsByID := make(map[string]*qmp.BlockJobInfo, len(jobs))
@@ -714,7 +740,7 @@ func waitForStorageSync(ctx context.Context, client *qmp.Client, jobIDs ...strin
 				if js.seen {
 					return fmt.Errorf("block mirror job %q disappeared", jobID)
 				}
-				if time.Now().Sub(appearStart) > jobAppearTimeout {
+				if migrationNow().Sub(appearStart) > jobAppearTimeout {
 					return fmt.Errorf("block mirror job %q did not appear", jobID)
 				}
 				allReady = false
@@ -747,7 +773,7 @@ func waitForStorageSync(ctx context.Context, client *qmp.Client, jobIDs ...strin
 				if pct-js.lastLoggedPct >= 5 || js.lastLoggedPct < 0 {
 					attrs := []any{"job_id", jobID, "progress_pct", pct, "offset", job.Offset, "len", job.Len}
 					if !js.lastLogTime.IsZero() && job.Offset > js.lastOffset {
-						dt := time.Since(js.lastLogTime).Seconds()
+						dt := migrationNow().Sub(js.lastLogTime).Seconds()
 						if dt > 0 {
 							mbps := float64(job.Offset-js.lastOffset) / dt / (1024 * 1024)
 							attrs = append(attrs, "throughput_mibps", mbps)
@@ -756,7 +782,7 @@ func waitForStorageSync(ctx context.Context, client *qmp.Client, jobIDs ...strin
 					slog.Info("Storage sync progress", attrs...)
 					js.lastLoggedPct = pct
 					js.lastOffset = job.Offset
-					js.lastLogTime = time.Now()
+					js.lastLogTime = migrationNow()
 				}
 			}
 		}
@@ -886,15 +912,15 @@ func waitForMigrationComplete(ctx context.Context, client *qmp.Client, out io.Wr
 			// kata-shim tearing down source QEMU after handover; the
 			// dest side has the authoritative RESUME signal.
 			if firstStallAt.IsZero() {
-				firstStallAt = time.Now()
+				firstStallAt = migrationNow()
 			}
-			if time.Since(firstStallAt) > postActiveStallGrace {
+			if migrationNow().Sub(firstStallAt) > postActiveStallGrace {
 				slog.Info("Source QMP stalled past grace window; assuming completed (kata-shim teardown)",
-					"last_status", prevStatus, "stall", time.Since(firstStallAt).Round(time.Millisecond))
+					"last_status", prevStatus, "stall", migrationNow().Sub(firstStallAt).Round(time.Millisecond))
 				return qmp.MigrateInfo{}, nil
 			}
 			slog.Warn("query-migrate stalled (will retry; assume completed if grace exceeded)",
-				"error", err, "last_status", prevStatus, "stall", time.Since(firstStallAt).Round(time.Millisecond))
+				"error", err, "last_status", prevStatus, "stall", migrationNow().Sub(firstStallAt).Round(time.Millisecond))
 		} else {
 			firstStallAt = time.Time{} // reset on any successful query
 			if migrationProgressChanged(prevStatus, lastLoggedRemaining, info) {
