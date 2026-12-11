@@ -311,10 +311,20 @@ doctor:
 # that -trimpath handles. The second pass therefore runs from a copy of
 # the tree at a different path (.repro-tree-b): building it in place
 # would leave -trimpath's path stripping unverified, since both passes
-# share the module path. The copy excludes VCS metadata and prior build
-# output; -buildvcs=false means neither pass reads the other input.
+# share the module path. The copy is the git-selected file set
+# (`git ls-files --cached --others --exclude-standard`), not a tar of
+# `.`: ignored host state (.minikube-build trees, out/, *.log, .env*)
+# never enters the second tree, so a dirty dev checkout cannot make
+# the copy itself host-dependent (or copy secrets into it). Non-git
+# source tarballs/exports have no file set to select; there the copy
+# falls back to the tar of `.` path below. -buildvcs=false means
+# neither pass reads the other input.
 # GOFLAGS=-tags= in the hostile GOENV file must likewise not reach the
-# second pass. The tree tar is normalized (--sort=name, mtime/owner/group
+# second pass. VERSION is passed to the second pass explicitly: the
+# copy has no .git, so its Makefile would otherwise re-derive VERSION
+# from the buildinfo fallback and, at an exact-tag commit, stamp a
+# different version than the first pass (tag) -- a false NOT
+# reproducible. The tree tar is normalized (--sort=name, mtime/owner/group
 # pinned to the epoch/root) so readdir order, checkout mtimes, and the
 # builder uid/gid cannot change what the second pass extracts; without
 # it the copy itself is host-state, even though only the binaries diff.
@@ -324,8 +334,12 @@ repro-check:
 	$(MAKE) -s all; cp -R bin .repro-a; rm -rf bin; \
 	printf 'GOFLAGS=-tags=reproprobe\n' > .repro-goenv; \
 	mkdir .repro-tree-b; \
-	tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner --exclude=.git --exclude=bin --exclude=.repro-a --exclude=.repro-b --exclude=.repro-tree-b --exclude=.repro-goenv --exclude='*.tar' --exclude=.repro-tree.tar -cf .repro-tree.tar . && tar --no-same-owner -xf .repro-tree.tar -C .repro-tree-b && rm -f .repro-tree.tar; \
-	LC_ALL=en_US.UTF-8 TZ=Pacific/Kiritimati GOOS=darwin GOAMD64=v3 GOARM64=v9.0 GOROOT=/nonexistent-reprohost GO111MODULE=off GOFIPS140=latest GOWORK=$(CURDIR)/.repro-goenv GOENV=$(CURDIR)/.repro-goenv $(MAKE) -s -C .repro-tree-b all; cp -R .repro-tree-b/bin .repro-b; rm -rf bin .repro-tree-b; \
+	if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then \
+		git ls-files -z --cached --others --exclude-standard | tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner --null --files-from - -cf .repro-tree.tar && tar --no-same-owner -xf .repro-tree.tar -C .repro-tree-b && rm -f .repro-tree.tar; \
+	else \
+		tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner --exclude=.git --exclude=bin --exclude=.repro-a --exclude=.repro-b --exclude=.repro-tree-b --exclude=.repro-goenv --exclude='*.tar' --exclude=.repro-tree.tar --exclude='.minikube-build' --exclude='out' --exclude='.env*' -cf .repro-tree.tar . && tar --no-same-owner -xf .repro-tree.tar -C .repro-tree-b && rm -f .repro-tree.tar; \
+	fi; \
+	LC_ALL=en_US.UTF-8 TZ=Pacific/Kiritimati GOOS=darwin GOAMD64=v3 GOARM64=v9.0 GOROOT=/nonexistent-reprohost GO111MODULE=off GOFIPS140=latest GOWORK=$(CURDIR)/.repro-goenv GOENV=$(CURDIR)/.repro-goenv $(MAKE) -s -C .repro-tree-b VERSION=$(VERSION) all; cp -R .repro-tree-b/bin .repro-b; rm -rf bin .repro-tree-b; \
 	if diff -r .repro-a .repro-b; then \
 		echo "reproducible: $(words $(BINARIES)) binaries byte-identical across two builds (second from a different path)"; \
 	else \

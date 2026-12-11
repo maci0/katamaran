@@ -83,7 +83,7 @@ From a fresh clone, run:
 ```bash
 git clone https://github.com/maci0/katamaran.git
 cd katamaran
-go mod download   # populate the module cache once: builds are GOPROXY=off and never fetch
+GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=https://proxy.golang.org,direct GOSUMDB=sum.golang.org GOPRIVATE=off GOTOOLCHAIN=local go mod download   # populate the module cache once: builds are GOPROXY=off and never fetch; pinned literals mirror the Makefile/CI fetch env
 make doctor       # optional preflight: lists every missing/mismatched pinned tool at once
 make check
 ```
@@ -95,9 +95,10 @@ For an edit-test loop, run only the package or named test you changed:
 ```bash
 make test-pkg PKG=./internal/qmp/
 make test-pkg PKG=./internal/qmp/ TEST='^TestNewClient_FullHandshake$$'
-# Equivalent raw forms:
-go test ./internal/qmp/ -race -count=1 -timeout 120s
-go test ./internal/qmp/ -run '^TestNewClient_FullHandshake$' -race -count=1 -timeout 120s -v
+# Equivalent raw forms (pinned fetch env, as in the Makefile test recipe;
+# a bare `go test` inherits ambient GOFLAGS/GOWORK/GOPROXY):
+GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/qmp/ -race -count=1 -timeout 120s
+GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/qmp/ -run '^TestNewClient_FullHandshake$' -race -count=1 -timeout 120s -v
 ```
 
 Replace the package path with any directory under `internal/` or `cmd/`. Re-run `make check` before opening a pull request against `main`. Add regression tests alongside the code in `*_test.go`; new fuzz targets also belong in the Makefile's `fuzz-long` target.

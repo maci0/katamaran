@@ -162,6 +162,11 @@ cat > "${BUILD_DIR}/Dockerfile" <<DOCKERFILE
 # Digest-pinned so a retagged ubuntu:24.04 cannot change the toolchain
 # this script builds kernel modules with. Bump the digest with the tag.
 FROM ubuntu:24.04@sha256:2198e4c65076e9cb0b3d695219df667c0e3b0072da64ca3c2648aca17dcecaf5 AS toolchain
+# Normalized layer timestamps (the caller passes SOURCE_DATE_EPOCH), so
+# the builder image does not carry the wall clock. The kernel/module
+# build itself still stamps from KVER, not the clock.
+ARG SOURCE_DATE_EPOCH=0
+ENV SOURCE_DATE_EPOCH=\${SOURCE_DATE_EPOCH} TZ=UTC LC_ALL=C
 # Package versions below are bounded to the noble (24.04) point releases
 # the digest ships, so an archive republish cannot silently move the
 # cross-compiler. Bounds (not exacts) because Ubuntu publishes security
@@ -309,7 +314,15 @@ DOCKERFILE
 # (and fails the script whenever the output matches nothing, because
 # `set -o pipefail` sees grep's exit status).
 BUILD_LOG="${BUILD_DIR}/build.log"
-if ! "${CE}" build \
+# --pull + SOURCE_DATE_EPOCH: the base is digest-pinned, but without
+# --pull a stale local copy of it (or a cached apt layer) is reused
+# silently across runs, and without SDE the builder image's layer
+# times follow the wall clock. Same derivation as the Makefile image
+# targets (commit time, else epoch 0) so every container build in the
+# repo normalizes timestamps one way.
+MODULES_SDE="${SOURCE_DATE_EPOCH:-$(git -C "$(dirname "${BASH_SOURCE[0]}")/.." log -1 --format=%ct 2>/dev/null || echo 0)}"
+if ! "${CE}" build --pull \
+    --build-arg SOURCE_DATE_EPOCH="${MODULES_SDE}" \
     --build-arg "KVER=${KVER}" \
     -t minikube-modules-builder \
     -f "${BUILD_DIR}/Dockerfile" \
