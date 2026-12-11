@@ -15,7 +15,7 @@ A web UI for orchestrating katamaran live migrations, visualizing ping latency (
 - **Ping latency chart**: real-time Chart.js graph showing per-packet latency; buffered packets during cutover appear as RTT spikes.
 - **HTTP load generator**: continuous HTTP GET requests to a target, graphed alongside ping data.
 - **Live stats**: packets transmitted, dropped, average latency, max latency (computed from ping data).
-- **Color-coded log viewer**: red for errors, amber for warnings, green for success, blue for `>>>` markers; auto-scrolls with new entries. Final succeeded line includes wall-clock + setup/xfer breakdown, e.g. `>>> succeeded: 2.25 GB transferred, 27ms downtime, 30s wall (2s setup + 28s xfer)`.
+- **Color-coded log viewer**: red for errors, amber for warnings, green for success, blue for `>>>` markers; auto-scrolls with new entries. Final succeeded line includes wall-clock + setup/xfer breakdown, for example `>>> succeeded: 2.25 GB transferred, 27ms downtime, 30s wall (2s setup + 28s xfer)`.
 - **Status badges**: idle (gray), migration running (blue pulse), loadgen active (green pulse).
 - **Dark theme**: navy/slate backgrounds with SVG katamaran boat + animated wave header.
 
@@ -98,7 +98,7 @@ API conventions:
 2. Pick **Source Pod**: `<namespace>/<name> @ <node> (<pod-ip>)`. The hidden `vm_ip` field auto-fills with the pod IP.
 3. Pick **Dest Node**: `<name> (<internal-ip>)`. The hidden `dest_ip` field auto-fills. The source's own node is hidden from the dest list.
 4. Optional: pick **Dest Pod** when you want the destination job to connect to an existing kata sandbox. With `replay_cmdline=true`, leave it blank and katamaran spawns the destination QEMU itself.
-5. Set **Image** (e.g., `localhost/katamaran:dev`) and click **Start Migration**.
+5. Set **Image** (for example `localhost/katamaran:dev`) and click **Start Migration**.
 
 The source job's resolver finds the QEMU PID and sandbox UUID at runtime (via the in-cluster apiserver) and assembles the rest of the migration arguments. Logs stream live into the Migration Log panel.
 

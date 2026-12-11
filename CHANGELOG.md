@@ -41,7 +41,8 @@ workflow refuses to publish a tag that has no section below.
   the 32-concurrent-migration cap (migrations past the cap wait for the
   next reconcile tick; none are dropped). `katamaran-factory` counts
   offered/served/dropped VMs, empty-queue fallbacks, unavailable VMConfig
-  responses, and watcher scan errors/panics, logged at shutdown.
+  responses, and watcher scan errors/panics, logged every five minutes
+  and again at shutdown.
 - `deploy/monitoring.yaml` gains a `PrometheusRule` with mgr and dashboard
   alerts (webhook fail-open, migrations failing, terminal status patch
   lost, worker saturation/panics, readiness and reconcile errors, and

@@ -25,8 +25,9 @@ import (
 // These strings are a wire protocol between binaries; every producer and
 // consumer references these constants so the exact spelling cannot drift.
 const (
-	// CmdlineAtMarker prefixes the captured-cmdline host path consumed by
-	// deploy/migrate.sh's kubectl cp staging step.
+	// CmdlineAtMarker prefixes the captured-cmdline host path that
+	// deploy/migrate.sh waits for, then copies over kubectl cp to stage
+	// on the dest node.
 	CmdlineAtMarker = "KATAMARAN_CMDLINE_AT="
 
 	// CmdlineB64Marker prefixes the base64 QEMU cmdline payload that

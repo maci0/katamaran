@@ -60,7 +60,7 @@ The word `migrate` is accepted as a no-op prefix: `katamaran migrate --mode sour
 | Flag | Required | Default | Description |
 |------|----------|---------|-------------|
 | `--tap` | recommended | `""` | Destination tap interface for `tc sch_plug` buffering |
-| `--tap-netns` | no | `""` | Network namespace path for tap interface (e.g. `/proc/PID/ns/net`) |
+| `--tap-netns` | no | `""` | Network namespace path for tap interface (for example `/proc/PID/ns/net`) |
 | `--dest-pod-name` | alt to --qmp | `""` | Destination pod name; resolver finds sandbox QMP socket at runtime |
 | `--dest-pod-namespace` | with --dest-pod-name | `""` | Destination pod namespace |
 | `--replay-cmdline` | no | `""` | Path to a captured source QEMU cmdline file. When set, dest spawns its own QEMU with the replayed cmdline + `-incoming defer` (no kata sandbox needed on dest). |

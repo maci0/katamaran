@@ -239,7 +239,7 @@ The result: packets that arrive during the switchover are queued, not dropped. A
 
 To ensure absolute safety during orchestration, `katamaran` implements strict concurrency constraints designed to avoid race conditions and resource leaks:
 
-1. **Context Cancellation Trade-offs**: When the main context cancels (e.g. from `SIGINT` or a timeout), `katamaran` does *not* immediately close the QMP connection. Instead, it uses `context.AfterFunc` to shorten the socket deadline, cleanly interrupting any blocking reads without causing a data race. This keeps the QMP connection alive just long enough to execute deferred cleanup commands (like `migrate-cancel` or `block-job-cancel`) before exit.
+1. **Context Cancellation Trade-offs**: When the main context cancels (for example from `SIGINT` or a timeout), `katamaran` does *not* immediately close the QMP connection. Instead, it uses `context.AfterFunc` to shorten the socket deadline, which interrupts blocking reads without causing a data race. The connection stays open long enough to run deferred cleanup commands (like `migrate-cancel` or `block-job-cancel`) before exit.
 2. **Cancellation-Detached Cleanup**: Operations running in `defer` blocks use `context.WithoutCancel`. This detaches the cleanup step from the main cancellation tree (so it isn't instantly aborted) but preserves critical values like logging traces or metrics attached to the original context.
 3. **Sequential Polling vs Concurrent Races**: Instead of spawning background goroutines that listen for asynchronous QMP events while concurrently polling status endpoints, `katamaran` executes a unified sequential polling loop. This explicitly eliminates the risk of concurrent state access issues across all migration phases, avoiding missed `STOP` events or silent QEMU failures.
 
@@ -819,10 +819,10 @@ Key series for incident response:
 - `katamaran_migrations_succeeded_total` / `katamaran_migrations_failed_total` — migration outcomes by terminal phase.
 - `katamaran_migrations_results_total{outcome}` — same outcomes split `success`/`error`, counted exactly once per migration on every terminal path (dispatch, watch-lost, and controller-restart recovery).
 - `katamaran_migrations_duration_ms_total` and `katamaran_migrations_duration_ms_bucket_total{bucket}` — elapsed time for dispatch-timed completions (watch-loop and early dispatch failures). Recovery completions have no in-process start time and are excluded from the duration series, though they still count in the outcome counters above.
-- `katamaran_migrations_inflight` — migrations currently being watched.
+- `katamaran_migrations_inflight` — dispatch/recover goroutines currently running; capped by the 32-slot worker pool, so it stays below the count of non-terminal Migration CRs when the pool is saturated.
 - `katamaran_migrations_watch_lost_total`, `katamaran_migrations_terminal_status_patch_exhausted_total`, `katamaran_migrations_worker_panics_total` — blind-spot counters: the watch closed without a terminal phase, a terminal status patch exhausted its retries (the CR stays non-terminal), or a worker goroutine panicked and was recovered.
 
-Logs are structured (`slog`): set `--log-format json` on the long-running binaries to emit one JSON object per line with `@timestamp`, `log.level`, `message`, and `component` fields, plus `migration_id` correlation on the migration path. Text mode carries the same field names. The katamaran-factory daemon has no metrics endpoint; it logs its `katamaran_factory_vm_*` counters (offered/served/dropped, empty-queue fallbacks, unavailable VMConfig) plus watcher scan errors/panics at shutdown instead.
+Logs are structured (`slog`): set `--log-format json` on the long-running binaries to emit one JSON object per line with `@timestamp`, `log.level`, `message`, and `component` fields, plus `migration_id` correlation on the migration path. Text mode carries the same field names. The katamaran-factory daemon has no metrics endpoint; it logs its `katamaran_factory_vm_*` counters (offered/served/dropped, empty-queue fallbacks, unavailable VMConfig) plus watcher scan errors/panics every five minutes and again at shutdown.
 
 ### Using the Dashboard
 
@@ -885,7 +885,7 @@ Migrate a Kata VM pod from one Kubernetes cluster to another, not just between n
 
 - **Federation-aware orchestration**: A higher-level controller that discovers destination clusters (via Cluster API, Admiralty, or manual config) and negotiates resource reservations before starting migration
 - **Cross-cluster networking**: Establish a migration data path between clusters (WireGuard mesh, Submariner, or Cilium ClusterMesh) to carry NBD, RAM pre-copy, and tunnel traffic across cluster boundaries
-- **IP address handoff**: Pod IP will change across clusters (different pod CIDRs). Requires a DNS-based or service-mesh-based identity layer (e.g. Istio, Linkerd) so clients reconnect transparently after migration
+- **IP address handoff**: Pod IP will change across clusters (different pod CIDRs). Requires a DNS-based or service-mesh-based identity layer (for example Istio or Linkerd) so clients reconnect transparently after migration
 - **Storage replication across clusters**: For non-shared-storage setups, NBD drive-mirror must traverse the inter-cluster link. For shared storage, both clusters need access to the same Ceph/NFS pool (stretched cluster or async replication with final sync)
 - **Credential and secret migration**: ServiceAccount tokens, mounted secrets, and ConfigMaps must be recreated or mirrored on the destination cluster before the VM resumes
 - **RBAC and admission policy alignment**: The destination cluster must accept the pod's SecurityContext, RuntimeClass, and resource requests: mismatches cause the destination pod to be rejected
@@ -898,7 +898,7 @@ Kata Containers supports [Multus CNI](https://github.com/k8snetworkplumbingwg/mu
 - **Per-interface tunnel setup**: Each network attachment needs its own IPIP/GRE tunnel and `sch_plug` qdisc during cutover: katamaran currently assumes a single tap interface
 - **SR-IOV / VFIO passthrough**: Passthrough devices cannot be live-migrated (hardware-bound). Requires detach-on-source, re-attach-on-destination with a brief connectivity gap on that interface, or fallback to virtio-net for migratable NICs
 - **Mixed interface types**: A pod might combine a primary virtio-net (migratable) with a secondary SR-IOV NIC (non-migratable). Migration logic must handle each interface type differently
-- **NetworkAttachmentDefinition replay**: Destination must have matching `NetworkAttachmentDefinition` CRs and available device resources (e.g. SR-IOV VFs) on the target node
+- **NetworkAttachmentDefinition replay**: Destination must have matching `NetworkAttachmentDefinition` CRs and available device resources (for example SR-IOV VFs) on the target node
 - **IPAM coordination across interfaces**: Each Multus interface may use a different IPAM: the primary CNI's cluster-wide pool plus per-interface static or DHCP assignments that must be preserved or re-acquired
 - **QEMU device topology**: Additional NICs appear as hotplugged PCI devices in the guest VM. The destination QEMU must reconstruct the same PCI topology (device IDs, bus addresses) for the guest to recognize its interfaces after resume
 

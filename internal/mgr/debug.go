@@ -229,7 +229,7 @@ var prometheusMetricSpecs = map[string]metricSpec{
 	"katamaran_migrations_recovered_total":                       {"Migrations the controller resumed observing after a restart.", "counter"},
 	"katamaran_migrations_resumed_total":                         {"Migrations whose dest Job was (re-)created via Orchestrator.Resume during restart recovery.", "counter"},
 	"katamaran_migrations_deleted_total":                         {"Migration CRs the controller cleaned up via finalizer.", "counter"},
-	"katamaran_migrations_inflight":                              {"Migrations currently in a non-terminal phase.", "gauge"},
+	"katamaran_migrations_inflight":                              {"Dispatch/recover goroutines currently running (capacity 32).", "gauge"},
 	"katamaran_migrations_reconcile_errors_total":                {"Reconcile loop errors observed since startup.", "counter"},
 	"katamaran_migrations_status_patch_errors_total":             {"Migration status subresource patch failures observed since startup.", "counter"},
 	"katamaran_migrations_terminal_status_patch_exhausted_total": {"Terminal phase writes that exhausted their retry budget, leaving the Migration CR in a non-terminal phase.", "counter"},

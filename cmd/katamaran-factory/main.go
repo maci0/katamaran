@@ -519,10 +519,10 @@ func main() {
 	}
 
 	// The factory has no metrics endpoint (Unix-socket gRPC only), so this
-	// shutdown line is the one place its adoption counters reach an
-	// operator. Without it the expvar counters die with the process and a
-	// factory that dropped every offer or went blind to scan errors looks
-	// identical to a healthy idle one.
+	// shutdown line and the periodic counters line above are the places
+	// its adoption counters reach an operator. Without them the expvar
+	// counters die with the process and a factory that dropped every offer
+	// or went blind to scan errors looks identical to a healthy idle one.
 	offered, served, dropped, emptyQueue, configMisses, scanErrors, scanPanics, panics, factoryErrors := factory.CountersSnapshot()
 	slog.Info("katamaran-factory shut down",
 		"vm_offered", offered,

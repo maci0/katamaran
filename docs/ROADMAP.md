@@ -184,7 +184,7 @@ When a Deployment-managed pod migrates, katamaran must decide how the adoption p
 - Source pod is then deleted via `spec.sourceCleanup: orphan|delete`.
 - A 5s race window remains between source-delete and adoption-create where the RS sees zero matching pods and may spawn a fresh replacement. A **validating admission webhook** intercepts that spurious create and denies it while the source pod's controller is marked adoption-pending in the reconciler's in-memory registry (`internal/controller/admission.go`); entries expire after 5 minutes so a crashed reconciler cannot wedge a Deployment forever.
 - End state: Deployment view is unchanged (one pod matching the selector), the migrated VM lives inside the new adoption pod, the original pod object is gone.
-- **Trade-off:** the migrated VM lives in a *different k8s pod object* than it started in. Tools that key off pod UID across the migration (e.g. some monitoring stacks) will see a "new pod". Same pattern KubeVirt uses with VirtualMachineInstance, so this is industry standard for live VM migration on k8s.
+- **Trade-off:** the migrated VM lives in a *different k8s pod object* than it started in. Tools that key off pod UID across the migration (for example some monitoring stacks) will see a "new pod". Same pattern KubeVirt uses with VirtualMachineInstance, so this is industry standard for live VM migration on k8s.
 - **Why chosen:** smallest blast radius (one webhook rule, simple controller diff), bounded race window, end-state semantics match RS expectations exactly.
 
 **Strategy B: adoption pod takes source identity, defer source delete (experiment)**
@@ -217,7 +217,7 @@ A full operator that watches node resource utilization, detects imbalance or mai
 
 ### GPU / Accelerator Passthrough
 
-NVIDIA is exploring Kata + confidential containers for GPU workloads. If VFIO-passthrough GPUs become live-migratable (e.g. via NVIDIA's vGPU migration or future PCIe hot-migration support), katamaran would need to coordinate GPU device detach/attach alongside the existing 3-phase flow.
+NVIDIA is exploring Kata + confidential containers for GPU workloads. If VFIO-passthrough GPUs become live-migratable (for example via NVIDIA's vGPU migration or future PCIe hot-migration support), katamaran would need to coordinate GPU device detach/attach alongside the existing 3-phase flow.
 
 ---
 
