@@ -909,14 +909,26 @@ func (a *v2Adapter) Pids(ctx context.Context, req *taskAPIv2.PidsRequest) (*task
 	return proxyCall(ctx, req, &taskAPI.PidsRequest{}, a.inner.Pids, func() *taskAPIv2.PidsResponse { return &taskAPIv2.PidsResponse{} })
 }
 
-func (a *v2Adapter) Pause(_ context.Context, _ *taskAPIv2.PauseRequest) (*emptypb.Empty, error) {
-	return &emptypb.Empty{}, nil
+func (a *v2Adapter) Pause(ctx context.Context, req *taskAPIv2.PauseRequest) (*emptypb.Empty, error) {
+	v3req := &taskAPI.PauseRequest{}
+	if err := proxyMessage(req, v3req); err != nil {
+		return nil, err
+	}
+	return a.inner.Pause(ctx, v3req)
 }
-func (a *v2Adapter) Resume(_ context.Context, _ *taskAPIv2.ResumeRequest) (*emptypb.Empty, error) {
-	return &emptypb.Empty{}, nil
+func (a *v2Adapter) Resume(ctx context.Context, req *taskAPIv2.ResumeRequest) (*emptypb.Empty, error) {
+	v3req := &taskAPI.ResumeRequest{}
+	if err := proxyMessage(req, v3req); err != nil {
+		return nil, err
+	}
+	return a.inner.Resume(ctx, v3req)
 }
-func (a *v2Adapter) Checkpoint(_ context.Context, _ *taskAPIv2.CheckpointTaskRequest) (*emptypb.Empty, error) {
-	return nil, errors.New("checkpoint not supported on adopted tasks")
+func (a *v2Adapter) Checkpoint(ctx context.Context, req *taskAPIv2.CheckpointTaskRequest) (*emptypb.Empty, error) {
+	v3req := &taskAPI.CheckpointTaskRequest{}
+	if err := proxyMessage(req, v3req); err != nil {
+		return nil, err
+	}
+	return a.inner.Checkpoint(ctx, v3req)
 }
 func (a *v2Adapter) Kill(ctx context.Context, req *taskAPIv2.KillRequest) (*emptypb.Empty, error) {
 	v3req := &taskAPI.KillRequest{}
@@ -925,23 +937,39 @@ func (a *v2Adapter) Kill(ctx context.Context, req *taskAPIv2.KillRequest) (*empt
 	}
 	return a.inner.Kill(ctx, v3req)
 }
-func (a *v2Adapter) Exec(_ context.Context, _ *taskAPIv2.ExecProcessRequest) (*emptypb.Empty, error) {
-	return nil, errors.New("exec not supported on adopted tasks")
+func (a *v2Adapter) Exec(ctx context.Context, req *taskAPIv2.ExecProcessRequest) (*emptypb.Empty, error) {
+	v3req := &taskAPI.ExecProcessRequest{}
+	if err := proxyMessage(req, v3req); err != nil {
+		return nil, err
+	}
+	return a.inner.Exec(ctx, v3req)
 }
-func (a *v2Adapter) ResizePty(_ context.Context, _ *taskAPIv2.ResizePtyRequest) (*emptypb.Empty, error) {
-	return &emptypb.Empty{}, nil
+func (a *v2Adapter) ResizePty(ctx context.Context, req *taskAPIv2.ResizePtyRequest) (*emptypb.Empty, error) {
+	v3req := &taskAPI.ResizePtyRequest{}
+	if err := proxyMessage(req, v3req); err != nil {
+		return nil, err
+	}
+	return a.inner.ResizePty(ctx, v3req)
 }
-func (a *v2Adapter) CloseIO(_ context.Context, _ *taskAPIv2.CloseIORequest) (*emptypb.Empty, error) {
-	return &emptypb.Empty{}, nil
+func (a *v2Adapter) CloseIO(ctx context.Context, req *taskAPIv2.CloseIORequest) (*emptypb.Empty, error) {
+	v3req := &taskAPI.CloseIORequest{}
+	if err := proxyMessage(req, v3req); err != nil {
+		return nil, err
+	}
+	return a.inner.CloseIO(ctx, v3req)
 }
-func (a *v2Adapter) Update(_ context.Context, _ *taskAPIv2.UpdateTaskRequest) (*emptypb.Empty, error) {
-	return &emptypb.Empty{}, nil
+func (a *v2Adapter) Update(ctx context.Context, req *taskAPIv2.UpdateTaskRequest) (*emptypb.Empty, error) {
+	v3req := &taskAPI.UpdateTaskRequest{}
+	if err := proxyMessage(req, v3req); err != nil {
+		return nil, err
+	}
+	return a.inner.Update(ctx, v3req)
 }
 func (a *v2Adapter) Wait(ctx context.Context, req *taskAPIv2.WaitRequest) (*taskAPIv2.WaitResponse, error) {
 	return proxyCall(ctx, req, &taskAPI.WaitRequest{}, a.inner.Wait, func() *taskAPIv2.WaitResponse { return &taskAPIv2.WaitResponse{} })
 }
-func (a *v2Adapter) Stats(_ context.Context, _ *taskAPIv2.StatsRequest) (*taskAPIv2.StatsResponse, error) {
-	return &taskAPIv2.StatsResponse{}, nil
+func (a *v2Adapter) Stats(ctx context.Context, req *taskAPIv2.StatsRequest) (*taskAPIv2.StatsResponse, error) {
+	return proxyCall(ctx, req, &taskAPI.StatsRequest{}, a.inner.Stats, func() *taskAPIv2.StatsResponse { return &taskAPIv2.StatsResponse{} })
 }
 func (a *v2Adapter) Connect(ctx context.Context, req *taskAPIv2.ConnectRequest) (*taskAPIv2.ConnectResponse, error) {
 	return proxyCall(ctx, req, &taskAPI.ConnectRequest{}, a.inner.Connect, func() *taskAPIv2.ConnectResponse { return &taskAPIv2.ConnectResponse{} })

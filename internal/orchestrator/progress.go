@@ -263,46 +263,85 @@ func (n *native) succeededUpdate(ctx context.Context, id MigrationID, run *nativ
 	u := StatusUpdate{ID: id, Phase: PhaseSucceeded, When: n.clockOrReal()}
 	run.resultMu.Lock()
 	captured := run.resultCaptured
+	downtimeCaptured := run.downtimeCaptured
 	if captured {
 		u.DowntimeMS = run.resultDowntime
 		u.RAMTransferred = run.resultRAMTransferred
 		u.RAMTotal = run.resultRAMTotal
 	}
-	if run.downtimeCaptured {
+	if downtimeCaptured {
 		u.AppliedDowntimeMS = run.appliedDowntime
 		u.RTTMS = run.rttMS
 		u.AutoDowntime = run.autoDowntime
 	}
 	run.resultMu.Unlock()
-	if captured {
+	if captured && downtimeCaptured {
 		return u
 	}
+	// Scrape when either group is missing; each group is filled below
+	// only when it was not already captured live.
 	// Final synchronous scrape, bounded so a wedged apiserver never holds
-	// up the terminal status update.
+	// up the terminal status update. Recovers the downtime-limit group
+	// too, not just the result group: tailProgress fills both from the
+	// same log lines, and losing the applied/RTT/auto stamps here would
+	// leave CR status without appliedDowntimeMS even though
+	// tailProgress would have supplied them had it won the race.
 	scrapeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	if down, transferred, total, ok := n.scrapeResultMarker(scrapeCtx, run.srcJob); ok {
+	res, ok := n.scrapeResultMarker(scrapeCtx, run.srcJob)
+	if ok.result || ok.downtime {
 		run.resultMu.Lock()
-		run.resultCaptured = true
-		run.resultDowntime = down
-		run.resultRAMTransferred = transferred
-		run.resultRAMTotal = total
+		if ok.result {
+			run.resultCaptured = true
+			run.resultDowntime = res.downtimeMS
+			run.resultRAMTransferred = res.ramTransferred
+			run.resultRAMTotal = res.ramTotal
+			u.DowntimeMS = res.downtimeMS
+			u.RAMTransferred = res.ramTransferred
+			u.RAMTotal = res.ramTotal
+		}
+		if ok.downtime && !run.downtimeCaptured {
+			run.appliedDowntime = res.appliedMS
+			run.rttMS = res.rttMS
+			run.autoDowntime = res.auto
+			run.downtimeCaptured = true
+			u.AppliedDowntimeMS = res.appliedMS
+			u.RTTMS = res.rttMS
+			u.AutoDowntime = res.auto
+		}
 		run.resultMu.Unlock()
-		u.DowntimeMS = down
-		u.RAMTransferred = transferred
-		u.RAMTotal = total
 	}
 	return u
 }
 
+// scrapeMarkers is one GetLogs pass's trimmed harvest: the latest
+// KATAMARAN_RESULT counters and the latest KATAMARAN_DOWNTIME_LIMIT
+// stamps, mirroring exactly what tailProgress captures live.
+type scrapeMarkers struct {
+	downtimeMS     int64
+	ramTransferred int64
+	ramTotal       int64
+	appliedMS      int64
+	rttMS          int64
+	auto           bool
+}
+
+type scrapeFound struct {
+	result   bool
+	downtime bool
+}
+
 // scrapeResultMarker does a one-shot bounded fetch of the source pod's recent
-// log tail and returns the latest KATAMARAN_RESULT marker's downtime /
-// transferred / total fields. Returns ok=false if no source pod exists, the
-// log stream fails, or no marker is present in the captured log window.
-func (n *native) scrapeResultMarker(ctx context.Context, srcJob string) (downtimeMS, ramTransferred, ramTotal int64, ok bool) {
+// log tail and returns the latest KATAMARAN_RESULT and
+// KATAMARAN_DOWNTIME_LIMIT markers' fields. found marks which groups were
+// present; a group is absent when no source pod exists, the log stream
+// fails, or its marker is not in the captured window.
+func (n *native) scrapeResultMarker(ctx context.Context, srcJob string) (scrapeMarkers, scrapeFound) {
+	var res scrapeMarkers
+	var found scrapeFound
 	pod, err := n.firstSourcePod(ctx, srcJob, 0)
 	if err != nil {
-		return 0, 0, 0, false
+		return res, found
 	}
 	tailLines := int64(200)
 	limitBytes := int64(1024 * 1024)
@@ -312,24 +351,29 @@ func (n *native) scrapeResultMarker(ctx context.Context, srcJob string) (downtim
 		LimitBytes: &limitBytes,
 	}).Stream(ctx)
 	if err != nil {
-		return 0, 0, 0, false
+		return res, found
 	}
 	defer func() { _ = stream.Close() }()
-	const marker = migration.ResultMarker
 	scanner := bufio.NewScanner(stream)
 	scanner.Buffer(make([]byte, 0, logScannerInitBuf), logScannerMaxBuf)
 	for scanner.Scan() {
 		line := scanner.Text()
-		i := strings.Index(line, marker)
-		if i < 0 {
+		if i := strings.Index(line, migration.ResultMarker); i >= 0 {
+			res.downtimeMS, res.ramTransferred, res.ramTotal = parseResultFields(parseProgressFields(line[i+len(migration.ResultMarker):]))
+			found.result = true
+			// Don't break: take the LAST marker, which is what tailProgress
+			// would have picked up too.
 			continue
 		}
-		downtimeMS, ramTransferred, ramTotal = parseResultFields(parseProgressFields(line[i+len(marker):]))
-		ok = true
-		// Don't break: take the LAST marker, which is what tailProgress
-		// would have picked up too.
+		if i := strings.Index(line, migration.DowntimeLimitMarker); i >= 0 {
+			fields := parseProgressFields(line[i+len(migration.DowntimeLimitMarker):])
+			res.appliedMS = parseInt64(fields["applied_ms"])
+			res.rttMS = parseInt64(fields["rtt_ms"])
+			res.auto = fields["auto"] == "true"
+			found.downtime = true
+		}
 	}
-	return downtimeMS, ramTransferred, ramTotal, ok
+	return res, found
 }
 
 // parseInt64 decodes an integer field from a scraped KATAMARAN_* marker.
