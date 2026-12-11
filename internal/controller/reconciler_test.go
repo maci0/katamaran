@@ -797,7 +797,9 @@ func TestResolveSourcePodDiscovery_FailuresAndSelectorMerge(t *testing.T) {
 			wantMsg: "invalid spec",
 		},
 		{
-			// DestNode typed in NFD is the apiserver NFC node: canonicalized at ingestion and rejected as source node.
+			// DestNode typed in NFD is the apiserver NFC node: canonicalized
+			// at ingestion (specToRequest does not normalize) and rejected
+			// as source node; byte equality alone would miss it.
 			name: "NFD destNode same-node rejected",
 			disc: &fakeDiscoverer{podNode: "caf\u00e9-node", nodeIP: "10.0.0.20"},
 			mutateCR: func(cr *unstructured.Unstructured) {

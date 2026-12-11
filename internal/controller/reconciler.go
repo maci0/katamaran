@@ -35,6 +35,7 @@ import (
 	"runtime/debug"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
 
@@ -605,7 +606,7 @@ func (r *Reconciler) resolveSourcePodDiscovery(ctx, discoveryCtx context.Context
 		return lerr
 	}
 	req.DestIP = destIP
-	if req.SourceNode == req.DestNode {
+	if orchestrator.SameNode(req.SourceNode, req.DestNode) {
 		slog.Warn("Migration spec invalid: source pod already on destination node", "migration", key.String(), "node", req.SourceNode)
 		r.patchFailedStatus(ctx, key, "", "invalid spec", "source pod already runs on destNode")
 		return fmt.Errorf("source pod already runs on destNode %s", req.DestNode)
@@ -855,9 +856,16 @@ func (r *Reconciler) handleMigrationOutcome(key types.NamespacedName, req orches
 		}
 		// Production migration IDs are 16 hex chars; guard the slice for
 		// shorter IDs so a malformed ID can never panic the worker.
+		// status.migrationID is CR-writer-controlled, so a non-ASCII ID
+		// must not be byte-sliced mid-rune (invalid pod name): keep a
+		// whole-rune prefix instead.
 		idPrefix := string(id)
 		if len(idPrefix) > 8 {
-			idPrefix = idPrefix[:8]
+			cut := 8
+			for cut > 0 && !utf8.RuneStart(idPrefix[cut]) {
+				cut--
+			}
+			idPrefix = idPrefix[:cut]
 		}
 		adoptName := "adopted-" + idPrefix
 		// Wait for the factory to load VMConfig from the migration

@@ -289,7 +289,7 @@ func (a *App) handleMigrate(w http.ResponseWriter, r *http.Request) {
 			jsonError(w, r, msg, status)
 			return
 		}
-		if resolvedSrcNode == dest {
+		if orchestrator.SameNode(resolvedSrcNode, dest) { // NFC: manual NFD entry == apiserver NFC node
 			slog.Warn("Migration request rejected: source pod already on destination node", "source_pod", ns+"/"+pod, "node", dest, "request_id", requestIDFromContext(r.Context()))
 			jsonError(w, r, "Source and dest node must differ", http.StatusBadRequest)
 			return

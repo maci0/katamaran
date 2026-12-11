@@ -2987,6 +2987,28 @@ func TestMigrateHandler_PodPickerSameNodeRejected(t *testing.T) {
 	}
 }
 
+// NFD manual destNode spelling of the NFC apiserver source node must
+// also 400 (form encoding preserves the combining mark).
+func TestMigrateHandler_PodPickerSameNodeNFDRejected(t *testing.T) {
+	disc := &stubDiscoverer{
+		pods:  []orchestrator.PodInfo{{Namespace: "default", Name: "vm-a", Node: "caf\u00e9-node", PodIP: "10.0.0.5"}},
+		nodes: []orchestrator.NodeInfo{{Name: "caf\u00e9-node", InternalIP: "10.0.0.1"}},
+	}
+	app := &App{orch: dummyOrchestrator(t), discoverer: disc}
+	form := url.Values{}
+	form.Set("source_pod_namespace", "default")
+	form.Set("source_pod_name", "vm-a")
+	form.Set("dest_node", "cafe\u0301-node")
+	form.Set("image", "katamaran:dev")
+	req := httptest.NewRequest(http.MethodPost, "/api/migrate", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+	app.handleMigrate(w, req)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 when NFD dest==NFC source, got %v: %s", w.Code, w.Body.String())
+	}
+}
+
 // A terminal result delivered twice for the same migration (replayed
 // watch update, recovered worker panic after the terminal switch) must
 // record exactly once: counters and history match a single run.

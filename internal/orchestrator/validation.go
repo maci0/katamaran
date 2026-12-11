@@ -25,6 +25,15 @@ const maxPodWaitTimeoutSeconds = 3600
 // bound is required.
 const maxCNIConvergenceDelaySeconds = 600
 
+// SameNode reports whether source and dest name the same node under NFC
+// equality: an NFD spelling of a node name (e.g. from a macOS client or a
+// manual dashboard entry) must match its NFC form from the apiserver, or
+// a same-node migration slips past the byte-equality checks and corrupts
+// the VM. This is the one definition every same-node guard shares.
+func SameNode(source, dest string) bool {
+	return norm.NFC.String(source) == norm.NFC.String(dest)
+}
+
 // Validate checks a Request for required fields and mode consistency. Exposed
 // so callers (e.g. the dashboard's HTTP handler) can pre-validate before
 // calling Apply.
@@ -37,7 +46,7 @@ func Validate(req Request) error {
 	if req.DestNode == "" && req.SourcePod == nil {
 		return errors.New("destNode is required when sourcePod is not set")
 	}
-	if req.DestNode != "" && norm.NFC.String(req.SourceNode) == norm.NFC.String(req.DestNode) { // NFC-equal nodes are the same node even if one spelling is NFD
+	if req.DestNode != "" && SameNode(req.SourceNode, req.DestNode) {
 		return errors.New("sourceNode and destNode must differ")
 	}
 	if req.DestNode != "" && req.DestIP == "" {
