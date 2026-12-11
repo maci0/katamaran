@@ -89,7 +89,7 @@ echo "    Kernel version: ${KVER}"
 # supported; anything else stops here instead of building a useless module.
 KARCH=$(minikube -p "${PROFILE}" ssh -- "uname -m" | tr -d '\r')
 case "${KARCH}" in
-    x86_64)  BR2_ARCH=BR2_x86_64;  TUPLE=x86_64-buildroot-linux-gnu;  KERNEL_ARCH=x86_64 ;;
+    x86_64|amd64)  BR2_ARCH=BR2_x86_64;  TUPLE=x86_64-buildroot-linux-gnu;  KERNEL_ARCH=x86_64 ;;
     aarch64|arm64) BR2_ARCH=BR2_aarch64; TUPLE=aarch64-buildroot-linux-gnu; KERNEL_ARCH=arm64 ;;
     *)
         echo "ERROR: unsupported node architecture '${KARCH}'." >&2

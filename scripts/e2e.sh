@@ -221,7 +221,7 @@ if [[ "${PROVIDER}" == "minikube" ]]; then
     # so only offer it on an x86_64 host: minikube with a foreign-arch ISO
     # fails at cluster start.
     CUSTOM_ISO="${PROJECT_ROOT}/out/minikube-amd64.iso"
-    if [[ "$(uname -m)" != "x86_64" ]]; then
+    if ! is_amd64 "$(uname -m)"; then
         if [[ -f "${CUSTOM_ISO}" ]]; then
             log "Skipping ${CUSTOM_ISO}: built for amd64, host is $(uname -m)."
         fi

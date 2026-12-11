@@ -209,7 +209,7 @@ for DOWNTIME in "${DOWNTIMES[@]}"; do
     if is_arm64 "$DEST_ARCH"; then
         HELPER_QEMU="/opt/kata/bin/qemu-system-aarch64"
         HELPER_MACHINE="virt,accel=kvm,gic-version=host"
-    elif [[ "$DEST_ARCH" == "x86_64" ]]; then
+    elif is_amd64 "$DEST_ARCH"; then
         HELPER_QEMU="/opt/kata/bin/qemu-system-x86_64"
         HELPER_MACHINE="q35,accel=kvm,kernel_irqchip=split"
     else

@@ -41,7 +41,7 @@ func repoRoot(t *testing.T) string {
 
 func readRepoFile(t *testing.T, rel string) string {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), rel))
+	raw, err := os.ReadFile(filepath.Join(repoRoot(t), filepath.FromSlash(rel)))
 	if err != nil {
 		t.Fatalf("read %s: %v", rel, err)
 	}

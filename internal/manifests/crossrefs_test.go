@@ -81,7 +81,7 @@ func TestScriptManifestsPinTheirNamespace(t *testing.T) {
 // install), so only the adopting class declared here is pinned.
 func TestAdoptionRuntimeClassesResolve(t *testing.T) {
 	root := repoRoot(t)
-	src, err := os.ReadFile(filepath.Join(root, "internal/controller/reconciler.go"))
+	src, err := os.ReadFile(filepath.Join(root, "internal", "controller", "reconciler.go"))
 	if err != nil {
 		t.Fatalf("read reconciler.go: %v", err)
 	}
@@ -126,7 +126,7 @@ func TestAdoptionRuntimeClassesResolve(t *testing.T) {
 // webhook Service silently routes admission traffic nowhere.
 func TestMgrLeaderLabelRBACMatchesWebhookSelector(t *testing.T) {
 	root := repoRoot(t)
-	mainSrc, err := os.ReadFile(filepath.Join(root, "cmd/katamaran-mgr/main.go"))
+	mainSrc, err := os.ReadFile(filepath.Join(root, "cmd", "katamaran-mgr", "main.go"))
 	if err != nil {
 		t.Fatalf("read main.go: %v", err)
 	}

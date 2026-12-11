@@ -2,6 +2,7 @@ package controller
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -14,7 +15,7 @@ import (
 // orchestrator embeds them and deploy/migrate.sh renders the same files, so
 // the controller's watch budget has to track them from disk.
 func jobTemplatePath(name string) string {
-	return "../orchestrator/templates/" + name
+	return filepath.Join("..", "orchestrator", "templates", name)
 }
 
 func readJobActiveDeadline(t *testing.T, name string) int64 {
