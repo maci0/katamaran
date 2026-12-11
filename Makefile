@@ -1,4 +1,4 @@
-.PHONY: all build $(BUILD_TARGETS) check check-node check-race test test-pkg smoke fuzz fuzz-long repro-check image dashboard mgr factory clean vet vuln lint-shell lint-js lint-yaml check-shellcheck check-yamllint check-biome help
+.PHONY: all build $(BUILD_TARGETS) check check-node check-race doctor test test-pkg smoke fuzz fuzz-long repro-check image dashboard mgr factory clean vet vuln lint-shell lint-js lint-yaml check-shellcheck check-yamllint check-biome help
 
 # GOTOOLCHAIN=local pins local builds to the installed compiler (go.mod's
 # `go` directive fails loud below the required version), matching the
@@ -66,7 +66,11 @@ build: build-katamaran
 # GOPROXY=off/GOSUMDB=off fail loud instead of fetching a module the
 # readonly build should never need (cache hits stay offline).
 build-%:
-	LC_ALL=C TZ=UTC GOFLAGS= GOTOOLCHAIN=local GOENV=off GOPROXY=off GOSUMDB=off GOEXPERIMENT= GOOS= GOARCH=$(GOARCH) GOAMD64=v1 CGO_ENABLED=0 go build -trimpath -buildvcs=false -mod=readonly -ldflags "$(LDFLAGS) -B none -buildid=" -o "bin/$*" "./cmd/$*/"
+	@LC_ALL=C TZ=UTC GOFLAGS= GOTOOLCHAIN=local GOENV=off GOPROXY=off GOSUMDB=off GOEXPERIMENT= GOOS= GOARCH=$(GOARCH) GOAMD64=v1 CGO_ENABLED=0 go build -trimpath -buildvcs=false -mod=readonly -ldflags "$(LDFLAGS) -B none -buildid=" -o "bin/$*" "./cmd/$*/" || { \
+		printf 'build failed; on a fresh clone the module cache may be empty (GOPROXY=off above never fetches):\n' >&2; \
+		printf '  go mod download   # populate the cache, then re-run make\n' >&2; \
+		printf '  make doctor       # check every pinned tool/toolchain version at once\n' >&2; \
+		exit 1; }
 
 # Run go vet and gofmt checks (-s also enforces gofmt simplifications).
 # gofmt covers every tracked .go file so it stays in sync with `./...`
@@ -159,6 +163,41 @@ check:
 	go mod verify
 	$(MAKE) vet test smoke fuzz lint-shell lint-js lint-yaml all
 
+# Preflight for a fresh clone: report EVERY missing or mismatched pinned
+# tool at once, instead of make check failing on one tool deep into the
+# run (after the race test suite) at a time. Read-only: installs nothing,
+# changes no machine state. Reuses the per-tool check-* targets' rules by
+# calling them and collecting exit codes; the version strings printed by
+# those targets are the actionable fix hints. A failure here means the
+# matching lint/test target will fail the same way.
+doctor:
+	@status=0; \
+	for t in check-node check-race check-shellcheck check-yamllint check-biome; do \
+		if out=$$($(MAKE) -s $$t 2>&1); then \
+			printf 'ok      %s\n' "$$t"; \
+		else \
+			printf 'MISSING %s\n' "$$t"; \
+			printf '%s\n' "$$out" | sed 's/^/        /'; \
+			status=1; \
+		fi; \
+	done; \
+	if command -v go >/dev/null 2>&1; then \
+		printf 'ok      go %s (go.mod requires %s; GOTOOLCHAIN=local pins builds to it)\n' "$$(go version | sed 's/.*go//;s/ .*//')" "$$(sed -n 's/^go //p' go.mod)"; \
+	else \
+		printf 'MISSING go (not on PATH); install the version in go.mod\n'; status=1; \
+	fi; \
+	if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then \
+		printf 'ok      git work tree (vet/lint targets list files via git ls-files)\n'; \
+	else \
+		printf 'MISSING git work tree; vet/lint targets need git ls-files -- run from a git checkout\n'; status=1; \
+	fi; \
+	printf 'note    cold module cache: run `go mod download` once (builds are GOPROXY=off and never fetch)\n'; \
+	if [ $$status -ne 0 ]; then \
+		printf 'doctor: missing prerequisite(s) above; fix them, then re-run `make doctor` (see docs/TESTING.md)\n' >&2; \
+		exit 1; \
+	fi; \
+	printf 'doctor: all prerequisites present\n'
+
 # Build every binary twice from the same tree and diff the results. Two
 # builds of the same source must be byte-identical; a diff means the build
 # reads host state (VCS metadata, the build directory, the clock). The
@@ -198,11 +237,15 @@ test-pkg: check-node check-race
 
 # -race needs cgo: a C compiler, its headers, and CGO_ENABLED=1. Name the
 # missing piece instead of go's "cgo: ... compiler not found" / link errors.
+# CC may carry flags ("gcc -pipe", ccache setups): only its first word is
+# the executable to look up -- `command -v "gcc -pipe"` finds nothing and
+# false-fails a working compiler.
 check-race:
 	@if [ "$$(go env CGO_ENABLED)" != "1" ]; then \
 		printf 'go test -race requires CGO_ENABLED=1 (got %s); set CGO_ENABLED=1 (see docs/TESTING.md prerequisites)\n' "$$(go env CGO_ENABLED)" >&2; exit 1; fi
-	@command -v "$$(go env CC)" >/dev/null 2>&1 || { \
-		printf 'go test -race requires a C compiler (%s not on PATH); install gcc/clang and C headers\n' "$$(go env CC)" >&2; exit 1; }
+	@cc=$$(go env CC); cc=$${cc%% *}; \
+	command -v "$$cc" >/dev/null 2>&1 || { \
+		printf 'go test -race requires a C compiler (%s not on PATH; CC=%s); install gcc/clang and C headers\n' "$$cc" "$$(go env CC)" >&2; exit 1; }
 
 # internal/dashboard's asset and form parser tests are Node's built-in test
 # runner. Node is the only non-Go toolchain the gate needs, so fail loud
@@ -318,6 +361,7 @@ help:
 	@echo "  build               Build bin/katamaran"
 	@echo "  build-<name>        Build bin/<name> from cmd/<name> (one of: $(BINARIES))"
 	@echo "  check               Verify modules, run local checks, build all binaries"
+	@echo "  doctor              Preflight: report every missing/mismatched pinned tool at once (fresh clones)"
 	@echo "  repro-check         Build everything twice and diff the binaries"
 	@echo "  test                Run unit tests with race detector"
 	@echo "  test-pkg            Run one package: make test-pkg PKG=./internal/qmp/ [TEST=<regex>]"

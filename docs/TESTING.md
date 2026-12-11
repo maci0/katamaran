@@ -78,6 +78,8 @@ From a fresh clone, run:
 ```bash
 git clone https://github.com/maci0/katamaran.git
 cd katamaran
+go mod download   # populate the module cache once: builds are GOPROXY=off and never fetch
+make doctor       # optional preflight: lists every missing/mismatched pinned tool at once
 make check
 ```
 

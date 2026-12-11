@@ -5,8 +5,10 @@ prerequisites (Go from `go.mod`, Node from `.node-version`, ShellCheck 0.9.0,
 Biome from `biome.json`, yamllint 1.38.0), then:
 
 ```bash
-make check   # module verify, vet, race tests, smoke, fuzz seeds, shell/JS/YAML lint, builds
-make help    # every target
+go mod download  # once per clone: builds are GOPROXY=off and never fetch
+make doctor      # optional: every missing/mismatched pinned tool at once
+make check       # module verify, vet, race tests, smoke, fuzz seeds, shell/JS/YAML lint, builds
+make help        # every target
 ```
 
 Single-package loop: `make test-pkg PKG=./internal/qmp/ [TEST=<regex>]`
