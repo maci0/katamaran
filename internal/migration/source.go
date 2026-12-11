@@ -962,8 +962,14 @@ func emitVMConfigFrom(raw []byte, qemuPID int, sandboxID string, out io.Writer) 
 		return false
 	}
 	vmCfg := MarshalVMConfig(persist.Config.HypervisorType, persist.Config.HypervisorConfig, persist.Config.KataAgentConfig)
-	fmt.Fprintf(out, "%s%s\n", VMConfigB64Marker, base64.StdEncoding.EncodeToString(vmCfg))
-	fmt.Fprintf(out, "%s%s\n", AgentConfigB64Marker, base64.StdEncoding.EncodeToString(persist.Config.KataAgentConfig))
+	if _, err := fmt.Fprintf(out, "%s%s\n", VMConfigB64Marker, base64.StdEncoding.EncodeToString(vmCfg)); err != nil {
+		slog.Warn("Failed to write VMConfig marker", "sandbox", sandboxID, "error", err)
+		return true
+	}
+	if _, err := fmt.Fprintf(out, "%s%s\n", AgentConfigB64Marker, base64.StdEncoding.EncodeToString(persist.Config.KataAgentConfig)); err != nil {
+		slog.Warn("Failed to write AgentConfig marker", "sandbox", sandboxID, "error", err)
+		return true
+	}
 	slog.Info("Emitted VMConfig for factory adoption", "sandbox", sandboxID, "size", len(vmCfg))
 	return true
 }

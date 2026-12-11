@@ -995,8 +995,18 @@ func (r *Reconciler) authorizeImage(image string) error {
 // migration rights into arbitrary-pod disruption across the cluster.
 func specToRequest(obj map[string]any, crNamespace string) (orchestrator.Request, error) {
 	var req orchestrator.Request
-	srcNS, _, _ := unstructured.NestedString(obj, "spec", "sourcePod", "namespace")
-	srcName, _, _ := unstructured.NestedString(obj, "spec", "sourcePod", "name")
+	// Explicit nulls (spec.destNode: null after a JSON round-trip) read as
+	// absent: the unstructured accessors reject a nil value as a type
+	// error, while every caller treats "unset" and "null" identically.
+	obj = withoutNilSpecFields(obj)
+	srcNS, _, err := unstructured.NestedString(obj, "spec", "sourcePod", "namespace")
+	if err != nil {
+		return req, fmt.Errorf("spec.sourcePod.namespace: %w", err)
+	}
+	srcName, _, err := unstructured.NestedString(obj, "spec", "sourcePod", "name")
+	if err != nil {
+		return req, fmt.Errorf("spec.sourcePod.name: %w", err)
+	}
 	if srcNS == "" || srcName == "" {
 		return req, fmt.Errorf("spec.sourcePod.{namespace,name} are required")
 	}
@@ -1005,44 +1015,89 @@ func specToRequest(obj map[string]any, crNamespace string) (orchestrator.Request
 	}
 	req.SourcePod = &orchestrator.PodRef{Namespace: srcNS, Name: srcName}
 
-	if dstNS, found, _ := unstructured.NestedString(obj, "spec", "destPod", "namespace"); found && dstNS != "" {
+	if dstNS, found, err := unstructured.NestedString(obj, "spec", "destPod", "namespace"); err != nil {
+		return req, fmt.Errorf("spec.destPod.namespace: %w", err)
+	} else if found && dstNS != "" {
 		if dstNS != crNamespace {
 			return req, fmt.Errorf("spec.destPod.namespace %q must match the Migration's own namespace %q", dstNS, crNamespace)
 		}
-		dstName, _, _ := unstructured.NestedString(obj, "spec", "destPod", "name")
+		dstName, _, err := unstructured.NestedString(obj, "spec", "destPod", "name")
+		if err != nil {
+			return req, fmt.Errorf("spec.destPod.name: %w", err)
+		}
+		if dstName == "" {
+			return req, fmt.Errorf("spec.destPod.name is required when spec.destPod.namespace is set")
+		}
 		req.DestPod = &orchestrator.PodRef{Namespace: dstNS, Name: dstName}
+	} else if v, found2, _ := unstructured.NestedString(obj, "spec", "destPod", "name"); found2 && v != "" {
+		return req, fmt.Errorf("spec.destPod.namespace is required when spec.destPod.name is set")
 	}
 
-	req.DestNode, _, _ = unstructured.NestedString(obj, "spec", "destNode")
-	req.Image, _, _ = unstructured.NestedString(obj, "spec", "image")
+	if req.DestNode, _, err = unstructured.NestedString(obj, "spec", "destNode"); err != nil {
+		return req, fmt.Errorf("spec.destNode: %w", err)
+	}
+	if req.Image, _, err = unstructured.NestedString(obj, "spec", "image"); err != nil {
+		return req, fmt.Errorf("spec.image: %w", err)
+	}
 	if req.Image == "" {
 		return req, fmt.Errorf("spec.image is required")
 	}
-	if ns, found, _ := unstructured.NestedStringMap(obj, "spec", "destNodeSelector"); found {
+	if ns, found, err := unstructured.NestedStringMap(obj, "spec", "destNodeSelector"); err != nil {
+		return req, fmt.Errorf("spec.destNodeSelector: %w", err)
+	} else if found {
 		req.DestNodeSelector = ns
 	}
-	req.SharedStorage, _, _ = unstructured.NestedBool(obj, "spec", "sharedStorage")
-	req.ReplayCmdline, _, _ = unstructured.NestedBool(obj, "spec", "replayCmdline")
-	req.TunnelMode, _, _ = unstructured.NestedString(obj, "spec", "tunnelMode")
-	req.DowntimeMS = nestedSpecInt(obj, "downtimeMS")
-	req.AutoDowntime, _, _ = unstructured.NestedBool(obj, "spec", "autoDowntime")
-	req.AutoDowntimeFloorMS = nestedSpecInt(obj, "autoDowntimeFloorMS")
-	req.CNIConvergenceDelaySeconds = nestedSpecInt(obj, "cniConvergenceDelaySeconds")
-	req.MultifdChannels = nestedSpecInt(obj, "multifdChannels")
-	req.PodWaitTimeoutSeconds = nestedSpecInt(obj, "podWaitTimeoutSeconds")
-	req.SourceCleanup, _, _ = unstructured.NestedString(obj, "spec", "sourceCleanup")
-	req.AdoptVM, _, _ = unstructured.NestedBool(obj, "spec", "adoptVM")
+	if req.SharedStorage, _, err = unstructured.NestedBool(obj, "spec", "sharedStorage"); err != nil {
+		return req, fmt.Errorf("spec.sharedStorage: %w", err)
+	}
+	if req.ReplayCmdline, _, err = unstructured.NestedBool(obj, "spec", "replayCmdline"); err != nil {
+		return req, fmt.Errorf("spec.replayCmdline: %w", err)
+	}
+	if req.TunnelMode, _, err = unstructured.NestedString(obj, "spec", "tunnelMode"); err != nil {
+		return req, fmt.Errorf("spec.tunnelMode: %w", err)
+	}
+	if req.DowntimeMS, err = nestedSpecInt(obj, "downtimeMS"); err != nil {
+		return req, fmt.Errorf("spec.downtimeMS: %w", err)
+	}
+	if req.AutoDowntime, _, err = unstructured.NestedBool(obj, "spec", "autoDowntime"); err != nil {
+		return req, fmt.Errorf("spec.autoDowntime: %w", err)
+	}
+	if req.AutoDowntimeFloorMS, err = nestedSpecInt(obj, "autoDowntimeFloorMS"); err != nil {
+		return req, fmt.Errorf("spec.autoDowntimeFloorMS: %w", err)
+	}
+	if req.CNIConvergenceDelaySeconds, err = nestedSpecInt(obj, "cniConvergenceDelaySeconds"); err != nil {
+		return req, fmt.Errorf("spec.cniConvergenceDelaySeconds: %w", err)
+	}
+	if req.MultifdChannels, err = nestedSpecInt(obj, "multifdChannels"); err != nil {
+		return req, fmt.Errorf("spec.multifdChannels: %w", err)
+	}
+	if req.PodWaitTimeoutSeconds, err = nestedSpecInt(obj, "podWaitTimeoutSeconds"); err != nil {
+		return req, fmt.Errorf("spec.podWaitTimeoutSeconds: %w", err)
+	}
+	if req.SourceCleanup, _, err = unstructured.NestedString(obj, "spec", "sourceCleanup"); err != nil {
+		return req, fmt.Errorf("spec.sourceCleanup: %w", err)
+	}
+	if req.AdoptVM, _, err = unstructured.NestedBool(obj, "spec", "adoptVM"); err != nil {
+		return req, fmt.Errorf("spec.adoptVM: %w", err)
+	}
 	// SourceNode + DestIP are not in the CRD spec: Reconciler.dispatch
 	// looks them up via the injected Discoverer before calling Apply.
 	return req, nil
 }
 
 // nestedSpecInt reads an integer .spec field. Unstructured ints decode as
-// int64; Request fields are int. A missing or malformed field yields 0,
-// which is also the zero value the caller's fresh Request starts from.
-func nestedSpecInt(obj map[string]any, field string) int {
-	v, _, _ := unstructured.NestedInt64(obj, "spec", field)
-	return int(v)
+// int64; Request fields are int. A missing field yields 0, which is also
+// the zero value the caller's fresh Request starts from. A present but
+// wrong-typed field (e.g. a string where the CRD schema requires an
+// integer) returns the NestedInt64 error instead of silently becoming 0,
+// so a malformed CR fails dispatch with a named field rather than
+// migrating with a defaulted budget the operator never asked for.
+func nestedSpecInt(obj map[string]any, field string) (int, error) {
+	v, _, err := unstructured.NestedInt64(obj, "spec", field)
+	if err != nil {
+		return 0, err
+	}
+	return int(v), nil
 }
 
 // statusPatchAttempts bounds the retry budget for status writes.

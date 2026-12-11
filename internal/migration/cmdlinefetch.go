@@ -331,7 +331,11 @@ func scanPodLogMarkers(ctx context.Context, client *http.Client, endpoint, token
 	if err != nil {
 		return nil, 0, err
 	}
-	defer func() { _ = resp.Body.Close() }()
+	defer func() {
+		if cerr := resp.Body.Close(); cerr != nil {
+			slog.Warn("Failed to close pod log response body", "error", cerr)
+		}
+	}()
 	if resp.StatusCode != http.StatusOK {
 		return nil, 0, fmt.Errorf("apiserver returned %d for %s", resp.StatusCode, endpoint)
 	}
