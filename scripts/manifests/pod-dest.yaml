@@ -18,18 +18,15 @@ spec:
     # pause has no HTTP/TCP surface; a startup probe that execs /pause
     # (always present) proves the binary started. Without it the pod
     # reports Ready before the sandbox is usable for migration.
+    # pause ships only /pause (no shell), so every probe execs that path;
+    # see TestLongRunningWorkloadsDeclareProbes for why pause pods are
+    # nevertheless started without liveness/readiness probes.
     startupProbe:
       exec:
         command: ["/pause"]
       timeoutSeconds: 3
       periodSeconds: 5
       failureThreshold: 24
-    livenessProbe:
-      exec:
-        command: ["/pause"]
-      periodSeconds: 30
-      timeoutSeconds: 3
-      failureThreshold: 3
     resources:
       requests:
         cpu: 1m
@@ -47,20 +44,3 @@ spec:
         drop: ["ALL"]
       seccompProfile:
         type: RuntimeDefault
-    # pause has no HTTP or port surface; exec=true is the probe floor
-    # the probe check requires and proves the process is alive.
-    startupProbe:
-      exec:
-        command: ["true"]
-      periodSeconds: 5
-      failureThreshold: 24
-    livenessProbe:
-      exec:
-        command: ["true"]
-      periodSeconds: 10
-      failureThreshold: 3
-    readinessProbe:
-      exec:
-        command: ["true"]
-      periodSeconds: 5
-      failureThreshold: 3

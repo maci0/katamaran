@@ -166,7 +166,7 @@ func TestWatcherScanErrorsAdvanceCounter(t *testing.T) {
 	srv := NewServer()
 	watcher := NewWatcher(dir, srv)
 
-	broken := filepath.Join(dir, "sandbox-broken", migration.MigrationMetaFile)
+	broken := filepath.Join(dir, "sandbox-broken", migrationmeta.MigrationMetaFile)
 	if err := os.MkdirAll(broken, 0o755); err != nil {
 		t.Fatalf("mkdir %s: %v", broken, err)
 	}

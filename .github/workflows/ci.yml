@@ -165,7 +165,11 @@ jobs:
   docker:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    needs: [lint-and-test, test-arm64, build-and-smoke, shellcheck, lint-js, lint-yaml, dependency-review]
+    # dependency-review is PR-only (its `if:` skips it on push), and a
+    # skipped need skips this job too, so it must not gate the docker
+    # build on main pushes. It still runs (and can block merge via branch
+    # protection) on PRs.
+    needs: [lint-and-test, test-arm64, build-and-smoke, shellcheck, lint-js, lint-yaml]
     strategy:
       fail-fast: false
       matrix:
