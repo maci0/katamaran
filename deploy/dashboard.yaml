@@ -148,7 +148,7 @@ spec:
       containers:
       - name: dashboard
         image: localhost/katamaran-dashboard:dev
-        imagePullPolicy: IfNotPresent
+        imagePullPolicy: Always
         env:
         - name: KATAMARAN_MIGRATION_IMAGE
           value: localhost/katamaran:dev

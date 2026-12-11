@@ -303,7 +303,11 @@ jobs:
             internal/logging/testdata/fuzz/**/crash-*
             internal/migrationmeta/testdata/fuzz/**/crash-*
           if-no-files-found: warn
-          retention-days: 30
+          # 90d, not 30: a crasher is the only saved reproducer, and a
+          # nightly failure can sit unnoticed past 30 days (weekends,
+          # vacations, a dormant schedule). 30d could expire the input
+          # before anyone triages it, losing the regression permanently.
+          retention-days: 90
 
   docker:
     runs-on: ubuntu-24.04

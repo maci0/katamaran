@@ -43,7 +43,7 @@ spec:
       initContainers:
       - name: node-setup
         image: localhost/katamaran:dev
-        imagePullPolicy: IfNotPresent
+        imagePullPolicy: Always
         securityContext:
           privileged: true
         resources:
@@ -225,7 +225,7 @@ spec:
       containers:
       - name: keepalive
         image: localhost/katamaran:dev
-        imagePullPolicy: IfNotPresent
+        imagePullPolicy: Always
         # The shared node-agent image ships no USER, and the keepalive
         # shell only holds the host binaries in place, so pin uid 0
         # explicitly: root here is a deliberate, documented choice
@@ -285,7 +285,7 @@ spec:
           subPath: usr/local/bin
       - name: factory
         image: localhost/katamaran:dev
-        imagePullPolicy: IfNotPresent
+        imagePullPolicy: Always
         securityContext:
           allowPrivilegeEscalation: false
           # The node-agent image ships no USER (root by design, see

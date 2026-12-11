@@ -56,7 +56,7 @@ spec:
       initContainers:
       - name: load-modules
         image: ${IMAGE}
-        imagePullPolicy: IfNotPresent
+        imagePullPolicy: Always
         securityContext:
           privileged: true
         resources:
@@ -81,7 +81,7 @@ spec:
       containers:
       - name: katamaran
         image: ${IMAGE}
-        imagePullPolicy: IfNotPresent
+        imagePullPolicy: Always
         env:
         - name: KATAMARAN_MIGRATION_ID
           value: "${KATAMARAN_MIGRATION_ID}"

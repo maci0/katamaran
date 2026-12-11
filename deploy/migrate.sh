@@ -633,7 +633,7 @@ spec:
   containers:
   - name: stager
     image: ${IMAGE_REF}
-    imagePullPolicy: IfNotPresent
+    imagePullPolicy: Always
     command: ["/bin/sh", "-c", "sleep 60"]
     resources:
       requests:

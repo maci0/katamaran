@@ -663,11 +663,13 @@ Not mitigated, in the order the summary ranks them:
 - **T9.** No peer authentication on the factory socket.
 - **T11.** No signing or digest pin on any shipped image: DaemonSet,
   dashboard, and manager all pull `localhost/*:dev` tags with
-  `imagePullPolicy: IfNotPresent` (`deploy/daemonset.yaml:45`,
-  `deploy/dashboard.yaml:150`, `deploy/manager.yaml:221`), and no admission
-  policy on the DaemonSet itself. Operators are expected to substitute a
-  trusted image (`README.md:867` says "prefer a digest"; shipped values
-  are mutable `localhost/*:dev` tags, so the pin is operator homework).
+  `imagePullPolicy: Always` (`deploy/daemonset.yaml:46`,
+  `deploy/dashboard.yaml:151`, `deploy/manager.yaml:222`), and no admission
+  policy on the DaemonSet itself. `Always` stops a stale cached `:dev`
+  copy masking a rebuild, but the tag itself stays mutable. Operators are
+  expected to substitute a trusted image (`README.md:867` says "prefer a
+  digest"; shipped values are mutable `localhost/*:dev` tags, so the pin
+  is operator homework).
 - **T12.** No duration bound or rate limit on the load-generator endpoints;
   the singleton guard (`internal/dashboard/loadgen.go:195`) caps concurrency
   at one run, not its length or cumulative reach.

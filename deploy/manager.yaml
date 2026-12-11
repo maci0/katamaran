@@ -219,7 +219,7 @@ spec:
       containers:
       - name: mgr
         image: localhost/katamaran-mgr:dev
-        imagePullPolicy: IfNotPresent
+        imagePullPolicy: Always
         args: []
         env:
         - name: KATAMARAN_MIGRATION_IMAGE

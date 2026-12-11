@@ -241,6 +241,16 @@ ARG KVER
 # a compromised mirror could serve a matching pair. (2) The developer
 # signature (linux-\${KVER}.tar.sign, over the uncompressed tar) is
 # verified with gpgv against the torvalds/gregkh keys, also via WKD.
+# WKD is only a transport, never the trust anchor: gpg resolves by the
+# email domain, so a key the WKD service (or a MITM of it) publishes
+# for the same address would verify a forged signature. Pin each
+# primary-key fingerprint and require an exact match before any gpgv
+# runs; a key rotation must bump the pin here in review, never silently
+# follow the directory. Fingerprints from the live WKD keys, cross-checked
+# against kernel.org's published keys:
+#   autosigner  B8868C80BA62A1FFFAF5FDA9632D3A06589DA6B1
+#   torvalds    ABAF11C65A2970B130ABE3C479BE3E4300411886
+#   gregkh      647F28654894E3BD457199BE38DBBDC86092693E
 # gpgv ships in the gnupg package; xz-utils provides xz. Versions are
 # bounded to the noble (24.04) point releases the digest ships, matching
 # the toolchain stage above, so an archive republish cannot silently move
@@ -267,6 +277,9 @@ RUN apt-get update && \\
     export GNUPGHOME="\$(mktemp -d)" && chmod 700 "\${GNUPGHOME}" && \\
     gpg --batch --quiet --auto-key-locate wkd \\
         --locate-keys autosigner@kernel.org torvalds@kernel.org gregkh@kernel.org && \\
+    test "$(gpg --batch --with-colons --list-keys autosigner@kernel.org | awk -F: '$1=="fpr"{print $10; exit}')" = "B8868C80BA62A1FFFAF5FDA9632D3A06589DA6B1" && \\
+    test "$(gpg --batch --with-colons --list-keys torvalds@kernel.org | awk -F: '$1=="fpr"{print $10; exit}')" = "ABAF11C65A2970B130ABE3C479BE3E4300411886" && \\
+    test "$(gpg --batch --with-colons --list-keys gregkh@kernel.org | awk -F: '$1=="fpr"{print $10; exit}')" = "647F28654894E3BD457199BE38DBBDC86092693E" && \\
     gpg --batch --export autosigner@kernel.org > /tmp/shakeyring.gpg && \\
     gpg --batch --export torvalds@kernel.org gregkh@kernel.org > /tmp/devkeyring.gpg && \\
     gpgv --keyring=/tmp/shakeyring.gpg /tmp/sha256sums.asc && \\

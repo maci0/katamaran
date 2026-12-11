@@ -66,11 +66,12 @@ threat model's severity ratings are stated against:
   install already has that shape.
 - `KATAMARAN_MIGRATION_IMAGE` is expected to be set to a trusted image
   (`README.md:867` says "prefer a digest"); the shipped manifests use
-  mutable `localhost/*:dev` tags with `imagePullPolicy: IfNotPresent`
-  (`deploy/dashboard.yaml:150`, `deploy/manager.yaml:221`, and the
-  `${IMAGE}` Jobs at `internal/orchestrator/templates/job-source.yaml:62`,
-  `internal/orchestrator/templates/job-dest.yaml:58`), so digest-pinning
-  is operator homework, not a shipped default.
+  mutable `localhost/*:dev` tags with `imagePullPolicy: Always`
+  (`deploy/dashboard.yaml:151`, `deploy/manager.yaml:222`, and the
+  `${IMAGE}` Jobs at `internal/orchestrator/templates/job-source.yaml:63`,
+  `internal/orchestrator/templates/job-dest.yaml:59`), so a rebuilt
+  `:dev` tag is re-pulled instead of a stale cached copy being reused;
+  digest-pinning is still operator homework, not a shipped default.
 - The `katamaran-adopted` runtime class is optional and experimental
   (`AGENTS.md`).
 

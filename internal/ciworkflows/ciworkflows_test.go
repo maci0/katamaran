@@ -696,6 +696,19 @@ func TestE2EFetchesArePinned(t *testing.T) {
 			}
 		}
 	}
+	// Kernel tarball verification must pin the WKD-fetched keys by
+	// fingerprint, not trust the email->key mapping WKD publishes:
+	// gpgv against an email-fetched key authenticates nothing if the
+	// directory (or its MITM) serves a different key for the address.
+	for _, fpr := range []string{
+		"B8868C80BA62A1FFFAF5FDA9632D3A06589DA6B1", // autosigner@kernel.org
+		"ABAF11C65A2970B130ABE3C479BE3E4300411886", // torvalds@kernel.org
+		"647F28654894E3BD457199BE38DBBDC86092693E", // gregkh@kernel.org
+	} {
+		if !strings.Contains(mods, fpr) {
+			t.Errorf("scripts/build-minikube-modules.sh: kernel signing key fingerprint %s must be pinned (WKD is transport, not trust anchor)", fpr)
+		}
+	}
 	for _, wfscript := range []string{"scripts/e2e.sh", "scripts/minikube-test.sh"} {
 		if !seen[wfscript] {
 			t.Errorf("no pinned Kata chart version in %s", wfscript)
@@ -830,6 +843,11 @@ func TestFuzzLongRunsOnSchedule(t *testing.T) {
 	docker := jobBlocks(ci)["docker"]
 	if idx := strings.Index(docker, "needs:"); idx >= 0 && strings.Contains(docker[idx:], "fuzz-long") {
 		t.Errorf("ci.yml docker job: fuzz-long must not be in needs")
+	}
+	// A crasher is the only saved reproducer; a short retention can expire
+	// it before a dormant nightly failure is triaged. Require 90d.
+	if !strings.Contains(job, "retention-days: 90") {
+		t.Errorf("ci.yml fuzz-long job: crasher artifact must retain 90 days (retention-days: 90), not expire before triage")
 	}
 	// Every package holding a Fuzz entry point must have a crash-*
 	// upload path: a crasher saved under a package the upload step
