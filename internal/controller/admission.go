@@ -123,26 +123,62 @@ func (p *pendingAdoptionRegistry) MigrationFor(uid types.UID) string {
 	return e.migrationID
 }
 
-// ShouldDenyPodCreate is the webhook's decision function. Returns a
-// non-empty reason string when the pod must be denied, or "" when it
-// should be allowed.
+// DefaultAdoptionCreatorUser is the apiserver-authenticated username
+// of the shipped katamaran-mgr ServiceAccount
+// (system:serviceaccount:<namespace>:<name>). Only this creator may
+// use the adoption-pod bypass in ShouldDenyPodCreateForUser: the pod
+// labels/annotations that shape an adoption pod are caller-supplied,
+// so trusting them alone let any user who can create Pods in a
+// namespace spoof the bypass and defeat the pending-adoption deny by
+// adding one label. The username, by contrast, is set by the
+// apiserver from the authenticated credential, not by the requester.
+const DefaultAdoptionCreatorUser = "system:serviceaccount:kube-system:katamaran-mgr"
+
+// adoptionCreatorUser returns the configured adoption-pod creator, or
+// the shipped ServiceAccount when unset.
+func (r *Reconciler) adoptionCreatorUser() string {
+	if r.AdoptionCreatorUser != "" {
+		return r.AdoptionCreatorUser
+	}
+	return DefaultAdoptionCreatorUser
+}
+
+// isAdoptionShapedPod reports whether pod carries the markers the
+// controller stamps on its adoption pods. Necessary but not
+// sufficient for the bypass: any caller can set these markers, so
+// ShouldDenyPodCreateForUser additionally requires the creator check.
+func isAdoptionShapedPod(pod *corev1.Pod) bool {
+	return pod.Labels["app.kubernetes.io/component"] == "adopted-vm" ||
+		(pod.Spec.RuntimeClassName != nil && *pod.Spec.RuntimeClassName == "katamaran-adopted" &&
+			pod.Annotations[adopt.SandboxIDAnnotation] != "")
+}
+
+// ShouldDenyPodCreate is the webhook's decision function without
+// request-creator context. It retains the deny logic but never grants
+// the adoption bypass: with no authenticated creator to check, an
+// adoption-shaped pod is judged on its ownerReferences like any other.
+func (r *Reconciler) ShouldDenyPodCreate(pod *corev1.Pod) string {
+	return r.ShouldDenyPodCreateForUser(pod, "")
+}
+
+// ShouldDenyPodCreateForUser returns a non-empty reason string when
+// the pod must be denied, or "" when it should be allowed.
 //
 // Denies pods whose controllerRef points at a managed-pod controller
 // (ReplicaSet, StatefulSet, DaemonSet, Job: any built-in workload
 // controller that auto-creates replacement pods to keep its replica
-// count) currently flagged in pendingAdoption. Bypasses pods carrying
-// the `app.kubernetes.io/component=adopted-vm` label: those are
+// count) currently flagged in pendingAdoption. Bypasses
+// adoption-shaped pods only when creator (the AdmissionReview
+// UserInfo.Username) is the katamaran-mgr ServiceAccount: those are
 // adoption pods created by the controller itself and inherit the
 // source pod's ownerReferences (Strategy A part 1), so without this
 // bypass the webhook would also deny the very pod that's supposed
 // to fill the controller's replica count.
-func (r *Reconciler) ShouldDenyPodCreate(pod *corev1.Pod) string {
+func (r *Reconciler) ShouldDenyPodCreateForUser(pod *corev1.Pod, creator string) string {
 	if r == nil || r.pending == nil || pod == nil {
 		return ""
 	}
-	if pod.Labels["app.kubernetes.io/component"] == "adopted-vm" ||
-		(pod.Spec.RuntimeClassName != nil && *pod.Spec.RuntimeClassName == "katamaran-adopted" &&
-			pod.Annotations[adopt.SandboxIDAnnotation] != "") {
+	if creator == r.adoptionCreatorUser() && isAdoptionShapedPod(pod) {
 		return ""
 	}
 	for _, owner := range pod.OwnerReferences {

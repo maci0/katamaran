@@ -96,6 +96,21 @@ func renderDestJob(req Request, id MigrationID, extraArgs string) (*batchv1.Job,
 }
 
 func renderJob(tmpl []byte, vars map[string]string) (*batchv1.Job, error) {
+	// Defense in depth at the sink: substituted values land both in
+	// YAML context (image:, nodeName:) and inside a /bin/sh -c command.
+	// Validate/ValidateSafeArgValue already reject these characters on
+	// the Apply/Resume paths, but renderJob is also reached with
+	// scripted IDs and extraArgs assembled by callers; a value carrying
+	// a newline or shell metacharacter must never become YAML
+	// structure or a second shell command in a privileged Job.
+	// Node names are NFC-canonicalized by callers before reaching
+	// here, so a strict byte check would break legitimate NFD input;
+	// only YAML/shell-significant bytes are refused.
+	for name, v := range vars {
+		if strings.ContainsAny(v, "\n\r\x00\"'`$;|&<>\\(){}[]!#*?~") {
+			return nil, fmt.Errorf("rendered job variable %s contains forbidden characters", name)
+		}
+	}
 	expanded := expandShellVars(string(tmpl), vars)
 	var job batchv1.Job
 	if err := yaml.NewYAMLOrJSONDecoder(strings.NewReader(expanded), 4096).Decode(&job); err != nil {

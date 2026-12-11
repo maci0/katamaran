@@ -2131,7 +2131,7 @@ func TestCreateAdoptionPod_PreservesWorkloadLabels(t *testing.T) {
 			if err := runtime.DefaultUnstructuredConverter.FromUnstructured(created.Object, &pod); err != nil {
 				t.Fatal(err)
 			}
-			if reason := r.ShouldDenyPodCreate(&pod); reason != "" {
+			if reason := r.ShouldDenyPodCreateForUser(&pod, DefaultAdoptionCreatorUser); reason != "" {
 				t.Errorf("adoption pod denied: %s", reason)
 			}
 			// pause ships no USER; the adoption pod must carry the

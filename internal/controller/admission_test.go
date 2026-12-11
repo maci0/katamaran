@@ -233,7 +233,11 @@ func TestShouldDenyPodCreate_NoControllerRefAllowed(t *testing.T) {
 // source pod's ownerReferences (Strategy A part 1) so without the
 // bypass the webhook would deny the pod it's supposed to let through.
 // Live regression test for the T3b run where the first adoption-pod
-// create attempt was rejected by its own webhook.
+// create attempt was rejected by its own webhook. The bypass now
+// additionally requires the apiserver-authenticated creator to be
+// the katamaran-mgr ServiceAccount: the adopted-vm label is
+// caller-supplied, so a pod carrying it from any other creator must
+// still be denied (labels alone must not spoof the bypass).
 func TestShouldDenyPodCreate_AdoptionPodBypassesEvenWithMatchingMark(t *testing.T) {
 	t.Parallel()
 	r := &Reconciler{pending: newPendingAdoptionRegistry()}
@@ -253,8 +257,16 @@ func TestShouldDenyPodCreate_AdoptionPodBypassesEvenWithMatchingMark(t *testing.
 			},
 		},
 	}
-	if got := r.ShouldDenyPodCreate(pod); got != "" {
-		t.Fatalf("adoption pod with matching pending RSUID must bypass webhook; got deny reason %q", got)
+	if got := r.ShouldDenyPodCreateForUser(pod, DefaultAdoptionCreatorUser); got != "" {
+		t.Fatalf("adoption pod from mgr SA with matching pending RSUID must bypass webhook; got deny reason %q", got)
+	}
+	for _, creator := range []string{"", "system:serviceaccount:default:attacker", "alice"} {
+		if got := r.ShouldDenyPodCreateForUser(pod, creator); got == "" {
+			t.Fatalf("adoption-shaped pod from creator %q must not bypass webhook on labels alone", creator)
+		}
+	}
+	if got := r.ShouldDenyPodCreate(pod); got == "" {
+		t.Fatal("ShouldDenyPodCreate without creator context must not grant the adoption bypass")
 	}
 }
 
