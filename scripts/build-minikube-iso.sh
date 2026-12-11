@@ -83,14 +83,14 @@ else
 fi
 
 echo ">>> Building ISO build Docker image..."
-make buildroot-image 2>&1 | tail -5
+make buildroot-image
 
 echo ">>> Building auto-pause binary..."
-make out/auto-pause-amd64 2>&1 | tail -3
+make out/auto-pause-amd64
 
 echo ">>> Building custom minikube ISO (this takes ~30 min on first run)..."
 echo "    Output: ${ISO_OUTPUT}"
-make out/minikube-amd64.iso 2>&1 | tail -20
+make out/minikube-amd64.iso
 
 if [[ -f "${MINIKUBE_DIR}/out/minikube-amd64.iso" ]]; then
     mkdir -p "${PROJECT_ROOT}/out"

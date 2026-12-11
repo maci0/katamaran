@@ -10,7 +10,7 @@
 #                    or 'nfs' (NFS shared storage). 'local' exercises the full 3-phase
 #                    migration including storage mirroring. 'nfs' deploys an NFS server
 #                    pod and uses it as shared storage.
-# --kata-version <v> Kata Containers chart version (default: '3.24.0').
+# --kata-version <v> Kata Containers chart version (default: '3.27.0').
 # --method <name>    Orchestration method: 'job' (default) or 'crd'. 'direct' is
 #                    accepted for compatibility but exits as not implemented.
 # --tcg              Experimental: use QEMU TCG (software emulation) instead of
@@ -35,7 +35,7 @@ source "${SCRIPT_DIR}/lib.sh"
 readonly KATA_CHART="oci://ghcr.io/kata-containers/kata-deploy-charts/kata-deploy"
 
 PROVIDER="minikube"
-KATA_VERSION="3.24.0"
+KATA_VERSION="3.27.0"
 FLANNEL_VERSION="${FLANNEL_VERSION:-v0.28.4}"
 # sha256 of the upstream kube-flannel.yml release asset for
 # FLANNEL_VERSION (v0.28.4 asset, 4476 bytes). Verified after download

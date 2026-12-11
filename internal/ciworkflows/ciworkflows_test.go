@@ -340,20 +340,30 @@ func TestReleaseTagMatchesVersionAndChangelog(t *testing.T) {
 // (pyyaml/pathspec under yamllint, the biome cli tarball, a moved
 // govulncheck tag) cannot change the gate without a commit.
 func TestToolFetchesArePinned(t *testing.T) {
-	ci := readRepoFile(t, ".github/workflows/ci.yml")
+	// yamllint installs through the setup-yamllint composite, the single
+	// pin site; workflows must use it instead of duplicating the install.
+	yamllint := readRepoFile(t, ".github/actions/setup-yamllint/action.yml")
 	for _, want := range []string{
-		"YAMLLINT_VERSION: 1.38.0",
-		"YAMLLINT_PYYAML_VERSION: 6.0.1",
-		"YAMLLINT_PATHSPEC_VERSION: 1.1.1",
+		"YAMLLINT_VERSION:",
+		"1.38.0",
+		"YAMLLINT_PYYAML_VERSION:",
+		"6.0.1",
+		"YAMLLINT_PATHSPEC_VERSION:",
+		"1.1.1",
 		"pipx install --require-hashes",
 	} {
-		if !strings.Contains(ci, want) {
-			t.Errorf("ci.yml yamllint install must pin %q (--require-hashes + exact transitive versions)", want)
+		if !strings.Contains(yamllint, want) {
+			t.Errorf("setup-yamllint action must pin %q (--require-hashes + exact transitive versions)", want)
 		}
 	}
-	rel := readRepoFile(t, ".github/workflows/release.yml")
-	if !strings.Contains(rel, "pipx install --require-hashes") {
-		t.Errorf("release.yml yamllint install must use --require-hashes with exact transitive pins")
+	for _, wf := range []string{".github/workflows/ci.yml", ".github/workflows/release.yml"} {
+		body := readRepoFile(t, wf)
+		if !strings.Contains(body, "uses: ./.github/actions/setup-yamllint") {
+			t.Errorf("%s must install yamllint via the setup-yamllint composite", wf)
+		}
+		if strings.Contains(body, "YAMLLINT_VERSION") || strings.Contains(body, "pipx install") {
+			t.Errorf("%s must not duplicate the yamllint pin/install; setup-yamllint is the single pin site", wf)
+		}
 	}
 	lintJS := readRepoFile(t, ".github/actions/lint-js/action.yml")
 	for _, want := range []string{"sha512-0FabLIjd4M", "cli-linux-x64", "cli-linux-arm64", "--ignore-scripts"} {
@@ -415,6 +425,28 @@ func TestE2EFetchesArePinned(t *testing.T) {
 	for _, want := range []string{"KUBERNETES_VERSION", "--kubernetes-version="} {
 		if !strings.Contains(mkt, want) {
 			t.Errorf("scripts/minikube-test.sh must pin the cluster Kubernetes version (missing %q)", want)
+		}
+	}
+	// Kata chart version is one knob: e2e, minikube-test, and the
+	// README quickstart must not drift apart (3.24 vs 3.27 shipped
+	// different helm --set shapes and different default config paths).
+	kataRe := regexp.MustCompile(`(?:KATA_VERSION|KATA_CHART_VERSION)="([0-9]+\.[0-9]+\.[0-9]+)"`)
+	kataVersion := ""
+	seen := map[string]bool{}
+	for _, wfscript := range []string{"scripts/e2e.sh", "scripts/minikube-test.sh"} {
+		body := readRepoFile(t, wfscript)
+		for _, m := range kataRe.FindAllStringSubmatch(body, -1) {
+			seen[wfscript] = true
+			if kataVersion == "" {
+				kataVersion = m[1]
+			} else if m[1] != kataVersion {
+				t.Errorf("Kata chart version drift in %s: %s, want %s (single version across harnesses)", wfscript, m[1], kataVersion)
+			}
+		}
+	}
+	for _, wfscript := range []string{"scripts/e2e.sh", "scripts/minikube-test.sh"} {
+		if !seen[wfscript] {
+			t.Errorf("no pinned Kata chart version in %s", wfscript)
 		}
 	}
 }

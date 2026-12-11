@@ -1,0 +1,31 @@
+# Installs yamllint at the pinned version with hash-verified transitive
+# dependencies (pyyaml/pathspec), so `make lint-yaml` runs the same
+# analyzer in CI and in release verification. Without this step a runner
+# bump or a new pyyaml/pathspec release could change the linter with no
+# commit in this repo saying so.
+#
+# This composite is the single pin site for the yamllint job env; callers
+# previously duplicated the six YAMLLINT_* vars and the pipx install in
+# both ci.yml and release.yml, where the copies could drift.
+name: Setup yamllint
+description: Install yamllint at the pinned version, verified by SHA-256 hashes
+
+runs:
+  using: composite
+  steps:
+    - name: Install yamllint
+      shell: bash
+      env:
+        YAMLLINT_VERSION: "1.38.0"
+        YAMLLINT_SHA256: fc394a5b3be980a4062607b8fdddc0843f4fa394152b6da21722f5d59013c220
+        YAMLLINT_PYYAML_VERSION: "6.0.1"
+        YAMLLINT_PYYAML_SHA256: bfdf460b1736c775f2ba9f6a92bca30bc2095067b8a9d77876d1fad6cc3b4a43
+        YAMLLINT_PATHSPEC_VERSION: "1.1.1"
+        YAMLLINT_PATHSPEC_SHA256: a00ce642f577bf7f473932318056212bc4f8bfdf53128c78bbd5af0b9b20b189
+      run: |
+        printf '%s\n' \
+          "yamllint==${YAMLLINT_VERSION} --hash=sha256:${YAMLLINT_SHA256}" \
+          "pyyaml==${YAMLLINT_PYYAML_VERSION} --hash=sha256:${YAMLLINT_PYYAML_SHA256}" \
+          "pathspec==${YAMLLINT_PATHSPEC_VERSION} --hash=sha256:${YAMLLINT_PATHSPEC_SHA256}" \
+          > /tmp/yamllint-requirements.txt
+        pipx install --require-hashes -r /tmp/yamllint-requirements.txt
