@@ -281,6 +281,11 @@ func handleAdmit(w http.ResponseWriter, r *http.Request, rec AdmissionDecider, c
 		clock = time.Now
 	}
 	start := clock()
+	// Elapsed on the injected clock, matching recordWebhookDuration below:
+	// the denied/allowed/fail-open log lines used time.Since(start), which
+	// read the wall clock even under a scripted replay, so the logged
+	// duration_ms could disagree with the bucket the same request recorded.
+	elapsedMS := func() int64 { return logging.DurationMS(clock().Sub(start)) }
 	// A panic here must not vanish into net/http's per-connection recovery
 	// (std-log line outside the slog stream, no counter): with
 	// failurePolicy=Ignore the apiserver allows the Pod either way, so the
@@ -299,7 +304,7 @@ func handleAdmit(w http.ResponseWriter, r *http.Request, rec AdmissionDecider, c
 			// panicked. uid is empty here — the panic can precede decode
 			// (ShouldDenyPodCreate runs after uid is known, so a late
 			// panic still joins the denied/allowed line's uid field).
-			slog.Error("Admission webhook failing open: panic in admission check", "panic", v, "stack", string(debug.Stack()), "reason", "panic")
+			slog.Error("Admission webhook failing open: panic in admission check", "panic", v, "stack", string(debug.Stack()), "reason", "panic", "duration_ms", elapsedMS())
 			writeAdmissionAllow(w, types.UID(""), "webhook panic")
 		}
 	}()
@@ -313,7 +318,7 @@ func handleAdmit(w http.ResponseWriter, r *http.Request, rec AdmissionDecider, c
 		mediaType, _, err := mime.ParseMediaType(ct)
 		if err != nil || mediaType != "application/json" {
 			recordWebhookFailOpen("content_type")
-			slog.Warn("Admission webhook failing open: unsupported content type", "content_type", ct, "reason", "content_type")
+			slog.Warn("Admission webhook failing open: unsupported content type", "content_type", ct, "reason", "content_type", "duration_ms", elapsedMS())
 			writeAdmissionAllow(w, types.UID(""), "unsupported content type")
 			return
 		}
@@ -322,7 +327,7 @@ func handleAdmit(w http.ResponseWriter, r *http.Request, rec AdmissionDecider, c
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxAdmissionBodyBytes+1))
 	if err != nil {
 		recordWebhookFailOpen("read_body")
-		slog.Warn("Admission webhook failing open: cannot read request body", "error", err, "reason", "read_body")
+		slog.Warn("Admission webhook failing open: cannot read request body", "error", err, "reason", "read_body", "duration_ms", elapsedMS())
 		writeAdmissionAllow(w, types.UID(""), fmt.Sprintf("read body: %v", err))
 		return
 	}
@@ -332,14 +337,14 @@ func handleAdmit(w http.ResponseWriter, r *http.Request, rec AdmissionDecider, c
 		// JSON. Naming the limit keeps the fail-open observable for what it
 		// is; the response is still Allowed (failurePolicy=Ignore).
 		recordWebhookFailOpen("body_too_large")
-		slog.Warn("Admission webhook failing open: request body too large", "limit", maxAdmissionBodyBytes, "reason", "body_too_large")
+		slog.Warn("Admission webhook failing open: request body too large", "limit", maxAdmissionBodyBytes, "reason", "body_too_large", "duration_ms", elapsedMS())
 		writeAdmissionAllow(w, types.UID(""), "request body too large")
 		return
 	}
 	var review admissionv1.AdmissionReview
 	if err := json.Unmarshal(body, &review); err != nil {
 		recordWebhookFailOpen("decode_review")
-		slog.Warn("Admission webhook failing open: cannot decode AdmissionReview", "error", err, "reason", "decode_review")
+		slog.Warn("Admission webhook failing open: cannot decode AdmissionReview", "error", err, "reason", "decode_review", "duration_ms", elapsedMS())
 		writeAdmissionAllow(w, types.UID(""), fmt.Sprintf("decode AdmissionReview: %v", err))
 		return
 	}
@@ -348,7 +353,7 @@ func handleAdmit(w http.ResponseWriter, r *http.Request, rec AdmissionDecider, c
 		// never sends. Report the missing field rather than a nil error,
 		// which would read as "no error" in the log and in the response.
 		recordWebhookFailOpen("no_request")
-		slog.Warn("Admission webhook failing open: AdmissionReview carries no request", "reason", "no_request")
+		slog.Warn("Admission webhook failing open: AdmissionReview carries no request", "reason", "no_request", "duration_ms", elapsedMS())
 		writeAdmissionAllow(w, types.UID(""), "AdmissionReview has no request")
 		return
 	}
@@ -358,7 +363,7 @@ func handleAdmit(w http.ResponseWriter, r *http.Request, rec AdmissionDecider, c
 	var pod corev1.Pod
 	if err := json.Unmarshal(review.Request.Object.Raw, &pod); err != nil {
 		recordWebhookFailOpen("decode_pod")
-		slog.Warn("Admission webhook failing open: cannot decode Pod", "uid", uid, "error", err, "reason", "decode_pod")
+		slog.Warn("Admission webhook failing open: cannot decode Pod", "uid", uid, "error", err, "reason", "decode_pod", "duration_ms", elapsedMS())
 		resp.Result = &metav1.Status{Message: fmt.Sprintf("decode Pod: %v", err)}
 		writeAdmissionResponse(w, resp)
 		return
@@ -379,7 +384,7 @@ func handleAdmit(w http.ResponseWriter, r *http.Request, rec AdmissionDecider, c
 			"name", pod.Name,
 			"generateName", pod.GenerateName,
 			"reason", msg,
-			"duration_ms", logging.DurationMS(time.Since(start)))
+			"duration_ms", elapsedMS())
 	} else {
 		// Allowed is the common case, so it stays at Debug: an operator
 		// tracing one Pod create (uid) gets the same fields as the denied
@@ -389,7 +394,7 @@ func handleAdmit(w http.ResponseWriter, r *http.Request, rec AdmissionDecider, c
 			"namespace", pod.Namespace,
 			"name", pod.Name,
 			"generateName", pod.GenerateName,
-			"duration_ms", logging.DurationMS(time.Since(start)))
+			"duration_ms", elapsedMS())
 	}
 	writeAdmissionResponse(w, resp)
 }

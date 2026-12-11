@@ -31,7 +31,18 @@ const MigrationMetaFile = "migration-meta.json"
 // separate binaries that may run on different architectures, and the
 // protobuf surface this feeds (cachepb) already uses int64.
 type MigrationMeta struct {
-	ID              string          `json:"id"`
+	ID string `json:"id"`
+	// MigrationID is the orchestrator's correlation ID for this migration
+	// (the value the controller/dashboard emit as migration_id and the
+	// dest Job carries in KATAMARAN_MIGRATION_ID), distinct from ID above,
+	// which is the dest sandbox directory name the factory's queue keys on.
+	// Carried through the file so factory logs can join on the same
+	// migration_id field every other component emits; without it the
+	// factory's offer/serve lines named only the sandbox dir and an
+	// operator could not pivot from a factory drop/serve to the migration
+	// that produced it. Empty when the writer had no correlation ID (human
+	// run, legacy file); readers then log the sandbox ID alone.
+	MigrationID     string          `json:"migration_id,omitempty"`
 	QEMUPid         int64           `json:"qemu_pid"`
 	QMPSocket       string          `json:"qmp_socket"`
 	VirtiofsdPid    int64           `json:"virtiofsd_pid"`

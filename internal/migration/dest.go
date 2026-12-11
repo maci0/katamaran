@@ -577,6 +577,14 @@ func writeMigrationMeta(ctx context.Context, cfg DestConfig, client *qmp.Client)
 		ID:        sandboxID,
 		QMPSocket: cfg.QMPSocket,
 	}
+	// Carry the orchestrator correlation ID (KATAMARAN_MIGRATION_ID, set on
+	// every source/dest Job) into the meta file so the factory logs the same
+	// migration_id the controller/dashboard emit instead of only the sandbox
+	// dir name. Trimmed like logging.SetupLogger: a padded env value still
+	// joins, a blank one adds nothing.
+	if mid := strings.TrimSpace(os.Getenv("KATAMARAN_MIGRATION_ID")); mid != "" {
+		meta.MigrationID = mid
+	}
 
 	// Read QEMU PID from the pid file next to the QMP socket. A missing or
 	// unparseable pid file leaves meta.QEMUPid at zero, which silently breaks

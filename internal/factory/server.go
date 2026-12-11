@@ -64,15 +64,15 @@ type queuedVM struct {
 }
 
 // expiryLocked drops queue entries older than queuedVMTTL and returns the
-// dropped IDs for logging. Caller holds s.mu. A re-offer of the same ID
+// dropped entries for logging. Caller holds s.mu. A re-offer of the same ID
 // refreshes `offered` (and replaces state), so only genuinely stale
 // entries expire; FIFO order is otherwise preserved.
-func (s *Server) expiryLocked(now time.Time) []string {
-	var dropped []string
+func (s *Server) expiryLocked(now time.Time) []MigrationState {
+	var dropped []MigrationState
 	keep := s.queue[:0]
 	for _, q := range s.queue {
 		if now.Sub(q.offered) > queuedVMTTL {
-			dropped = append(dropped, q.state.ID)
+			dropped = append(dropped, q.state)
 			continue
 		}
 		keep = append(keep, q)
@@ -236,6 +236,7 @@ func sameVMID(a, b string) bool {
 
 func (s *Server) offerVM(state MigrationState, sourcePath string) {
 	droppedID := ""
+	droppedMigrationID := ""
 	s.mu.Lock()
 	now := s.clockOrReal()
 	dropped := s.expiryLocked(now)
@@ -261,7 +262,7 @@ func (s *Server) offerVM(state MigrationState, sourcePath string) {
 				s.mu.Unlock()
 				s.logExpired(dropped)
 				fOffered.Add(1)
-				slog.Info("VM offered to factory", "migration_id", state.ID, "qemu_pid", state.QEMUPid, "queue_depth", depth)
+				slog.Info("VM offered to factory", "sandbox_id", state.ID, "migration_id", state.MigrationID, "qemu_pid", state.QEMUPid, "queue_depth", depth)
 				return
 			}
 		}
@@ -270,6 +271,7 @@ func (s *Server) offerVM(state MigrationState, sourcePath string) {
 		// Zero the dropped slot before re-slicing so its ID string is not
 		// retained by the underlying array.
 		droppedID = s.queue[0].state.ID
+		droppedMigrationID = s.queue[0].state.MigrationID
 		s.queue[0] = queuedVM{}
 		s.queue = s.queue[1:]
 	}
@@ -285,9 +287,9 @@ func (s *Server) offerVM(state MigrationState, sourcePath string) {
 		fDropped.Add(1)
 		factoryErrorsTotal.Add(1)
 		slog.Warn("Factory VM queue full, dropping oldest offer",
-			"dropped_migration_id", droppedID, "incoming_migration_id", state.ID, "queued", depth)
+			"dropped_sandbox_id", droppedID, "dropped_migration_id", droppedMigrationID, "incoming_sandbox_id", state.ID, "incoming_migration_id", state.MigrationID, "queued", depth)
 	}
-	slog.Info("VM offered to factory", "migration_id", state.ID, "qemu_pid", state.QEMUPid, "queue_depth", depth)
+	slog.Info("VM offered to factory", "sandbox_id", state.ID, "migration_id", state.MigrationID, "qemu_pid", state.QEMUPid, "queue_depth", depth)
 }
 
 // RetractVM drops queued entries matching the given identity and
@@ -312,13 +314,13 @@ func (s *Server) RetractVM(byID, byPath string) []string {
 	// already NFC, so the common case is unchanged.
 	nfcPath := norm.NFC.String(byPath)
 	s.mu.Lock()
-	var dropped []string
+	var dropped []MigrationState
 	keep := s.queue[:0]
 	for _, q := range s.queue {
 		match := (byPath != "" && norm.NFC.String(q.sourcePath) == nfcPath && (byID == "" || sameVMID(q.state.ID, byID))) ||
 			(byPath == "" && byID != "" && sameVMID(q.state.ID, byID))
 		if match {
-			dropped = append(dropped, q.state.ID)
+			dropped = append(dropped, q.state)
 			continue
 		}
 		keep = append(keep, q)
@@ -328,17 +330,19 @@ func (s *Server) RetractVM(byID, byPath string) []string {
 	}
 	s.queue = keep
 	s.mu.Unlock()
-	for _, id := range dropped {
-		slog.Warn("Factory VM queue entry retracted (meta source gone or superseded)", "migration_id", id)
+	ids := make([]string, len(dropped))
+	for i, st := range dropped {
+		ids[i] = st.ID
+		slog.Warn("Factory VM queue entry retracted (meta source gone or superseded)", "sandbox_id", st.ID, "migration_id", st.MigrationID)
 	}
-	return dropped
+	return ids
 }
 
 // logExpired reports queue entries dropped by expiryLocked. Called
 // without s.mu held so a slow log consumer cannot stall handlers.
-func (s *Server) logExpired(dropped []string) {
-	for _, id := range dropped {
-		slog.Warn("Factory VM queue entry expired before adoption", "migration_id", id, "ttl", queuedVMTTL.String())
+func (s *Server) logExpired(dropped []MigrationState) {
+	for _, st := range dropped {
+		slog.Warn("Factory VM queue entry expired before adoption", "sandbox_id", st.ID, "migration_id", st.MigrationID, "ttl", queuedVMTTL.String())
 	}
 }
 
@@ -460,7 +464,7 @@ func (s *Server) GetBaseVM(ctx context.Context, _ *emptypb.Empty) (*cachepb.Grpc
 	s.logExpired(dropped)
 
 	fServed.Add(1)
-	slog.Info("Serving VM to shim", "migration_id", state.ID, "qemu_pid", state.QEMUPid)
+	slog.Info("Serving VM to shim", "sandbox_id", state.ID, "migration_id", state.MigrationID, "qemu_pid", state.QEMUPid)
 	return &cachepb.GrpcVM{
 		Id:         state.ID,
 		Hypervisor: state.HypervisorState,

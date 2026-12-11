@@ -252,6 +252,15 @@ spec:
       annotations:
         summary: "Dashboard migrations failing to open a watch"
         description: "dashboard_migration_watch_errors_total advanced 3 or more times in 10m: the dashboard cannot observe orchestrator migrations it submitted. Dashboard logs carry 'Migration watch failed' with orchestrator_id."
+    - alert: KatamaranDashboardCSRFRejections
+      expr: increase(dashboard_csrf_rejections_total[10m]) >= 5
+      for: 2m
+      labels:
+        severity: warning
+        component: dashboard
+      annotations:
+        summary: "Dashboard rejecting state-changing requests as cross-origin"
+        description: "dashboard_csrf_rejections_total advanced 5 or more times in 10m: the CSRF middleware is rejecting browser submissions, which usually means the dashboard is served behind a proxy rewriting Host/Origin (or Referer), not an attack by itself — a single rejection is noise. Dashboard logs carry 'CSRF check rejected request' with request_id, referer_host and host to compare against the served origin."
   - name: katamaran-factory
     interval: 30s
     rules:

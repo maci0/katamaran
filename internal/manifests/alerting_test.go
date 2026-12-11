@@ -48,6 +48,10 @@ func TestPrometheusRulesAlertOnEmittedSeries(t *testing.T) {
 		"dashboard_http_server_errors_total",
 		"dashboard_readiness_failures_total",
 		"dashboard_migration_apply_errors_total",
+		// Emitted on every CSRF rejection; without a rule a proxy
+		// rewriting Host/Origin silently breaks every dashboard form
+		// submission while the counter climbs unseen.
+		"dashboard_csrf_rejections_total",
 	}
 	for _, s := range series {
 		if !strings.Contains(string(monitoring), s) {

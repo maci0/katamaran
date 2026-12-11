@@ -253,7 +253,7 @@ func (w *Watcher) scan() {
 			continue
 		}
 
-		slog.Info("Discovered migration metadata", "path", metaPath, "migration_id", state.ID)
+		slog.Info("Discovered migration metadata", "path", metaPath, "sandbox_id", state.ID, "migration_id", state.MigrationID)
 		// Record the size/mtime of the bytes just read so the next poll can
 		// take the stat fast path. Re-stat rather than reuse the pre-read stat:
 		// a rename landing between stat and read would pair the old stat with
@@ -272,7 +272,7 @@ func (w *Watcher) scan() {
 		w.seen[seenKey] = entry
 		if len(state.VMConfig) > 0 {
 			w.server.SetConfig(state.VMConfig, state.AgentConfig)
-			slog.Info("VMConfig set from migration metadata", "migration_id", state.ID)
+			slog.Info("VMConfig set from migration metadata", "sandbox_id", state.ID, "migration_id", state.MigrationID)
 		}
 		w.server.OfferVMFrom(state, metaPath)
 	}

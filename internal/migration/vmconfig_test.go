@@ -253,6 +253,11 @@ func TestWriteMigrationMeta_EnrichesFromPersistJSON(t *testing.T) {
 		t.Fatalf("seed pid file: %v", err)
 	}
 
+	// Not parallel: KATAMARAN_MIGRATION_ID is process env. Padded on
+	// purpose: the writer trims like logging.SetupLogger, so the meta
+	// file carries the joinable correlation ID the factory logs.
+	t.Setenv("KATAMARAN_MIGRATION_ID", "  mig-orch-1  ")
+
 	ctx := context.Background()
 	client, err := qmp.NewClient(ctx, sockPath)
 	if err != nil {
@@ -272,6 +277,9 @@ func TestWriteMigrationMeta_EnrichesFromPersistJSON(t *testing.T) {
 	}
 	if meta.ID != filepath.Base(qmpDir) {
 		t.Errorf("id = %q, want sandbox dir name", meta.ID)
+	}
+	if meta.MigrationID != "mig-orch-1" {
+		t.Errorf("migration_id = %q, want mig-orch-1 (trimmed KATAMARAN_MIGRATION_ID, distinct from sandbox id)", meta.MigrationID)
 	}
 	if meta.QEMUPid != 12345 {
 		t.Errorf("qemu_pid = %d, want 12345 (adoption is skipped when this is zero)", meta.QEMUPid)
