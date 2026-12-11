@@ -33,6 +33,10 @@ func (o *cappedCommandOutput) Write(p []byte) (int, error) {
 }
 
 func (o *cappedCommandOutput) String() string {
+	// Command output is arbitrary bytes, not necessarily UTF-8. Trim the
+	// partial rune at the byte cap first (sanitizing first would turn it
+	// into a spurious U+FFFD), then replace any remaining invalid bytes
+	// so error strings, JSON encoders, and log scrapers see valid UTF-8.
 	s := o.b.String()
 	if o.truncated {
 		start := len(s) - 1
@@ -47,7 +51,7 @@ func (o *cappedCommandOutput) String() string {
 		}
 		s += "... [truncated]"
 	}
-	return s
+	return sanitizeInvalidUTF8(s)
 }
 
 // runCmdInNetns executes a command inside the given network namespace.

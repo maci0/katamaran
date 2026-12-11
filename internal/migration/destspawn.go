@@ -933,11 +933,13 @@ func (w *logWriter) emit(raw []byte) {
 		raw = raw[:cut]
 		truncated = true
 	}
-	// A cut that lands inside a multibyte sequence leaves a partial rune at
-	// the tail. Drop it: slog's JSON handler would otherwise escape the
-	// invalid bytes, and the text handler would print garbage.
-	for len(raw) > 0 && !utf8.Valid(raw) {
-		raw = raw[:len(raw)-1]
+	// Child output is arbitrary bytes, not necessarily UTF-8 (provider
+	// diagnostics routinely emit latin-1 or raw bytes). Replace each
+	// invalid byte with U+FFFD so the valid suffix survives: trimming
+	// from the tail until Valid would discard every valid byte after the
+	// first bad one.
+	if !utf8.Valid(raw) {
+		raw = []byte(sanitizeInvalidUTF8(string(raw)))
 		truncated = true
 	}
 	if len(raw) == 0 {

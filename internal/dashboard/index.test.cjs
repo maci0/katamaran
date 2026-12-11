@@ -254,3 +254,13 @@ test('IP fields accept every spelling of one IPv6 address', () => {
         assert.equal(context.isIPAddress(value), false, value);
     }
 });
+
+test('history table truncates migration id by code point, not UTF-16 unit', () => {
+    const html = readFileSync(join(__dirname, 'index.html'), 'utf8');
+    assert.ok(!html.includes('fullId.substring(0, 8)'), 'substring(0, 8) can split a surrogate pair');
+    assert.ok(html.includes('Array.from(fullId).slice(0, 8)'), 'expected code-point truncation in index.html');
+    const context = {};
+    runInNewContext('this.trunc = (s) => Array.from(s).slice(0, 8).join("");', context, { timeout: 1000 });
+    assert.equal(context.trunc('\u{1F600}23456789'), '\u{1F600}2345678');
+    assert.equal(context.trunc('0123456789abcdef'), '01234567');
+});

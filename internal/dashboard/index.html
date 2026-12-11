@@ -1264,7 +1264,10 @@
                         tr.appendChild(td);
                     }
                     var fullId = h.migration_id || '';
-                    addCell(fullId.substring(0, 8), 'font-mono');
+                    // Slice by code point, not UTF-16 code unit: substring
+                    // can split a surrogate pair (e.g. an astral character
+                    // at the cut) and render a lone surrogate in the cell.
+                    addCell(Array.from(fullId).slice(0, 8).join(''), 'font-mono');
                     if (fullId) {
                         tr.lastChild.title = fullId;
                         tr.lastChild.setAttribute('aria-label', 'Migration ID ' + fullId);

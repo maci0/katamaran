@@ -32,12 +32,21 @@ func TestCappedCommandOutputUTF8(t *testing.T) {
 			}
 		}
 	}
-	for _, input := range []string{"", "cafe\u0301", "\xff", strings.Repeat("x", maxCommandOutputBytes-2) + "é"} {
+	// Untruncated output is preserved verbatim, except invalid UTF-8
+	// which is replaced with U+FFFD (see TestSanitizeInvalidUTF8): raw
+	// bytes must not reach log/JSON consumers, but valid text (including
+	// the NFD sequence cafe+combining acute) is untouched.
+	for _, tc := range []struct{ in, want string }{
+		{"", ""},
+		{"cafe\u0301", "cafe\u0301"},
+		{"\xff", "�"},
+		{strings.Repeat("x", maxCommandOutputBytes-2) + "é", strings.Repeat("x", maxCommandOutputBytes-2) + "é"},
+	} {
 		var out cappedCommandOutput
-		for i := range len(input) {
-			_, _ = out.Write([]byte(input[i : i+1]))
+		for i := range len(tc.in) {
+			_, _ = out.Write([]byte(tc.in[i : i+1]))
 		}
-		if got := out.String(); got != input {
+		if got := out.String(); got != tc.want {
 			t.Fatal("untruncated output changed")
 		}
 	}

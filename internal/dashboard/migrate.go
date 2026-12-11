@@ -650,6 +650,14 @@ func (a *App) setMigrationResult(result, errMsg string) {
 
 // appendLog adds a new log line to the migration output buffer, discarding the oldest if full.
 func (a *App) appendLog(msg string) {
+	// Log lines are built partly from external text (pod-log markers, API
+	// errors) that need not be valid UTF-8. Sanitize before the byte-cap
+	// trim so the cutback loop and the JSON encoder see the same valid
+	// text: an invalid byte would otherwise be silently mangled by the
+	// encoder while the buffer kept raw bytes for other consumers.
+	if !utf8.ValidString(msg) {
+		msg = strings.ToValidUTF8(msg, "�")
+	}
 	if len(msg) > maxLogLineSize {
 		cut := maxLogLineSize
 		for cut > 0 && !utf8.RuneStart(msg[cut]) {
