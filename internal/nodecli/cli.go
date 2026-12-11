@@ -261,6 +261,31 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, outputMod
 	seenFlags := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { seenFlags[f.Name] = true })
 
+	// Trim string flags whose values name on-disk paths, IPs, or pod
+	// identities before any validation or use, matching the daemon CLIs
+	// (katamaran-mgr, katamaran-dashboard, katamaran-factory), which trim
+	// --addr/--listen/--kubeconfig at parse time. A manifest or script
+	// that pads an embedded value must not turn the padded field into a
+	// literal filename or a drive ID with a leading space that the
+	// validators reject naming a character the operator never typed.
+	// The QMP socket is deliberately absent: validateQMPSocket rejects
+	// padding there (a padded socket path is a different path on disk),
+	// and blank stays blank for the empty-means-unset pod-mode fields.
+	for _, p := range []*string{
+		tapIface, tapNetns, destIP, vmIP,
+		podName, podNS, destPodName, destPodNS,
+		emitCmdlineTo, replayCmdline, replayCmdlineFromPod,
+	} {
+		*p = strings.TrimSpace(*p)
+	}
+	// --drive-id is a comma-separated list: trim each entry so
+	// "disk0, disk1" means two disks. An all-whitespace value still
+	// yields one blank entry, which ValidateDriveIDs rejects.
+	driveIDs := make([]string, 0, strings.Count(*driveID, ",")+1)
+	for _, id := range strings.Split(*driveID, ",") {
+		driveIDs = append(driveIDs, strings.TrimSpace(id))
+	}
+
 	// Normalize enum flags for case-insensitive matching.
 	*modeFlag = logging.AsciiLower(*modeFlag)
 	*logFormat = logging.AsciiLower(*logFormat)
@@ -333,7 +358,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, outputMod
 			QMPSocket:            *qmpSocket,
 			TapIface:             *tapIface,
 			TapNetns:             *tapNetns,
-			DriveIDs:             strings.Split(*driveID, ","),
+			DriveIDs:             driveIDs,
 			SharedStorage:        *sharedStorage,
 			MultifdChannels:      *multifdChannels,
 			DestPodName:          *destPodName,
@@ -353,7 +378,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, outputMod
 	case roleSource:
 		cfg := migration.SourceConfig{
 			QMPSocket:           *qmpSocket,
-			DriveIDs:            strings.Split(*driveID, ","),
+			DriveIDs:            driveIDs,
 			SharedStorage:       *sharedStorage,
 			TunnelMode:          migration.TunnelMode(*tunnelMode),
 			DowntimeLimitMS:     *downtimeLimit,

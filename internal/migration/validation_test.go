@@ -58,6 +58,15 @@ func TestValidateConfig(t *testing.T) {
 		{"DestQMPSocketNewline", func() error {
 			return ValidateDestConfig(DestConfig{DriveIDs: []string{"drive-virtio-disk0"}, QMPSocket: "/tmp/a\nb"})
 		}, "--qmp"},
+		{"SourceQMPSocketPadded", func() error {
+			return ValidateSourceConfig(SourceConfig{DriveIDs: []string{"drive-virtio-disk0"}, QMPSocket: " /tmp/qmp.sock "})
+		}, "--qmp"},
+		{"DestQMPSocketPadded", func() error {
+			return ValidateDestConfig(DestConfig{DriveIDs: []string{"drive-virtio-disk0"}, QMPSocket: " /tmp/qmp.sock "})
+		}, "--qmp"},
+		{"DestReplayFilePadded", func() error {
+			return ValidateDestConfig(DestConfig{DriveIDs: []string{"drive-virtio-disk0"}, ReplayCmdlineFile: " /tmp/cmdline "})
+		}, "--replay-cmdline"},
 		{"DestReplayFileNewline", func() error {
 			return ValidateDestConfig(DestConfig{DriveIDs: []string{"drive-virtio-disk0"}, ReplayCmdlineFile: "/tmp/a\nb"})
 		}, "--replay-cmdline"},

@@ -407,6 +407,7 @@ func TestRun_InvalidConfigExitsTwo(t *testing.T) {
 		{"NegativeMultifdDest", []string{"--mode", "dest", "--multifd-channels", "-1"}, "--multifd-channels"},
 		{"NegativeMultifdSource", []string{"--mode", "source", "--multifd-channels", "-1"}, "--multifd-channels"},
 		{"DuplicateDriveID", []string{"--mode", "dest", "--drive-id", "disk0,disk0"}, "duplicate drive ID"},
+		{"PaddedQMPSocket", []string{"--mode", "dest", "--qmp", " /nonexistent/qmp.sock "}, "--qmp"},
 		{"CmdlineWithoutPod", []string{
 			"--mode", "source", "--dest-ip", "10.0.0.1", "--vm-ip", "10.244.1.5",
 			"--emit-cmdline-to", "/tmp/cmdline",
@@ -608,5 +609,22 @@ func TestRun_ExpiredContextExits130(t *testing.T) {
 				t.Fatalf("exit code %d, want 130 for %s context; stderr: %s", code, name, stderr.String())
 			}
 		})
+	}
+}
+
+// A padded comma-separated --drive-id list (the shape a manifest
+// template or a hand-edited Job arg produces) is two disk IDs, not a
+// second ID with a leading space: the run must reach the QMP dial and
+// fail there (exit 1), not exit 2 naming a space.
+func TestRun_PaddedDriveIDListAccepted(t *testing.T) {
+	t.Parallel()
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(), []string{
+		"--mode", "dest",
+		"--qmp", "/nonexistent/qmp.sock",
+		"--drive-id", "drive-virtio-disk0, drive-virtio-disk1",
+	}, &stdout, &stderr)
+	if code != 1 {
+		t.Fatalf("exit code %d, want 1; stderr: %s", code, stderr.String())
 	}
 }
