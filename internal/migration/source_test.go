@@ -878,8 +878,8 @@ func TestMigrationTerminalError(t *testing.T) {
 		{"failed_with_desc", qmp.MigrateStatusFailed, "out of memory", true, errMigrationFailed, "out of memory"},
 		{"failed_no_desc", qmp.MigrateStatusFailed, "", true, errMigrationFailed, ""},
 		{"cancelled", qmp.MigrateStatusCancelled, "", true, errMigrationCancelled, ""},
-		{"active", "active", "", false, nil, ""},
-		{"setup", "setup", "", false, nil, ""},
+		{"active", qmp.MigrateStatusActive, "", false, nil, ""},
+		{"setup", qmp.MigrateStatusSetup, "", false, nil, ""},
 		{"empty", "", "", false, nil, ""},
 	}
 	for _, tt := range tests {

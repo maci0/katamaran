@@ -39,6 +39,7 @@ func (e *Error) Error() string {
 type BlockJobStatus string
 
 const (
+	BlockJobStatusRunning   BlockJobStatus = "running"
 	BlockJobStatusConcluded BlockJobStatus = "concluded"
 	BlockJobStatusNull      BlockJobStatus = "null"
 )
@@ -57,6 +58,7 @@ type BlockJobInfo struct {
 type MigrateStatus string
 
 const (
+	MigrateStatusSetup     MigrateStatus = "setup"
 	MigrateStatusActive    MigrateStatus = "active"
 	MigrateStatusCompleted MigrateStatus = "completed"
 	MigrateStatusFailed    MigrateStatus = "failed"
