@@ -311,7 +311,12 @@ func extractNvdimmPath(args []string) string {
 
 // isAllowedNvdimmPath enforces that a captured nvdimm image path is absolute,
 // has no ".." traversal, and lives under one of the prefixes Kata uses for
-// rootfs images.
+// rootfs images. Mirrors isAllowedCapturedPath: boundary-safe prefix
+// (hasPathPrefix, so "/var/lib/kata-evil/…" cannot borrow "/var/lib/kata/")
+// plus resolvedWithinRoot, so a symlink planted under an allowed root
+// pointing outside it is refused. openNoFollow in copyNvdimmImage only
+// refuses a symlink final component; an intermediate symlink would
+// otherwise still traverse to an arbitrary host file.
 func isAllowedNvdimmPath(p string) bool {
 	if p == "" || !filepath.IsAbs(p) {
 		return false
@@ -320,8 +325,8 @@ func isAllowedNvdimmPath(p string) bool {
 		return false
 	}
 	for _, pref := range nvdimmPathAllowedPrefixes {
-		if strings.HasPrefix(p, pref) {
-			return true
+		if hasPathPrefix(p, pref) {
+			return resolvedWithinRoot(p, pref)
 		}
 	}
 	return false

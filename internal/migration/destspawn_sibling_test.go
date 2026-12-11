@@ -1,6 +1,8 @@
 package migration
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -42,5 +44,39 @@ func TestTransformCmdline_DropsSiblingPrefixPaths(t *testing.T) {
 	// sibling tree too, or the writable-copy step reads it from the host.
 	if p := extractNvdimmPath([]string{"memory-backend-file,id=nv,mem-path=/var/lib/kata-evil/nvdimm.img,size=512M"}); p != "" {
 		t.Errorf("extractNvdimmPath accepted sibling-prefix path %q, want \"\"", p)
+	}
+}
+
+// TestExtractNvdimmPath_RejectsIntermediateSymlinkEscape pins the same
+// resolvedWithinRoot contract isAllowedCapturedPath enforces: a symlink
+// planted under an allowed root pointing outside it must not let the
+// nvdimm extractor name a host file outside the root. openNoFollow only
+// refuses a symlink final component, so without this check an
+// intermediate link would traverse.
+func TestExtractNvdimmPath_RejectsIntermediateSymlinkEscape(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "secret.img"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "link")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	prevPrefixes := nvdimmPathAllowedPrefixes
+	nvdimmPathAllowedPrefixes = append(append([]string(nil), prevPrefixes...), root)
+	t.Cleanup(func() { nvdimmPathAllowedPrefixes = prevPrefixes })
+	escape := filepath.Join(root, "link", "secret.img")
+	if p := extractNvdimmPath([]string{"memory-backend-file,id=nv,mem-path=" + escape + ",size=512M"}); p != "" {
+		t.Errorf("extractNvdimmPath accepted intermediate-symlink escape %q, want empty", p)
+	}
+	inside := filepath.Join(root, "img")
+	if err := os.WriteFile(inside, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if p := extractNvdimmPath([]string{"memory-backend-file,id=nv,mem-path=" + inside + ",size=512M"}); p != inside {
+		t.Errorf("extractNvdimmPath = %q, want %q", p, inside)
+	}
+	if isAllowedCapturedPath(escape) {
+		t.Errorf("isAllowedCapturedPath accepted intermediate-symlink escape %q", escape)
 	}
 }

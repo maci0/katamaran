@@ -33,6 +33,9 @@ func TestGenerateWebhookCertSANs(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if len(cert.Certificate) == 0 {
+				t.Fatal("generated certificate carries no DER bytes")
+			}
 			leaf, err := x509.ParseCertificate(cert.Certificate[0])
 			if err != nil {
 				t.Fatal(err)

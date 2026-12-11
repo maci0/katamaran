@@ -2,8 +2,6 @@ package migration
 
 import (
 	"context"
-	"encoding/json"
-	"net"
 	"net/netip"
 	"strings"
 	"testing"
@@ -67,9 +65,6 @@ func TestWaitForStorageSync_ScriptedClockAppearTimeoutReplay(t *testing.T) {
 		t.Fatalf("err = %q, want %q", first, want)
 	}
 }
-
-var _ = json.Marshal
-var _ net.Conn
 
 // TestMeasureRTT_SettleBoundElapsed pins the settle budget on elapsed Sub readings.
 func TestMeasureRTT_SettleBoundElapsed(t *testing.T) {

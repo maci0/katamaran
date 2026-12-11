@@ -138,7 +138,9 @@ func lookupSafeTargetIPs(ctx context.Context, host string) ([]net.IP, error) {
 // safeTargetIPs runs every static and SSRF check on the target and
 // additionally resolves the host, returning the screened IPs so callers
 // can pin the target to the exact address that was validated instead of
-// paying for (and racing) a second lookup. ok=false means the target must be
+// paying for (and racing) a second lookup. ok=true guarantees ips is
+// non-empty (lookupSafeTargetIPs errors on an empty resolution), so
+// callers may index ips[0]. ok=false means the target must be
 // rejected: unresolvable hostnames fail closed here to prevent SSRF bypass
 // via names that the Go resolver cannot resolve but the target process
 // (ping, HTTP client) might resolve differently.
@@ -181,6 +183,9 @@ func safeTargetIPs(ctx context.Context, target string) ([]net.IP, bool) {
 	lookupCtx, cancel := context.WithTimeout(ctx, targetDNSTimeout)
 	defer cancel()
 	ips, err := lookupSafeTargetIPs(lookupCtx, host)
+	if err == nil && len(ips) == 0 {
+		err = errUnsafeTargetIP
+	}
 	if err != nil {
 		// Distinguish "DNS is broken" from "target blocked" in the logs:
 		// both fail closed identically, but an operator chasing a

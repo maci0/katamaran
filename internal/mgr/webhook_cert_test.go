@@ -1,12 +1,29 @@
 package mgr
 
 import (
+	"crypto/tls"
 	"crypto/x509"
+	"strings"
 	"testing"
 	"time"
 )
 
 // TestGenerateWebhookCertWithClock pins the cert clock seam:
+// leafCert parses cert's leaf DER; fails the test if cert carries no
+// certificate bytes instead of panicking on Certificate[0].
+func leafCert(t *testing.T, cert tls.Certificate) *x509.Certificate {
+	t.Helper()
+	if len(cert.Certificate) == 0 {
+		t.Fatal("generated certificate carries no DER bytes")
+	}
+	leaf, err := x509.ParseCertificate(cert.Certificate[0])
+	if err != nil {
+		t.Fatalf("parse cert: %v", err)
+	}
+	return leaf
+}
+
+// TestGenerateWebhookCert_ScriptedClockReplay pins the cert clock seam:
 // NotBefore/NotAfter derive only from the injected reading, so two
 // replays at the same scripted instant produce the same validity
 // window. Key/serial randomness stays crypto/rand in production (a
@@ -25,10 +42,7 @@ func TestGenerateWebhookCertWithClockScriptedReplay(t *testing.T) {
 		if err != nil {
 			t.Fatalf("mgr.GenerateWebhookCertWithClock: %v", err)
 		}
-		leaf, err := x509.ParseCertificate(cert.Certificate[0])
-		if err != nil {
-			t.Fatalf("parse cert: %v", err)
-		}
+		leaf := leafCert(t, cert)
 		return leaf.NotBefore, leaf.NotAfter
 	}
 	nb1, na1 := run()
@@ -55,7 +69,31 @@ func TestGenerateWebhookCertViaMgr(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateWebhookCert: %v", err)
 	}
-	if _, err := x509.ParseCertificate(cert.Certificate[0]); err != nil {
-		t.Fatalf("parse cert: %v", err)
+	_ = leafCert(t, cert)
+	for _, tt := range []struct {
+		name      string
+		service   string
+		namespace string
+	}{
+		{"clean", "katamaran-mgr-webhook", "kube-system"},
+		{"padded service", " katamaran-mgr-webhook ", "kube-system"},
+		{"padded namespace", "katamaran-mgr-webhook", " kube-system "},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			cert, _, err := GenerateWebhookCert(tt.service, tt.namespace)
+			if err != nil {
+				t.Fatal(err)
+			}
+			leaf := leafCert(t, cert)
+			want := []string{
+				"katamaran-mgr-webhook.kube-system.svc",
+				"katamaran-mgr-webhook.kube-system.svc.cluster.local",
+				"katamaran-mgr-webhook",
+			}
+			if strings.Join(leaf.DNSNames, "|") != strings.Join(want, "|") {
+				t.Fatalf("DNSNames = %q, want %q", leaf.DNSNames, want)
+			}
+		})
 	}
 }
