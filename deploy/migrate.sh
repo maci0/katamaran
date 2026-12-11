@@ -37,7 +37,7 @@ TUNNEL_MODE="ipip"
 DOWNTIME="25"
 AUTO_DOWNTIME=false
 AUTO_DOWNTIME_FLOOR_MS=""
-MULTIFD_CHANNELS="0"
+MULTIFD_CHANNELS="4"
 DOWNTIME_SET=false
 KUBECTL_CONTEXT=""
 LOG_LEVEL=""
@@ -129,7 +129,7 @@ usage() {
         echo "  --auto-downtime         Auto-calculate downtime based on RTT (overrides --downtime)"
         echo "  --auto-downtime-floor-ms <ms>"
         echo "                          Lower bound + overhead for auto-downtime in ms (default: 25)"
-        echo "  --multifd-channels <n>  Parallel TCP channels for RAM migration (default: 0, disabled)"
+        echo "  --multifd-channels <n>  Parallel TCP channels for RAM migration (default: 4, 0 to disable)"
         echo "  --log-level <level>     Log level for katamaran: debug, info, warn, error"
         echo "  --log-format <fmt>      Log output format for katamaran: text or json"
         echo "  --context <context>     Kubectl context to use"

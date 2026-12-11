@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/maci0/katamaran/internal/buildinfo"
+	"github.com/maci0/katamaran/internal/migration"
 	"github.com/maci0/katamaran/internal/orchestrator"
 )
 
@@ -1227,6 +1228,11 @@ func TestHandleMigrate_AcceptsValidRequest(t *testing.T) {
 	}
 	if got.TapIface != "tap0_kata" || got.Image != "katamaran:dev" {
 		t.Fatalf("tap/image = (%q, %q), want (tap0_kata, katamaran:dev)", got.TapIface, got.Image)
+	}
+	// The form has no multifd field; the dashboard must submit the CLI
+	// default so Jobs do not render --multifd-channels 0 (disabled).
+	if got.MultifdChannels != migration.DefaultMultifdChannels {
+		t.Fatalf("multifdChannels = %d, want %d (migration.DefaultMultifdChannels)", got.MultifdChannels, migration.DefaultMultifdChannels)
 	}
 }
 

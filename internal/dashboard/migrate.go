@@ -50,6 +50,11 @@ func formToOrchestratorRequest(r *http.Request, podMode bool, resolvedSrcNode, r
 		VMIP:          r.PostFormValue("vm_ip"),
 		TapIface:      r.PostFormValue("tap"),
 		DowntimeMS:    downtimeMS,
+		// The form has no multifd field, so dashboard migrations carry the
+		// same default as the katamaran CLI. Leaving this zero would render
+		// --multifd-channels 0 and silently disable parallel RAM transfer
+		// for every dashboard-initiated migration.
+		MultifdChannels: migration.DefaultMultifdChannels,
 	}
 	if podMode {
 		req.SourceNode = resolvedSrcNode

@@ -133,9 +133,13 @@ spec:
                 maximum: 600
                 default: 0
               multifdChannels:
+                description: |
+                  Parallel TCP channels for RAM migration. Zero disables
+                  multifd. Matches the katamaran CLI default
+                  (migration.DefaultMultifdChannels).
                 type: integer
                 minimum: 0
-                default: 0
+                default: 4
               podWaitTimeoutSeconds:
                 description: |
                   Override how long the orchestrator waits for migration Job
