@@ -78,25 +78,51 @@ func (a *App) tryStartLoadgen(w http.ResponseWriter, r *http.Request, loadgenTyp
 		})
 		return nil, false
 	}
+	a.loadgenGen++
+	gen := a.loadgenGen
 	a.loadgenRunning = true
 	a.loadgenType = loadgenType
 	a.pingLog = a.pingLog[:0]
 	a.pingSeq++
 	ctx, cancel := context.WithCancel(context.Background())
+	ctx = context.WithValue(ctx, loadgenGenKey{}, gen)
 	a.loadgenCancel = cancel
 	a.loadgenMutex.Unlock()
 	return ctx, true
 }
 
-func (a *App) resetLoadgen() {
+// loadgenGenFromContext reads the generation tryStartLoadgen stamped on the
+// context; the zero value means no generation (legacy callers).
+func loadgenGenFromContext(ctx context.Context) int64 {
+	if gen, ok := ctx.Value(loadgenGenKey{}).(int64); ok {
+		return gen
+	}
+	return 0
+}
+
+type loadgenGenKey struct{}
+
+// resetLoadgen clears the running state for the generation stamped on ctx.
+// A generator that exits late — its ctx was cancelled by a stop, a new
+// generator claimed the slot, then the old one finally unwinds — must not
+// clobber the new generator's running/cancel state (which would let a third
+// start overlap the second, and cancel the second's context underneath it).
+// Generation 0 (no stamp, legacy/test callers) clears unconditionally, but
+// only when nothing newer is registered: a live generation suppresses it.
+func (a *App) resetLoadgen(ctx context.Context) {
+	gen := loadgenGenFromContext(ctx)
 	a.loadgenMutex.Lock()
+	defer a.loadgenMutex.Unlock()
+	if gen != 0 && gen != a.loadgenGen {
+		return // a newer generator owns the slot now
+	}
 	if a.loadgenCancel != nil {
 		a.loadgenCancel()
 	}
 	a.loadgenRunning = false
 	a.loadgenType = ""
 	a.loadgenCancel = nil
-	a.loadgenMutex.Unlock()
+	a.loadgenGen++
 }
 
 func (a *App) handleLoadgenStop(w http.ResponseWriter, r *http.Request) {
@@ -172,7 +198,7 @@ func (a *App) handlePingStart(w http.ResponseWriter, r *http.Request) {
 	slog.Info("Ping load generator started", "target", pingTarget, "request_id", reqID)
 
 	go func() {
-		defer a.resetLoadgen()
+		defer a.resetLoadgen(ctx)
 		defer func() {
 			if rec := recover(); rec != nil {
 				slog.Error("Ping load generator panic", "target", pingTarget, "panic", rec, "stack", string(debug.Stack()), "request_id", reqID)
@@ -285,7 +311,7 @@ func (a *App) handleHTTPStart(w http.ResponseWriter, r *http.Request) {
 	go func() {
 		defer func() {
 			slog.Info("HTTP load generator stopped", "target", target, "request_id", reqID)
-			a.resetLoadgen()
+			a.resetLoadgen(ctx)
 		}()
 		defer func() {
 			if rec := recover(); rec != nil {

@@ -89,7 +89,7 @@ func TestRunDestination_ReplayFromPod_RemovesTempCmdlineFile(t *testing.T) {
 	})
 
 	prevSpawn, prevWait, prevTap := spawnDetachedProcess, waitForSocket, setupTapIface
-	spawnDetachedProcess = func(_ string, _ []string) error { return nil }
+	spawnDetachedProcess = func(_ string, _ []string) (int64, error) { return 0, nil }
 	setupTapIface = func(ctx context.Context, name string) error { return nil }
 	waitForSocket = func(ctx context.Context, path string, total time.Duration) error {
 		if !strings.HasSuffix(path, extraMonitorSocketName) {
@@ -519,7 +519,7 @@ func TestSurviveContainerExit_HappyPath(t *testing.T) {
 	adoptedCgroupRoot = root
 	t.Cleanup(func() { adoptedCgroupRoot = prev })
 
-	surviveContainerExit(qmpDir + "/qmp.sock")
+	surviveContainerExit(qmpDir+"/qmp.sock", 0)
 
 	sandboxID := filepath.Base(qmpDir)
 	procs, err := os.ReadFile(root + "/" + sandboxID + "/cgroup.procs")
@@ -546,7 +546,7 @@ func TestSurviveContainerExit_SkipsNonCgroupV2Tree(t *testing.T) {
 	adoptedCgroupRoot = root
 	t.Cleanup(func() { adoptedCgroupRoot = prev })
 
-	surviveContainerExit(filepath.Join(qmpDir, "qmp.sock"))
+	surviveContainerExit(filepath.Join(qmpDir, "qmp.sock"), 0)
 
 	sandboxID := filepath.Base(qmpDir)
 	procsPath := filepath.Join(root, sandboxID, "cgroup.procs")
@@ -569,7 +569,7 @@ func TestSurviveContainerExit_MissingPidFileIsBestEffort(t *testing.T) {
 	// No pid file: must not panic, and must not create a cgroup dir for a
 	// pid it never read (a stray dir under the root is the observable half
 	// of a regression that reordered the read after MkdirAll).
-	surviveContainerExit(filepath.Join(qmpDir, "qmp.sock"))
+	surviveContainerExit(filepath.Join(qmpDir, "qmp.sock"), 0)
 	if _, err := os.Stat(filepath.Join(root, filepath.Base(qmpDir))); !os.IsNotExist(err) {
 		t.Fatalf("cgroup dir created despite missing pid file (stat err = %v)", err)
 	}

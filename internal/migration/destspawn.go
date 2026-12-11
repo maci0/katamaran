@@ -44,19 +44,15 @@ var (
 
 // replayedPIDs carries the PIDs of the processes spawnReplayedQEMU
 // detached, so writeMigrationMeta can stamp them into migration-meta.json
-// (see MigrationMeta). Zero when the process was not spawned here.
+// (see MigrationMeta). Zero when the process was not spawned here. It lives
+// on DestConfig (replayQEMUPID/replayVirtiofsdPID), not a package global:
+// the globals it replaced were unsynchronized shared mutable state.
 type replayedPIDs struct {
 	virtiofsd int64
 	qemu      int64
 }
 
 var (
-	// replayPIDs is where spawnReplayedQEMU records the PIDs it spawned.
-	// writeMigrationMeta reads them back; a Kata-spawned dest QEMU
-	// (non-replay mode) leaves both zero and the pid file remains its
-	// only source. Test seam: tests reset it.
-	replayPIDs replayedPIDs
-
 	// nvdimmTempDir is where the replayed nvdimm image copy is staged before
 	// it is handed to QEMU. The dest container must reach it, so it is not
 	// resolved from TMPDIR. Test seam: tests point it at their own temp dir,
@@ -851,10 +847,11 @@ func spawnReplayedQEMU(ctx context.Context, cfg *DestConfig) error {
 	// stdio wired to slog instead of a tty, so the process survives our exit
 	// if needed.
 	vhostSock := filepath.Join(dstSandboxDir, vhostFsSocketName)
-	if err := startVirtiofsd(ctx, vhostSock, sharedDir); err != nil {
+	virtiofsdPID, err := startVirtiofsd(ctx, vhostSock, sharedDir)
+	if err != nil {
 		return fmt.Errorf("start virtiofsd: %w", err)
 	}
-	replayPIDs.virtiofsd = lastVirtiofsdPID
+	cfg.replayVirtiofsdPID = virtiofsdPID
 
 	_, qemuArgs, err := transformCmdline(args, cmdlineRewrite{
 		srcSandboxDir: srcSandboxDir,
@@ -895,7 +892,7 @@ func spawnReplayedQEMU(ctx context.Context, cfg *DestConfig) error {
 	if err != nil {
 		return fmt.Errorf("spawn dest QEMU: %w", err)
 	}
-	replayPIDs.qemu = qemuPID
+	cfg.replayQEMUPID = qemuPID
 	qemuSpawned = true
 
 	if err := waitForSocket(ctx, dstSocket, destReplaySocketWaitTotal); err != nil {
@@ -973,7 +970,7 @@ var setupTapIface = func(ctx context.Context, name string) error {
 // from e2e.sh:518. --migration-on-error=guest-error is the critical bit:
 // without it, inode-state mismatches between source and dest virtiofsd
 // would abort the migration mid-stream (see project memory "Fix 2").
-func startVirtiofsd(ctx context.Context, socketPath, sharedDir string) error {
+func startVirtiofsd(ctx context.Context, socketPath, sharedDir string) (int64, error) {
 	args := []string{
 		"--socket-path=" + socketPath,
 		"--shared-dir=" + sharedDir,
@@ -985,13 +982,12 @@ func startVirtiofsd(ctx context.Context, socketPath, sharedDir string) error {
 	}
 	pid, err := spawnAndTrack(destReplayVirtiofsd, args)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	lastVirtiofsdPID = pid
 	if err := waitForSocket(ctx, socketPath, destReplayVirtiofsdSocketWait); err != nil {
-		return fmt.Errorf("virtiofsd socket %s did not appear: %w", socketPath, err)
+		return 0, fmt.Errorf("virtiofsd socket %s did not appear: %w", socketPath, err)
 	}
-	return nil
+	return pid, nil
 }
 
 type logWriter struct {
@@ -1085,7 +1081,11 @@ func (w *logWriter) emit(raw []byte) {
 // We deliberately do not use exec.CommandContext because the context's
 // cancellation should not kill QEMU mid-migration: QEMU exits on its own
 // when migration completes (or when the dest job pod is torn down).
-var spawnDetachedProcess = func(name string, args []string) error {
+//
+// The seam returns the child PID directly so no package global carries it
+// between spawn and caller (the previous lastSpawnedPID/lastVirtiofsdPID
+// globals raced if two spawns ever overlapped).
+var spawnDetachedProcess = func(name string, args []string) (int64, error) {
 	cmd := exec.Command(name, args...) // #nosec G204 -- args sourced from captured QEMU cmdline + fixed flag set
 	stdout := &logWriter{process: name, stream: "stdout"}
 	stderr := &logWriter{process: name, stream: "stderr"}
@@ -1093,9 +1093,9 @@ var spawnDetachedProcess = func(name string, args []string) error {
 	cmd.Stderr = stderr
 	start := time.Now()
 	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("start %s: %w", name, err)
+		return 0, fmt.Errorf("start %s: %w", name, err)
 	}
-	lastSpawnedPID = int64(cmd.Process.Pid)
+	pid := int64(cmd.Process.Pid)
 	slog.Info("child process started", "process", name, "pid", cmd.Process.Pid)
 	go func() {
 		defer func() {
@@ -1115,28 +1115,15 @@ var spawnDetachedProcess = func(name string, args []string) error {
 		}
 		slog.Info("child process exited", "process", name, "pid", cmd.Process.Pid, "elapsed", elapsed)
 	}()
-	return nil
+	return pid, nil
 }
-
-// lastSpawnedPID is the PID the real spawnDetachedProcess most recently
-// started. spawnAndTrack reads it after each call; test stubs of
-// spawnDetachedProcess leave it zero.
-var lastSpawnedPID int64
-
-// lastVirtiofsdPID is the PID startVirtiofsd most recently spawned;
-// spawnReplayedQEMU copies it into replayPIDs.
-var lastVirtiofsdPID int64
 
 // spawnAndTrack runs spawnDetachedProcess and returns the child PID it
 // recorded, so callers can stamp replay-spawned processes into
 // migration-meta.json instead of re-deriving a PID from a pid file the
 // captured cmdline may never write.
 func spawnAndTrack(name string, args []string) (int64, error) {
-	lastSpawnedPID = 0
-	if err := spawnDetachedProcess(name, args); err != nil {
-		return 0, err
-	}
-	return lastSpawnedPID, nil
+	return spawnDetachedProcess(name, args)
 }
 
 // waitForSocket polls until path exists as a UNIX socket or total elapses.

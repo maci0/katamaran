@@ -150,7 +150,7 @@ func TestAppLoadgenStartStopConcurrent(t *testing.T) {
 					// reaches tryStartLoadgen, the guard is never contended,
 					// and the conflict assertion below fails at random.
 					time.Sleep(guardHoldTime)
-					app.resetLoadgen()
+					app.resetLoadgen(ctx)
 				}
 			}
 		}()

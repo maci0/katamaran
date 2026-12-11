@@ -9,6 +9,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
@@ -52,10 +53,13 @@ import (
 //
 // Use New for the in-cluster path; tests construct newFromClient directly.
 type native struct {
-	client         kubernetes.Interface
-	namespace      string
-	podWaitTimeout time.Duration // default for firstSourcePod; overridden by Request.PodWaitTimeoutSeconds
-	ids            idSource      // migration ID minting; newID unless a test injects one
+	client    kubernetes.Interface
+	namespace string
+	// podWaitTimeout is atomic: SetPodWaitTimeout (mgr startup) and
+	// waitForJobPod (in-flight Applies) have no ordering guarantee, so a
+	// plain Duration field would race if the setter ever moved later.
+	podWaitTimeout atomic.Int64 // nanoseconds
+	ids            idSource     // migration ID minting; newID unless a test injects one
 
 	mu       sync.Mutex
 	inflight map[MigrationID]*nativeRun
@@ -153,20 +157,21 @@ const (
 )
 
 func newFromClient(c kubernetes.Interface) *native {
-	return &native{
-		client:         c,
-		namespace:      DefaultJobNamespace,
-		podWaitTimeout: defaultPodWaitTimeout,
-		ids:            newID,
-		inflight:       map[MigrationID]*nativeRun{},
+	n := &native{
+		client:    c,
+		namespace: DefaultJobNamespace,
+		ids:       newID,
+		inflight:  map[MigrationID]*nativeRun{},
 	}
+	n.podWaitTimeout.Store(int64(defaultPodWaitTimeout))
+	return n
 }
 
 // SetPodWaitTimeout overrides the default timeout for waiting for migration
 // Job pods to appear. Used by the controller flag / env var path.
 func SetPodWaitTimeout(o Orchestrator, d time.Duration) {
 	if n, ok := o.(*native); ok && d > 0 {
-		n.podWaitTimeout = d
+		n.podWaitTimeout.Store(int64(d))
 	}
 }
 
@@ -492,7 +497,7 @@ func (run *nativeRun) closeUpdates() {
 // the assigned node name once the dest pod is scheduled). desc shapes the
 // timeout error and the retry-log message.
 func (n *native) waitForJobPod(ctx context.Context, jobName, desc string, reqTimeout int, pick func(corev1.Pod) string) (string, error) {
-	timeout := n.podWaitTimeout
+	timeout := time.Duration(n.podWaitTimeout.Load())
 	if reqTimeout > 0 {
 		// Saturating conversion, not a bare multiplication: Validate caps
 		// this at 3600s for Apply, but Resume never re-validates the Request

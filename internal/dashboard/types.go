@@ -122,6 +122,7 @@ type App struct {
 	pingLog        []PingData
 	pingSeq        int64
 	loadgenMutex   sync.Mutex
+	loadgenGen     int64 // bumped on every claim and every clear; a generator clears only its own generation
 	loadgenRunning bool
 	loadgenType    string // "ping" or "http"; empty when not running
 	loadgenCancel  context.CancelFunc

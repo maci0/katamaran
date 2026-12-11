@@ -2,9 +2,9 @@
 //
 // QMP is a JSON-based protocol for programmatic control of a QEMU instance.
 // This client supports synchronous command execution and asynchronous event
-// waiting. It is NOT safe for concurrent use: callers must serialize calls
-// to Execute and WaitForEvent externally. The internal mutex only protects
-// the connection state (nil check) and the buffered event queue.
+// waiting. Execute and WaitForEvent are safe for concurrent use: an internal
+// mutex serializes whole round-trips on the shared stream. Close is safe to
+// call concurrently with in-flight calls and unblocks them.
 package qmp
 
 import (
@@ -63,6 +63,7 @@ var ErrDesynced = errors.New("QMP stream desynchronized")
 // Client is a minimal synchronous client for the QEMU Machine Protocol.
 type Client struct {
 	mu       sync.Mutex
+	ioMu     sync.Mutex // Serializes whole Execute/WaitForEvent round-trips: conn, r, and buf are not safe for concurrent use.
 	conn     net.Conn
 	r        *bufio.Reader
 	events   []response // Buffered events received during synchronous command execution.
@@ -288,6 +289,12 @@ func (c *Client) Execute(ctx context.Context, cmd string, args Args) (json.RawMe
 }
 
 func (c *Client) execute(ctx context.Context, cmd string, args Args) (json.RawMessage, error) {
+	// Hold ioMu for the whole round-trip so concurrent Execute/WaitForEvent
+	// callers cannot interleave writes and reads on the shared stream or race
+	// on r/buf. Lock order is always ioMu -> mu (bufferEvent/isDesynced); Close
+	// takes only mu, so it stays able to unblock a stuck round-trip.
+	c.ioMu.Lock()
+	defer c.ioMu.Unlock()
 	c.mu.Lock()
 	conn := c.conn
 	c.mu.Unlock()
@@ -398,6 +405,8 @@ func (c *Client) WaitForEvent(ctx context.Context, eventName string, timeout tim
 }
 
 func (c *Client) waitForEvent(ctx context.Context, eventName string, timeout time.Duration) error {
+	c.ioMu.Lock()
+	defer c.ioMu.Unlock()
 	c.mu.Lock()
 	conn := c.conn
 	// Check the buffered events first: an event might have arrived while we

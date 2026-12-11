@@ -352,7 +352,7 @@ func RunDestination(ctx context.Context, cfg DestConfig) (retErr error) {
 	// container's cgroup so the VM survives this container's exit.
 	// See surviveContainerExit for the rationale and for how the
 	// katamaran-adopted shim consumes the surviving cgroup.
-	surviveContainerExit(cfg.QMPSocket)
+	surviveContainerExit(cfg.QMPSocket, cfg.replayQEMUPID)
 
 	return nil
 }
@@ -391,7 +391,7 @@ func RunDestination(ctx context.Context, cfg DestConfig) (retErr error) {
 // future adoption-shim to grab it. Logged at WARN so the operator
 // can correlate "VM didn't survive past <time>" with the cgroup
 // move failure.
-func surviveContainerExit(qmpSocket string) {
+func surviveContainerExit(qmpSocket string, replayQEMUPID int64) {
 	pidPath := filepath.Join(filepath.Dir(qmpSocket), "pid")
 	pidBytes, err := os.ReadFile(pidPath)
 	var pid string
@@ -399,17 +399,17 @@ func surviveContainerExit(qmpSocket string) {
 		// Replay mode spawns QEMU from this binary; the captured cmdline
 		// may carry no -pidfile, so fall back to the spawned PID instead
 		// of giving up on re-parenting the VM.
-		if replayPIDs.qemu == 0 {
+		if replayQEMUPID == 0 {
 			slog.Warn("Cannot re-parent QEMU (pid file unreadable): VM will die at container exit",
 				"path", pidPath, "error", err)
 			return
 		}
-		pid = strconv.FormatInt(replayPIDs.qemu, 10)
+		pid = strconv.FormatInt(replayQEMUPID, 10)
 	} else {
 		pid = strings.TrimSpace(string(pidBytes))
 	}
-	if replayPIDs.qemu != 0 {
-		pid = strconv.FormatInt(replayPIDs.qemu, 10)
+	if replayQEMUPID != 0 {
+		pid = strconv.FormatInt(replayQEMUPID, 10)
 	}
 	if pid == "" {
 		slog.Warn("Cannot re-parent QEMU: pid file empty", "path", pidPath)
@@ -560,11 +560,11 @@ func writeMigrationMeta(ctx context.Context, cfg DestConfig, client *qmp.Client)
 	// Replay mode spawns QEMU/virtiofsd from this binary, so the pid file
 	// (written only by Kata's -pidfile, which the captured cmdline may not
 	// carry) is not a reliable source; the spawned PIDs are exact.
-	if replayPIDs.qemu != 0 {
-		meta.QEMUPid = replayPIDs.qemu
+	if cfg.replayQEMUPID != 0 {
+		meta.QEMUPid = cfg.replayQEMUPID
 	}
-	if replayPIDs.virtiofsd != 0 {
-		meta.VirtiofsdPid = replayPIDs.virtiofsd
+	if cfg.replayVirtiofsdPID != 0 {
+		meta.VirtiofsdPid = cfg.replayVirtiofsdPID
 	}
 
 	// Query VM status via QMP (informational).

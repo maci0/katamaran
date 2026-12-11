@@ -675,22 +675,28 @@ func TestSpawnReplayedQEMU_HappyPath_StubbedSpawn(t *testing.T) {
 	}
 	var spawned []spawnRec
 	prevSpawn := spawnDetachedProcess
-	spawnDetachedProcess = func(name string, args []string) error {
+	spawnDetachedProcess = func(name string, args []string) (int64, error) {
 		spawned = append(spawned, spawnRec{name: name, args: append([]string(nil), args...)})
 		switch {
 		case strings.Contains(name, "virtiofsd"):
 			// Drop a fake UNIX socket where virtiofsd would have created one.
 			if err := os.MkdirAll(filepath.Dir(dstVhostSock), 0o755); err != nil {
-				return err
+				return 0, err
 			}
-			return createFakeSocket(dstVhostSock)
+			if err := createFakeSocket(dstVhostSock); err != nil {
+				return 0, err
+			}
+			return 0, nil
 		case strings.Contains(name, "qemu"):
 			if err := os.MkdirAll(filepath.Dir(dstSocket), 0o755); err != nil {
-				return err
+				return 0, err
 			}
-			return createFakeSocket(dstSocket)
+			if err := createFakeSocket(dstSocket); err != nil {
+				return 0, err
+			}
+			return 0, nil
 		}
-		return nil
+		return 0, nil
 	}
 	t.Cleanup(func() { spawnDetachedProcess = prevSpawn })
 

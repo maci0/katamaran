@@ -276,6 +276,12 @@ type DestConfig struct {
 	// pod. Used to fetch VMConfig from the source pod's log markers for
 	// factory adoption. Set from --pod-name/--pod-namespace on the dest.
 	SourcePodRef string
+	// replayPIDs carries the PIDs spawnReplayedQEMU detached, stamped by
+	// spawnReplayedQEMU and read only by RunDestination's own goroutine
+	// (writeMigrationMeta/surviveContainerExit). Unexported so the values
+	// never travel through a shared global; zero for a Kata-spawned dest.
+	replayQEMUPID      int64
+	replayVirtiofsdPID int64
 }
 
 // migrationCapabilities builds the QEMU migration capability list both ends
