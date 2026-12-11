@@ -54,12 +54,6 @@ func randomTunnelName() (string, error) {
 	return tunnelNameFromBytes(b[:]), nil
 }
 
-// generateTunnelName returns a unique tunnel interface name for this migration
-// from production entropy. See tunnelNameSource for the replay seam.
-func generateTunnelName() (string, error) {
-	return generateTunnelNameWith(randomTunnelName)
-}
-
 func generateTunnelNameWith(src tunnelNameSource) (string, error) {
 	if src != nil {
 		return src()
