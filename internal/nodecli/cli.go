@@ -421,12 +421,18 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, outputMod
 			return usageError(stderr, "invalid --dest-ip %q: %v", *destIP, err1)
 		}
 		parsedDest = parsedDest.Unmap()
+		if parsedDest.Zone() != "" {
+			return usageError(stderr, "invalid --dest-ip %q: zone not allowed", *destIP)
+		}
 		if hasExplicit {
 			parsedVM, err2 = netip.ParseAddr(*vmIP)
 			if err2 != nil {
 				return usageError(stderr, "invalid --vm-ip %q: %v", *vmIP, err2)
 			}
 			parsedVM = parsedVM.Unmap()
+			if parsedVM.Zone() != "" {
+				return usageError(stderr, "invalid --vm-ip %q: zone not allowed", *vmIP)
+			}
 			if parsedDest.Is4() != parsedVM.Is4() {
 				return usageError(stderr, "--dest-ip and --vm-ip address family mismatch (%s vs %s)",
 					migcontract.IPFamily(parsedDest), migcontract.IPFamily(parsedVM))

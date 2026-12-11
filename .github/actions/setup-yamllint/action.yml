@@ -51,7 +51,7 @@ runs:
     - name: Report yamllint cache verdict
       shell: bash
       run: |
-        if [[ "${{ steps.cache-yamllint.outputs.cache-hit }}" = "true" ]]; then
+        if [[ "${{ steps.cache-yamllint.outputs.cache-hit }}" == "true" ]]; then
           echo "yamllint cache: hit (exact key yamllint-${{ runner.os }}-${{ runner.arch }}-${{ env.YAMLLINT_VERSION }}); install skipped, version still verified below"
         else
           echo "yamllint cache: miss (pipx install of the pinned, hash-verified requirements will run)"

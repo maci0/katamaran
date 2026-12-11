@@ -201,6 +201,9 @@ func validateRequestShellArgs(req Request) error {
 			return fmt.Errorf("destIP %q is not a valid IP address: %w", req.DestIP, err)
 		}
 		destIP = destIP.Unmap()
+		if destIP.Zone() != "" {
+			return fmt.Errorf("destIP %q must not carry a zone", req.DestIP)
+		}
 	}
 	if req.VMIP != "" {
 		vmIP, err = netip.ParseAddr(req.VMIP)
@@ -208,6 +211,9 @@ func validateRequestShellArgs(req Request) error {
 			return fmt.Errorf("vmIP %q is not a valid IP address: %w", req.VMIP, err)
 		}
 		vmIP = vmIP.Unmap()
+		if vmIP.Zone() != "" {
+			return fmt.Errorf("vmIP %q must not carry a zone", req.VMIP)
+		}
 	}
 	// The katamaran CLI and the tunnel setup both require DestIP and VMIP
 	// to share an address family; a mixed pair would only fail inside the

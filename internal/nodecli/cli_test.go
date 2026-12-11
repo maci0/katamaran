@@ -319,6 +319,17 @@ func TestRun_SourceIPFamilyMismatch(t *testing.T) {
 	}
 }
 
+func TestRun_SourceZonedIPRejected(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(), []string{"--mode", "source", "--dest-ip", "fe80::1%eth0", "--qmp", "/tmp/qmp.sock", "--vm-ip", "fe80::2%eth0"}, &stdout, &stderr)
+	if code != 2 {
+		t.Fatalf("exit code %d, want 2", code)
+	}
+	if !strings.Contains(stderr.String(), "--dest-ip") {
+		t.Fatalf("expected dest-ip zone error, got: %s", stderr.String())
+	}
+}
+
 func TestRun_SourceInvalidTunnelMode(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := Run(context.Background(), []string{
