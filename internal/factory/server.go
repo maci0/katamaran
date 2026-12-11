@@ -122,6 +122,15 @@ type Server struct {
 	agentConfig               []byte // JSON-serialized AgentConfig for Config() RPC
 	vmConfigUnavailableLogged bool
 
+	// clock stamps offered entries and drives queuedVMTTL expiry in
+	// OfferVM/GetBaseVM/Status. Production uses time.Now (see NewServer);
+	// a replay substitutes a scripted reading so the same offer/expire/
+	// serve script decides expiry identically instead of sleeping out
+	// the TTL or depending on real elapsed time. Same seam shape as
+	// dashboard.App.clock. Nil means time.Now (zero-value Servers keep
+	// working).
+	clock func() time.Time
+
 	// dequeueAttempts counts entries into the locked section of GetBaseVM.
 	// Tests use it to cancel a caller after it has passed the pre-lock
 	// context check and is blocked on s.mu; it is not part of the protocol.
@@ -132,8 +141,18 @@ type Server struct {
 // gRPC requests from Kata shims.
 func NewServer() *Server {
 	return &Server{
-		quit: make(chan struct{}),
+		quit:  make(chan struct{}),
+		clock: time.Now,
 	}
+}
+
+// clockOrReal returns the Server clock reading (time.Now unless a replay
+// substitutes a scripted clock). See the clock field.
+func (s *Server) clockOrReal() time.Time {
+	if s.clock != nil {
+		return s.clock()
+	}
+	return time.Now()
 }
 
 // OfferVM enqueues a migrated VM so the next GetBaseVM caller can
@@ -151,7 +170,7 @@ func NewServer() *Server {
 func (s *Server) OfferVM(state MigrationState) {
 	droppedID := ""
 	s.mu.Lock()
-	now := time.Now()
+	now := s.clockOrReal()
 	dropped := s.expiryLocked(now)
 	// A re-offer of a VM already queued (watcher rescan after a lost
 	// stat, or a reused sandbox path republished with new content) is
@@ -278,7 +297,7 @@ func (s *Server) GetBaseVM(ctx context.Context, _ *emptypb.Empty) (*cachepb.Grpc
 		}
 		return nil, status.Error(codes.Canceled, err.Error())
 	}
-	dropped := s.expiryLocked(time.Now())
+	dropped := s.expiryLocked(s.clockOrReal())
 	if len(s.queue) == 0 {
 		s.mu.Unlock()
 		s.logExpired(dropped)
@@ -305,7 +324,7 @@ func (s *Server) GetBaseVM(ctx context.Context, _ *emptypb.Empty) (*cachepb.Grpc
 // Status returns the number of VMs currently queued and the server's PID.
 func (s *Server) Status(_ context.Context, _ *emptypb.Empty) (*cachepb.GrpcStatus, error) {
 	s.mu.Lock()
-	dropped := s.expiryLocked(time.Now())
+	dropped := s.expiryLocked(s.clockOrReal())
 	n := len(s.queue)
 	vms := make([]*cachepb.GrpcVMStatus, n)
 	for i, q := range s.queue {

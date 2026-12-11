@@ -364,7 +364,7 @@ func RunSource(ctx context.Context, cfg SourceConfig) error {
 	var tunnelName string
 	if cfg.TunnelMode == TunnelModeNone {
 		slog.Info("Tunnel mode 'none': skipping IP tunnel setup")
-	} else if name, genErr := generateTunnelName(); genErr != nil {
+	} else if name, genErr := generateTunnelNameWith(cfg.TunnelNameSource); genErr != nil {
 		return fmt.Errorf("generating tunnel name: %w", genErr)
 	} else if err := setupTunnel(ctx, cfg.DestIP, cfg.VMIP, cfg.TunnelMode, name); err != nil {
 		return fmt.Errorf("failed to create IP tunnel: %w", err)

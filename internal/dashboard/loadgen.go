@@ -272,12 +272,21 @@ func (a *App) handlePingStart(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, http.StatusAccepted, map[string]string{"message": "Ping load generator started", "target": pingTarget})
 }
 
-// addPing records a ping latency sample or error to the loadgen log buffer.
+// addPing records a sample stamped by the App clock (time.Now in
+// production, scripted in a replay), so a replayed loadgen script
+// emits byte-identical PingData.Time values instead of depending on
+// the host wall clock. Existing tests keep calling addPingAt with an
+// explicit stamp; production callers go through addPing.
+func (a *App) addPing(lat float64, errStr string) {
+	a.addPingAt(lat, errStr, a.clockOrReal())
+}
+
+// addPingAt records a ping latency sample or error to the loadgen log buffer.
 // A non-finite or negative latency (NaN from a future ParseFloat caller, Inf
 // from an overflowing duration ratio, or a clock step) is persisted here and
 // later marshaled by writeJSON, which rejects NaN/Inf: one such sample would
 // make every subsequent /api/status encode fail. Coerce it to an error sample.
-func (a *App) addPing(lat float64, errStr string) {
+func (a *App) addPingAt(lat float64, errStr string, at time.Time) {
 	if errStr == "" && (math.IsNaN(lat) || math.IsInf(lat, 0) || lat < 0) {
 		lat, errStr = 0, "Invalid latency"
 	}
@@ -286,7 +295,7 @@ func (a *App) addPing(lat float64, errStr string) {
 	// UTC with sub-second precision, matching MigrationHistoryEntry's
 	// StartedAt/CompletedAt, so every timestamp this API emits carries the
 	// same zone and resolution.
-	ts := time.Now().UTC().Format(time.RFC3339Nano)
+	ts := at.UTC().Format(time.RFC3339Nano)
 	a.loadgenMutex.Lock()
 	defer a.loadgenMutex.Unlock()
 	a.pingSeq++

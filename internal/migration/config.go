@@ -177,14 +177,20 @@ var CmdlineHostDir = "/tmp/katamaran-cmdlines"
 
 // SourceConfig holds all parameters for RunSource.
 type SourceConfig struct {
-	QMPSocket       string
-	DestIP          netip.Addr
-	VMIP            netip.Addr
-	DriveIDs        []string
-	SharedStorage   bool
-	TunnelMode      TunnelMode
-	DowntimeLimitMS int
-	AutoDowntime    bool
+	QMPSocket     string
+	DestIP        netip.Addr
+	VMIP          netip.Addr
+	DriveIDs      []string
+	SharedStorage bool
+	TunnelMode    TunnelMode
+	// TunnelNameSource mints the tunnel interface name. Nil uses
+	// production crypto/rand (see tunnelNameSource); a deterministic
+	// run injects a scripted source so the same script creates the
+	// same interface name. Unexported type, exported field so tests in
+	// this package can wire it; production callers leave it nil.
+	TunnelNameSource tunnelNameSource
+	DowntimeLimitMS  int
+	AutoDowntime     bool
 	// AutoDowntimeFloorMS overrides rttMinOverheadMS (and the implicit
 	// minimum on the auto-calculated downtime). Zero uses the package
 	// default. Ignored when AutoDowntime is false.

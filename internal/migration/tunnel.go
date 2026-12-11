@@ -28,15 +28,41 @@ const (
 	TunnelModeNone TunnelMode = "none"
 )
 
-// generateTunnelName returns a unique tunnel interface name for this migration.
-// Uses tunnelPrefix with a random hex suffix. The result is 14 characters,
+// tunnelNameFromBytes renders entropy bytes as a tunnel interface name:
+// tunnelPrefix plus a hex suffix. The result is 14 characters for 5 bytes,
 // within the Linux IFNAMSIZ limit (15 chars + null terminator).
-func generateTunnelName() (string, error) {
+func tunnelNameFromBytes(b []byte) string {
+	return tunnelPrefix + hex.EncodeToString(b)
+}
+
+// tunnelNameSource mints tunnel interface names. Production uses
+// crypto/rand (a tunnel name is a host-visible interface that must not
+// collide across concurrent migrations). crypto/rand is the one input
+// synctest cannot virtualize, so a deterministic run substitutes a
+// scripted source via generateTunnelNameWith and the same source script
+// creates the same interface name, byte for byte. Same seam shape as
+// orchestrator.native.ids.
+type tunnelNameSource func() (string, error)
+
+func randomTunnelName() (string, error) {
 	var b [5]byte
 	if _, err := rand.Read(b[:]); err != nil {
 		return "", fmt.Errorf("generating tunnel name: %w", err)
 	}
-	return tunnelPrefix + hex.EncodeToString(b[:]), nil
+	return tunnelNameFromBytes(b[:]), nil
+}
+
+// generateTunnelName returns a unique tunnel interface name for this migration
+// from production entropy. See tunnelNameSource for the replay seam.
+func generateTunnelName() (string, error) {
+	return generateTunnelNameWith(randomTunnelName)
+}
+
+func generateTunnelNameWith(src tunnelNameSource) (string, error) {
+	if src != nil {
+		return src()
+	}
+	return randomTunnelName()
 }
 
 // validateTunnelAddrs checks that both endpoints are valid addresses of the
