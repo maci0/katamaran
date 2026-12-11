@@ -464,9 +464,9 @@ cross-check: check-go
 	@set -e; \
 	for target in darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do \
 		printf 'cross-check: %s build\n' "$$target"; \
-		GOOS="$${target%%/*}" GOARCH="$${target##*/}" CGO_ENABLED=0 GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOSUMDB=off GOPROXY=off GOPRIVATE=off GOTOOLCHAIN=local go build ./cmd/... ./internal/...; \
+		GOOS="$${target%%/*}" GOARCH="$${target##*/}" CGO_ENABLED=0 GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go build ./cmd/... ./internal/...; \
 		printf 'cross-check: %s vet\n' "$$target"; \
-		GOOS="$${target%%/*}" GOARCH="$${target##*/}" CGO_ENABLED=0 GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOSUMDB=off GOPROXY=off GOPRIVATE=off GOTOOLCHAIN=local go vet ./...; \
+		GOOS="$${target%%/*}" GOARCH="$${target##*/}" CGO_ENABLED=0 GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go vet ./...; \
 	done
 
 # Run fuzz test seed corpus (instant, validates seeds across every package)

@@ -2805,8 +2805,8 @@ func TestHandleReadyz_NoScript(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
 		t.Fatalf("body is not the JSON error envelope: %v (body=%s)", err, w.Body.String())
 	}
-	if body["error"] != "not ready" {
-		t.Fatalf("error = %q, want %q", body["error"], "not ready")
+	if body["error"] != "orchestrator not wired" {
+		t.Fatalf("error = %q, want %q", body["error"], "orchestrator not wired")
 	}
 }
 
@@ -2827,8 +2827,8 @@ func TestHandleReadyz_ApiserverUnreachable(t *testing.T) {
 		t.Fatalf("readyz leaked raw dependency error: %s", w.Body.String())
 	}
 	var rbody map[string]string
-	if err := json.Unmarshal(w.Body.Bytes(), &rbody); err != nil || rbody["error"] != "not ready" {
-		t.Fatalf("readyz body = %q, want JSON error %q", w.Body.String(), "not ready")
+	if err := json.Unmarshal(w.Body.Bytes(), &rbody); err != nil || rbody["error"] != "apiserver unavailable" {
+		t.Fatalf("readyz body = %q, want JSON error %q", w.Body.String(), "apiserver unavailable")
 	}
 	w = httptest.NewRecorder()
 	handleHealthz(w, httptest.NewRequest(http.MethodGet, "/healthz", nil))
