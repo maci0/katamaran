@@ -55,7 +55,7 @@ See also: **[Installation Guide](docs/INSTALL.md)** · **[Usage Guide](docs/USAG
 
 ### Tutorial Requirements
 
-In addition to the [runtime prerequisites](#prerequisites) (QEMU 6.2+, Kata 3.x, iproute2, Go 1.27.5), the tutorial requires:
+In addition to the [runtime prerequisites](#prerequisites) (QEMU 6.2+, Kata 3.x, iproute2, Go 1.27.5 exactly, see `GO_PIN`), the tutorial requires:
 
 - Linux host with KVM (`/dev/kvm` must exist)
 - `minikube`, `kubectl`, `helm` installed

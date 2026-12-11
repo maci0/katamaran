@@ -315,9 +315,26 @@ test: check-node check-race
 # Pure-Go by design: no check-node. The dashboard *.test.cjs harness runs
 # only under `make test`; gating test-pkg on Node blocked every Go-only
 # edit on a machine without the pinned Node.
+# TEST= must match at least one test: `go test -run` exits 0 on a pattern
+# that matched nothing, so a typo'd/renamed test would pass green having
+# run nothing. Fail loud instead (same rationale as `make fuzz`'s seed
+# count): capture to a log, grep for a RUN line, and fail naming TEST=
+# when the count is zero. PKG= without ./ (e.g. internal/qmp) also fails
+# go's own resolution loudly today; the usage line shows the ./ form.
 test-pkg: check-race
 	@test -n "$(PKG)" || { printf 'usage: make test-pkg PKG=./internal/<pkg>/ [TEST=<regex>]\n' >&2; exit 1; }
-	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test $(PKG) $(if $(TEST),-run '$(TEST)') -race -count=1 -timeout 120s -v
+	@set -e; \
+	if GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= go test $(PKG) $(if $(TEST),-run '$(TEST)') -race -count=1 -timeout 120s -v > .gate-test-pkg.log 2>&1; then rc=0; else rc=1; fi; \
+	cat .gate-test-pkg.log; \
+	if [ -n "$(TEST)" ]; then \
+		matched=$$(grep -c -- '=== RUN' .gate-test-pkg.log || true); \
+		if [ "$$matched" -eq 0 ]; then \
+			printf 'test-pkg: TEST=%s matched no tests in $(PKG) (check the name/regex; end-anchor needs $$ in Make)\n' '$(TEST)' >&2; \
+			rm -f .gate-test-pkg.log; exit 1; \
+		fi; \
+	fi; \
+	rm -f .gate-test-pkg.log; \
+	test $$rc -eq 0
 
 # -race needs cgo: a C compiler, its headers, and CGO_ENABLED=1. Name the
 # missing piece instead of go's "cgo: ... compiler not found" / link errors.
