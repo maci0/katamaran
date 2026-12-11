@@ -214,11 +214,8 @@ func main() {
 	defer stop()
 
 	// Kata stages per-sandbox state (persist.json) in the sbs dir, the
-	// sibling of the watch dir (/run/vc/vm/ and /run/vc/sbs by default).
-	// filepath.Clean maps the root watch dir "/" to itself, so Dir yields
-	// "/" and the sibling is "/sbs"; trimming trailing separators first
-	// turned "/" into "" and a relative "sbs" path instead.
-	sbsDir := filepath.Join(filepath.Dir(filepath.Clean(*watchDir)), "sbs")
+	// sibling of the watch dir; see sbSiblingDir.
+	sbsDir := sbSiblingDir(*watchDir)
 	factory.LoadVMConfigFromNode(ctx, srv, sbsDir)
 	grpcServer := grpc.NewServer(grpc.UnaryInterceptor(recoverUnaryInterceptor))
 	cachepb.RegisterCacheServiceServer(grpcServer, srv)
@@ -262,6 +259,14 @@ func main() {
 		"vmconfig_unavailable", configMisses,
 		"watch_scan_errors", scanErrors,
 		"watch_scan_panics", scanPanics)
+}
+
+// sbSiblingDir derives the Kata sbs dir from the watch dir: the sibling
+// of watchDir ("/run/vc/vm/" and "/run/vc/sbs" by default). Clean before
+// Dir so a root or separator-terminated watch dir still yields an
+// absolute sibling ("/sbs"), not a working-directory-relative "sbs".
+func sbSiblingDir(watchDir string) string {
+	return filepath.Join(filepath.Dir(filepath.Clean(watchDir)), "sbs")
 }
 
 func fail(err error) {

@@ -188,29 +188,100 @@ func TestRunDestination_NegativeMultifd(t *testing.T) {
 	}
 }
 
+// TestRunDestination_SharedStorage_HappyPath pins the shared-storage
+// command sequence by recording what actually reaches QMP. The scripted
+// fake answers {"return":{}} to any command, so asserting only err==nil
+// passed even if RunDestination skipped migrate-incoming entirely (the
+// RESUME event it scripts is then never consumed) or inverted the
+// shared-storage branch and set up NBD for a drive that does not exist
+// on shared storage. The recording fake proves: capabilities carry no
+// multifd at 0 channels, migrate-incoming opens the listener, no
+// nbd-server-* command is sent in shared mode, and announce-self runs.
 func TestRunDestination_SharedStorage_HappyPath(t *testing.T) {
 	t.Parallel()
 
-	sock := qmptest.StartScriptedQMP(t, map[string][]string{
-		"migrate-incoming": {`{"return":{}}`, `{"event":"RESUME"}`},
+	sock, rec := startRecordingQMP(t, func(conn net.Conn, cmd recordedQMPCommand) string {
+		switch cmd.Execute {
+		case "migrate-incoming":
+			return `{"return":{}}` + "\n" + `{"event":"RESUME"}`
+		default:
+			return `{"return":{}}`
+		}
 	})
 
 	err := RunDestination(context.Background(), DestConfig{QMPSocket: sock, DriveIDs: []string{"drive-virtio-disk0"}, SharedStorage: true})
 	if err != nil {
 		t.Fatalf("RunDestination shared-storage happy path: %v", err)
 	}
+
+	commands := rec.Commands()
+	assertRecordedSubsequence(t, commands, []string{
+		"migrate-set-capabilities",
+		"migrate-incoming",
+		"announce-self",
+	})
+	for _, cmd := range commands {
+		if strings.HasPrefix(cmd.Execute, "nbd-server-") {
+			t.Fatalf("shared-storage run sent %q; NBD setup must be skipped: %v", cmd.Execute, recordedCommandNames(commands))
+		}
+		if cmd.Execute == "migrate-set-parameters" {
+			t.Fatalf("shared-storage run with 0 multifd channels sent migrate-set-parameters: %v", recordedCommandNames(commands))
+		}
+	}
+	var caps qmp.MigrateSetCapabilitiesArgs
+	decodeRecordedArgs(t, findRecordedCommand(t, commands, "migrate-set-capabilities"), &caps)
+	if len(caps.Capabilities) != 1 || caps.Capabilities[0] != (qmp.MigrationCapability{Capability: "auto-converge", State: true}) {
+		t.Fatalf("shared-storage capabilities = %+v, want only auto-converge", caps.Capabilities)
+	}
+	var incoming qmp.MigrateArgs
+	decodeRecordedArgs(t, findRecordedCommand(t, commands, "migrate-incoming"), &incoming)
+	if incoming.URI != "tcp:[::]:4444" {
+		t.Fatalf("migrate-incoming URI = %q, want tcp:[::]:4444", incoming.URI)
+	}
+	metaPath := filepath.Join(filepath.Dir(sock), migrationmeta.MigrationMetaFile)
+	if _, statErr := os.Stat(metaPath); statErr != nil {
+		t.Fatalf("migration meta not written on shared-storage happy path (%s): %v", metaPath, statErr)
+	}
 }
 
+// TestRunDestination_NonShared_HappyPath is the non-shared twin of the
+// shared-storage test above: it must prove the NBD exports were actually
+// added for the configured drive before RESUME, not merely that the run
+// returned nil against a fake that answers {} to everything.
 func TestRunDestination_NonShared_HappyPath(t *testing.T) {
 	t.Parallel()
 
-	sock := qmptest.StartScriptedQMP(t, map[string][]string{
-		"nbd-server-add": {`{"return":{}}`, `{"event":"RESUME"}`},
+	sock, rec := startRecordingQMP(t, func(conn net.Conn, cmd recordedQMPCommand) string {
+		switch cmd.Execute {
+		case "nbd-server-add":
+			return `{"return":{}}` + "\n" + `{"event":"RESUME"}`
+		default:
+			return `{"return":{}}`
+		}
 	})
 
 	err := RunDestination(context.Background(), DestConfig{QMPSocket: sock, DriveIDs: []string{"drive-virtio-disk0"}})
 	if err != nil {
 		t.Fatalf("RunDestination non-shared happy path: %v", err)
+	}
+
+	commands := rec.Commands()
+	assertRecordedSubsequence(t, commands, []string{
+		"migrate-set-capabilities",
+		"migrate-incoming",
+		"nbd-server-start",
+		"nbd-server-add",
+		"nbd-server-stop",
+		"announce-self",
+	})
+	var add qmp.NBDServerAddArgs
+	decodeRecordedArgs(t, findRecordedCommand(t, commands, "nbd-server-add"), &add)
+	if add.Device != "drive-virtio-disk0" || !add.Writable {
+		t.Fatalf("nbd-server-add args = %+v, want drive-virtio-disk0 writable", add)
+	}
+	metaPath := filepath.Join(filepath.Dir(sock), migrationmeta.MigrationMetaFile)
+	if _, statErr := os.Stat(metaPath); statErr != nil {
+		t.Fatalf("migration meta not written on non-shared happy path (%s): %v", metaPath, statErr)
 	}
 }
 

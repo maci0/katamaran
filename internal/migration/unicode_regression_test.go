@@ -59,15 +59,24 @@ func TestValidateDestConfigRejectsBadSandboxID(t *testing.T) {
 	}
 }
 
-func TestParsePodRefReturnsNFC(t *testing.T) {
+func TestParsePodRefRejectsNonASCII(t *testing.T) {
 	t.Parallel()
-	// NFD spelling of "café-0" (e + combining acute) must canonicalize to NFC.
-	ns, pod, err := parsePodRef("cafe\u0301-ns/cafe\u0301-0")
-	if err != nil {
-		t.Logf("parsePodRef rejected non-DNS name (expected): %v", err)
-		return
+	// parsePodRef is a DNS-1123 gate: the NFD spelling (e + combining
+	// acute) must be rejected outright, not canonicalized through.
+	// Letting it pass would let a non-ASCII ref reach the apiserver as
+	// a name no DNS-1123 lookup can resolve. The previous form passed
+	// on both branches (return on error, NFC assert on success) and
+	// pinned neither behavior.
+	if ns, pod, err := parsePodRef("cafe\u0301-ns/cafe\u0301-0"); err == nil {
+		t.Fatalf("parsePodRef accepted non-ASCII NFD ref as (%q, %q), want DNS-1123 rejection", ns, pod)
+	} else if ns != "" || pod != "" {
+		t.Fatalf("rejected ref returned (%q, %q), want empty pair", ns, pod)
 	}
-	if ns != "caf\u00e9-ns" || pod != "caf\u00e9-0" {
-		t.Fatalf("got %q/%q, want NFC forms", ns, pod)
+	ns, pod, err := parsePodRef("cafe-ns/cafe-0")
+	if err != nil {
+		t.Fatalf("parsePodRef(ASCII twin cafe-ns/cafe-0): %v", err)
+	}
+	if ns != "cafe-ns" || pod != "cafe-0" {
+		t.Fatalf("parsePodRef ASCII = %q/%q, want cafe-ns/cafe-0", ns, pod)
 	}
 }

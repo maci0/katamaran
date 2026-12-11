@@ -535,15 +535,41 @@ func TestHandleStatus_RepeatedCursorRejected(t *testing.T) {
 
 // TestHandleStatus_EmptyCursorAccepted pins that omitting a cursor, the
 // documented full-snapshot request, still answers 200.
+// TestHandleStatus_EmptyCursorAccepted pins empty cursors to the same
+// contract as absent cursors: a full snapshot. The
+// previous form asserted only the 200, so a regression that parsed ""
+// as cursor 0 (delta=false vs after=0) would return an empty delta
+// window with reset=false instead of "a log" and still pass — the
+// client would then poll forever seeing no logs.
 func TestHandleStatus_EmptyCursorAccepted(t *testing.T) {
 	t.Parallel()
 	app := &App{}
 	app.appendLog("a log")
+	app.addPing(1.25, "")
 	req := httptest.NewRequest(http.MethodGet, "/api/status?logs_after=&pings_after=", nil)
 	w := httptest.NewRecorder()
 	app.handleStatus(w, req)
 	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200 for empty cursors, got %v", w.Code)
+		t.Fatalf("expected 200 for empty cursors, got %v (body=%s)", w.Code, w.Body.String())
+	}
+	var got StatusResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode empty-cursor status: %v (body=%s)", err, w.Body.String())
+	}
+	if len(got.Logs) != 1 || got.Logs[0] != "a log" {
+		t.Fatalf("empty cursor logs = %v, want [a log] (full snapshot)", got.Logs)
+	}
+	if len(got.Pings) != 1 || got.Pings[0].Latency != 1.25 {
+		t.Fatalf("empty cursor pings = %v, want one 1.25 sample", got.Pings)
+	}
+	// Reset is only for a cursor outside the retained window; an absent
+	// cursor (delta=false in cursorWindow) returns the full buffer with
+	// reset=false, matching TestHandleStatus_DeltaLogsAndPings' baseline.
+	if got.LogsReset || got.PingsReset {
+		t.Fatalf("empty cursor reset = logs %v pings %v, want both false (full snapshot, no stale cursor)", got.LogsReset, got.PingsReset)
+	}
+	if got.LogsNext != 1 || got.PingsNext != 1 {
+		t.Fatalf("empty cursor next = logs %d pings %d, want 1/1", got.LogsNext, got.PingsNext)
 	}
 }
 

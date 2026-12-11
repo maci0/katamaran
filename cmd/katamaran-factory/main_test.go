@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -70,7 +69,7 @@ func TestSBSiblingDir(t *testing.T) {
 		{"/", "/sbs"},
 	}
 	for _, tc := range cases {
-		got := filepath.Join(filepath.Dir(filepath.Clean(tc.watch)), "sbs")
+		got := sbSiblingDir(tc.watch)
 		if got != tc.want {
 			t.Errorf("watch %q: sbs dir = %q, want %q", tc.watch, got, tc.want)
 		}
