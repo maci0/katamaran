@@ -393,7 +393,9 @@ func runServer(logFn func(format string, args ...any)) error {
 	// closer but the dup'd listener was closed explicitly).
 	_ = f.Close()
 
+	serveDone := make(chan struct{})
 	go func() {
+		defer close(serveDone)
 		// A panic inside any ttrpc handler would otherwise take down the whole
 		// shim process, losing the adopted VM's control plane while QEMU keeps
 		// running. Recover per-goroutine and log the stack.
@@ -416,6 +418,19 @@ func runServer(logFn func(format string, args ...any)) error {
 		// A hung ttrpc client during teardown surfaces here; log it so a
 		// dirty shutdown is distinguishable from a clean drain in shim.log.
 		logFn("server: shutdown did not drain cleanly within %s: %v", 5*time.Second, err)
+	}
+	// Join the Serve goroutine before returning: it owns the dup'd
+	// listener fd, so returning first would exit with that fd still
+	// open (and, if the process were ever reused, keep the socket
+	// bound after runServer reports shutdown done). Shutdown closes
+	// the listener, so Serve returns promptly; the bound only guards
+	// a Serve that ignores its listener close.
+	serveTimer := time.NewTimer(5 * time.Second)
+	select {
+	case <-serveDone:
+		serveTimer.Stop()
+	case <-serveTimer.C:
+		logFn("server: ttrpc Serve did not return within 5s of shutdown")
 	}
 	return nil
 }
