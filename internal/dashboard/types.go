@@ -115,8 +115,17 @@ type App struct {
 	// panic after the terminal switch) must not double-count the
 	// succeeded/failed counters or append a second history entry.
 	recordedMigrationID string
-	migrationStart      time.Time // when the current migration began
-	migrationCancel     context.CancelFunc
+	// migrateIdempotencyKeys maps a client Idempotency-Key from
+	// POST /api/migrate to the dashboard migration ID it started, in
+	// insertion order (key order slice is FIFO-bounded by
+	// maxMigrateIdempotencyKeys). Guarded by migrationMutex: a retry
+	// arriving after the first migration finished replays the recorded
+	// 202 instead of starting a second migration.
+	migrateIdempotencyKeys  map[string]string
+	migrateIdempotencyReqs  map[string]orchestrator.Request
+	migrateIdempotencyOrder []string
+	migrationStart          time.Time // when the current migration began
+	migrationCancel         context.CancelFunc
 	// orchMigrationID is the ID Orchestrator.Apply returned for the
 	// in-flight migration. handleMigrateStop passes it to
 	// Orchestrator.Stop, which is what actually deletes the underlying

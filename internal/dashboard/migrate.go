@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/maci0/katamaran/internal/migcontract"
 	"log/slog"
+	"maps"
 	"math"
 	"net/http"
 	"runtime/debug"
@@ -20,6 +21,19 @@ import (
 
 	"github.com/maci0/katamaran/internal/orchestrator"
 )
+
+// migrateIdempotencyKeyHeader is the optional client-supplied dedup key for
+// POST /api/migrate. A retry of one logical submission (lost 202 response,
+// double-click, operator resend) carries the same key and must not start a
+// second VM migration once the first has finished; the existing isMigrating
+// guard only covers the still-running window. Requests without the header
+// keep the legacy behaviour.
+const migrateIdempotencyKeyHeader = "Idempotency-Key"
+
+// maxMigrateIdempotencyKeys bounds the dedup ledger: it is a retry horizon,
+// not a history. Keys older than the newest maxMigrateIdempotencyKeys
+// submissions are forgotten, so the ledger cannot grow without bound.
+const maxMigrateIdempotencyKeys = 64
 
 // migrateFormKeys is the set of /api/migrate form fields scrubbed for shell
 // metacharacters before any value is forwarded to the orchestrator.
@@ -107,6 +121,12 @@ func (a *App) handleMigrate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !rejectUnknownPostFormFields(w, r, migrateFormKeySet, "Migration request") {
+		return
+	}
+	idemKey := r.Header.Get(migrateIdempotencyKeyHeader)
+	if idemKey != "" && !validRequestID(idemKey) {
+		slog.Warn("Migration request rejected: invalid Idempotency-Key", "request_id", requestIDFromContext(r.Context()))
+		jsonError(w, r, "Invalid Idempotency-Key header", http.StatusBadRequest)
 		return
 	}
 
@@ -310,6 +330,19 @@ func (a *App) handleMigrate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	a.migrationMutex.Lock()
+	if idemKey != "" {
+		if prevID, seen := a.migrateIdempotencyKeys[idemKey]; seen {
+			prevReq := a.migrateIdempotencyReqs[prevID]
+			same := requestsEqual(prevReq, req)
+			a.migrationMutex.Unlock()
+			if same {
+				writeJSON(w, r, http.StatusAccepted, map[string]string{"message": "Migration already started", "migration_id": prevID})
+			} else {
+				jsonError(w, r, "Idempotency-Key already used for a different migration request", http.StatusUnprocessableEntity)
+			}
+			return
+		}
+	}
 	if a.isMigrating {
 		runningID := a.migrationID
 		a.migrationMutex.Unlock()
@@ -329,6 +362,9 @@ func (a *App) handleMigrate(w http.ResponseWriter, r *http.Request) {
 	a.migrationID = migrationID
 	a.migrationStart = a.clockOrReal()
 	a.migrationsStarted++
+	if idemKey != "" {
+		a.recordIdempotencyKeyLocked(idemKey, migrationID, req)
+	}
 	dashboardMigrationsActive.Add(1)
 	// Use context.Background() so the migration process survives after
 	// the HTTP response is sent (r.Context() cancels on response write),
@@ -349,6 +385,59 @@ func (a *App) handleMigrate(w http.ResponseWriter, r *http.Request) {
 // progress marker. The orchestrator emits one every few seconds for up to
 // hours, so logging each one drowns the log without adding information.
 const progressLogInterval = 30 * time.Second
+
+// requestsEqual reports whether two orchestrator requests are the same
+// logical migration request. Dashboard-built requests have nil
+// DestNodeSelector/DestTolerations, but compare them anyway so a future
+// selector-bearing request cannot false-match on a reused key.
+func requestsEqual(a, b orchestrator.Request) bool {
+	if (a.SourcePod == nil) != (b.SourcePod == nil) {
+		return false
+	}
+	if a.SourcePod != nil && *a.SourcePod != *b.SourcePod {
+		return false
+	}
+	if (a.DestPod == nil) != (b.DestPod == nil) {
+		return false
+	}
+	if a.DestPod != nil && *a.DestPod != *b.DestPod {
+		return false
+	}
+	return a.SourceNode == b.SourceNode && a.DestNode == b.DestNode &&
+		maps.Equal(a.DestNodeSelector, b.DestNodeSelector) &&
+		slices.Equal(a.DestTolerations, b.DestTolerations) &&
+		a.SourceQMP == b.SourceQMP && a.VMIP == b.VMIP && a.DestQMP == b.DestQMP &&
+		a.DestIP == b.DestIP && a.Image == b.Image && a.SharedStorage == b.SharedStorage &&
+		a.ReplayCmdline == b.ReplayCmdline && a.TunnelMode == b.TunnelMode &&
+		a.DowntimeMS == b.DowntimeMS && a.AutoDowntime == b.AutoDowntime &&
+		a.TapNetns == b.TapNetns && a.TapIface == b.TapIface && a.MultifdChannels == b.MultifdChannels &&
+		a.AutoDowntimeFloorMS == b.AutoDowntimeFloorMS && a.CNIConvergenceDelaySeconds == b.CNIConvergenceDelaySeconds &&
+		a.PodWaitTimeoutSeconds == b.PodWaitTimeoutSeconds && a.SourceCleanup == b.SourceCleanup &&
+		a.AdoptVM == b.AdoptVM && a.LogLevel == b.LogLevel && a.LogFormat == b.LogFormat
+}
+
+// recordIdempotencyKeyLocked binds key to migrationID and its request.
+// Caller holds migrationMutex. FIFO-evicts beyond the retention bound so
+// the ledger stays a retry horizon, never an unbounded history.
+func (a *App) recordIdempotencyKeyLocked(key, migrationID string, req orchestrator.Request) {
+	if a.migrateIdempotencyKeys == nil {
+		a.migrateIdempotencyKeys = make(map[string]string)
+	}
+	if a.migrateIdempotencyReqs == nil {
+		a.migrateIdempotencyReqs = make(map[string]orchestrator.Request)
+	}
+	a.migrateIdempotencyKeys[key] = migrationID
+	a.migrateIdempotencyReqs[migrationID] = req
+	a.migrateIdempotencyOrder = append(a.migrateIdempotencyOrder, key)
+	for len(a.migrateIdempotencyOrder) > maxMigrateIdempotencyKeys {
+		old := a.migrateIdempotencyOrder[0]
+		a.migrateIdempotencyOrder = a.migrateIdempotencyOrder[1:]
+		if oldID, ok := a.migrateIdempotencyKeys[old]; ok {
+			delete(a.migrateIdempotencyKeys, old)
+			delete(a.migrateIdempotencyReqs, oldID)
+		}
+	}
+}
 
 // runOrchestrator submits req to orch, reflects each StatusUpdate into the
 // dashboard log buffer, and finalises migration counters when the watch

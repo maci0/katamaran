@@ -592,6 +592,13 @@
         return true;
     }
 
+    // One Idempotency-Key per logical migration submission: minted on
+    // form change away from the submitted values is handled by clearing
+    // on any input, so a retry of the same submit (lost response) reuses
+    // it and the server replays the first 202 instead of re-migrating.
+    var migrateIdemKey = '';
+    migrationForm.addEventListener('input', function() { migrateIdemKey = ''; });
+
     migrationForm.addEventListener('submit', function(e) {
         e.preventDefault();
         var form = e.target;
@@ -685,7 +692,10 @@
         btn.disabled = true;
         btn.textContent = 'Starting\u2026';
         btn.setAttribute('aria-busy', 'true');
-        apiCall('/api/migrate', { method: 'POST', body: new URLSearchParams(new FormData(form)) })
+        if (!migrateIdemKey) {
+            migrateIdemKey = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : (Date.now() + '-' + Math.random().toString(36).slice(2));
+        }
+        apiCall('/api/migrate', { method: 'POST', headers: { 'Idempotency-Key': migrateIdemKey }, body: new URLSearchParams(new FormData(form)) })
             .then(function(r) {
                 if (r) {
                     showToast('Migration started', 'success');
