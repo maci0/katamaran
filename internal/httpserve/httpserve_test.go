@@ -22,6 +22,15 @@ func TestValidListenAddr(t *testing.T) {
 		{"localhost:8081", true},
 		{":0", true},
 		{":http", true},
+		// Padded values validate (callers store the trimmed form, matching
+		// the --leader-namespace trim in katamaran-mgr; the predicate
+		// itself must not reject what the callers accept) instead of
+		// failing startup with a generic invalid-address error that never
+		// hints the value was padded.
+		{" :8081 ", true},
+		{":8081\n", true},
+		{"  ", false},
+		{" 127.0.0.1:8081 ", true},
 		{"localhost", false},
 		{":65536", false},
 		{"", false},

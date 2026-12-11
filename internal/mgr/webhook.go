@@ -33,7 +33,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
 
-	"github.com/maci0/katamaran/internal/controller"
+	"github.com/maci0/katamaran/internal/httpserve"
 )
 
 // Admission webhook counters surfaced by katamaran-mgr's /metrics endpoint
@@ -186,9 +186,20 @@ func PatchWebhookConfigCABundle(ctx context.Context, kube kubernetes.Interface, 
 // install-time, not user-configurable.
 const WebhookConfigName = "katamaran-mgr"
 
+// AdmissionDecider is the webhook transport's dependency: the pod-create
+// decision the admission layer needs, nothing of the reconciler. The
+// concrete *controller.Reconciler satisfies it in production wiring
+// (cmd/katamaran-mgr); tests can substitute a stub without building a
+// reconciler. Keeping the transport on this interface is what lets
+// internal/mgr stay off internal/controller for its HTTP surface
+// (debug.go's metrics snapshot still reads controller progress).
+type AdmissionDecider interface {
+	ShouldDenyPodCreate(pod *corev1.Pod) string
+}
+
 // webhookMux is ServeWebhook's route table, extracted so tests exercise
 // the production routing (including the JSON error fallback) without TLS.
-func webhookMux(rec *controller.Reconciler) *http.ServeMux {
+func webhookMux(rec AdmissionDecider) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /admit", func(w http.ResponseWriter, r *http.Request) { HandleAdmit(w, r, rec) })
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
@@ -196,7 +207,7 @@ func webhookMux(rec *controller.Reconciler) *http.ServeMux {
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write([]byte("ok\n"))
 	})
-	mux.HandleFunc("/", muxFallback(map[string]string{"/admit": "POST", "/healthz": "GET, HEAD"}))
+	mux.HandleFunc("/", httpserve.MuxFallback(map[string]string{"/admit": "POST", "/healthz": "GET, HEAD"}))
 	return mux
 }
 
@@ -209,12 +220,12 @@ func webhookMux(rec *controller.Reconciler) *http.ServeMux {
 // OnStartedLeading callback), not ServeWebhook's, so multi-replica mgr
 // deployments don't have followers overwriting the leader's caBundle with
 // their own (unused) cert.
-func ServeWebhook(ctx context.Context, addr string, cert tls.Certificate, rec *controller.Reconciler) error {
+func ServeWebhook(ctx context.Context, addr string, cert tls.Certificate, rec AdmissionDecider) error {
 	mux := webhookMux(rec)
 
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           securityHeaders(mux),
+		Handler:           httpserve.PlainHeaders(mux),
 		ReadHeaderTimeout: 5 * time.Second,
 		MaxHeaderBytes:    64 << 10, // same cap as the dashboard server; bounds header memory on the long-lived listener
 		// Bound the whole request lifecycle and idle keep-alives. Without
@@ -229,7 +240,7 @@ func ServeWebhook(ctx context.Context, addr string, cert tls.Certificate, rec *c
 		},
 	}
 	slog.Info("Admission webhook listening", "addr", addr)
-	if err := ServeHTTP(ctx, srv, func() error { return srv.ListenAndServeTLS("", "") }); err != nil {
+	if err := httpserve.Serve(ctx, srv, func() error { return srv.ListenAndServeTLS("", "") }, httpserve.DefaultShutdownTimeout, nil); err != nil {
 		return fmt.Errorf("webhook server: %w", err)
 	}
 	return nil
@@ -240,7 +251,7 @@ func ServeWebhook(ctx context.Context, addr string, cert tls.Certificate, rec *c
 // and writes the AdmissionReview response. failurePolicy=Ignore on the
 // webhook config means decode/internal errors fall through to "allow",
 // so the cluster never wedges on a busted webhook.
-func HandleAdmit(w http.ResponseWriter, r *http.Request, rec *controller.Reconciler) {
+func HandleAdmit(w http.ResponseWriter, r *http.Request, rec AdmissionDecider) {
 	start := time.Now()
 	// A panic here must not vanish into net/http's per-connection recovery
 	// (std-log line outside the slog stream, no counter): with
