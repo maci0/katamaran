@@ -323,7 +323,7 @@ fuzz:
 
 # Run actual fuzzing for 30s per target. Each target is its own
 # prerequisite so `make -j4 fuzz-long` runs four targets at a time instead
-# of 29 serial 30s runs (~15 min wall). Targets write only their own
+# of 31 serial 30s runs (~15 min wall). Targets write only their own
 # testdata/fuzz/<name>/ corpus on a crasher, so parallel targets never
 # share an output path. Serial `make fuzz-long` still runs every target
 # exactly once; -j only overlaps them.

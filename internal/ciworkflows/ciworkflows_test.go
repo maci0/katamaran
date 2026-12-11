@@ -567,8 +567,8 @@ func TestFuzzLongRunsOnSchedule(t *testing.T) {
 		t.Errorf("Makefile: fuzz-long must depend on FUZZ_LONG_TARGETS")
 	}
 	declared := strings.Count(makefile, "-fuzztime=30s")
-	if declared != 29 {
-		t.Errorf("Makefile: want 29 fuzz-long targets, got %d", declared)
+	if declared != 31 {
+		t.Errorf("Makefile: want 31 fuzz-long targets, got %d", declared)
 	}
 	names := fuzzTargetNames(t)
 	for _, name := range names {

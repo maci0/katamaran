@@ -1,4 +1,4 @@
-package main
+package mgr
 
 import (
 	"bytes"
@@ -18,7 +18,7 @@ func TestWriteProgressMetricsEscapesLabelValues(t *testing.T) {
 		"mig\x01\xff\"x": {Phase: "bad\nphase", RAMTransferred: 1},
 	}
 	var buf bytes.Buffer
-	writeProgressMetrics(&buf, snap)
+	WriteProgressMetrics(&buf, snap)
 	out := buf.String()
 	if strings.Contains(out, `\x`) {
 		t.Fatalf("exposition contains Go-only escape Prometheus rejects: %q", out)

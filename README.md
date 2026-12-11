@@ -299,10 +299,7 @@ cmd/
     main_test.go                # CLI validation tests
   katamaran-mgr/
     main.go                     # Migration CRD controller entrypoint
-    webhook.go                  # Admission webhook server (deny RS replacements during adoption)
-    debug.go                    # /healthz, /readyz, /metrics handlers; /debug/vars behind --enable-debug
     main_test.go                # Controller CLI helper tests
-    webhook_test.go             # Admission webhook handler tests
   containerd-shim-katamaran-adopted-v2/
     doc.go                      # Package doc (linux-only platform claim)
     main.go                     # Containerd v2 shim (ttrpc TaskService) that adopts a migrated QEMU (Approach E)
@@ -422,7 +419,7 @@ internal/
     utf8sanitize_test.go        # UTF-8 sanitization tests
     vmconfigwrite_test.go       # VMConfig write failure handling tests
     parsers_fuzz_test.go        # Fuzz tests for cmdline and pod-ref parsers
-    markers.go                  # KATAMARAN_* stdout marker lines the orchestrator scrapes
+    scanparsers_fuzz_test.go    # Fuzz tests for pod-log marker scanning
     validation_test.go          # Tap-interface / netns / drive-id validator tests
     source.go                   # Source-side migration logic and polling
     source_test.go              # Source unit tests
@@ -481,6 +478,14 @@ internal/
     signalctx_test.go           # Signal context tests
   ciworkflows/
     ciworkflows_test.go         # CI workflow invariant tests
+  migcontract/
+    migcontract.go              # Shared KATAMARAN_* markers, Job deadline, and tuning bounds
+    migcontract_test.go         # Marker and bound contract tests
+  mgr/
+    debug.go                    # /healthz, /readyz, /metrics handlers; /debug/vars behind --enable-debug
+    webhook.go                  # Admission webhook server (deny RS replacements during adoption)
+    debug_test.go               # Debug-server and metrics tests
+    webhook_test.go             # Admission webhook handler tests
 deploy/
   dashboard.yaml                # Dashboard Kubernetes Deployment (defines no Service; see metrics-services.yaml warning)
   daemonset.yaml                # DaemonSet for node setup (binaries, kernel modules, QMP config when present)

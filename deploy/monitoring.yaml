@@ -51,7 +51,7 @@ spec:
 # Alert rules for the counters the two workloads export. Kept with the
 # ServiceMonitors because both need the Prometheus Operator; applying this
 # file without it fails the same way. Every expression below names a series
-# the code actually emits (see cmd/katamaran-mgr/debug.go specs and
+# the code actually emits (see internal/mgr/debug.go specs and
 # internal/dashboard/metrics.go serveDashboardMetrics): an alert on a
 # misspelled series never fires and never errors, which is worse than no
 # alert. Durations use increase(), not rate(), so a counter that advances

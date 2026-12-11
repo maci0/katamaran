@@ -1,4 +1,4 @@
-package main
+package mgr
 
 import (
 	"crypto/x509"
