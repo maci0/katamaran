@@ -131,18 +131,14 @@ func (d *nativeDiscoverer) ListKataNodes(ctx context.Context) ([]NodeInfo, error
 func nfc(s string) string { return norm.NFC.String(s) }
 
 func (d *nativeDiscoverer) LookupPodNode(ctx context.Context, namespace, name string) (string, error) {
-	namespace, name = nfc(namespace), nfc(name)
-	p, err := d.client.CoreV1().Pods(namespace).Get(ctx, name, metav1.GetOptions{})
+	info, err := d.LookupSourcePod(ctx, namespace, name)
 	if err != nil {
-		if apierrors.IsNotFound(err) {
-			return "", fmt.Errorf("get pod %s/%s: %w: %w", namespace, name, ErrPodNotFound, err)
-		}
-		return "", fmt.Errorf("get pod %s/%s: %w", namespace, name, err)
+		return "", err
 	}
-	if p.Spec.NodeName == "" {
-		return "", fmt.Errorf("pod %s/%s has no nodeName", namespace, name)
+	if info.Node == "" {
+		return "", fmt.Errorf("pod %s/%s has no nodeName", nfc(namespace), nfc(name))
 	}
-	return p.Spec.NodeName, nil
+	return info.Node, nil
 }
 
 func (d *nativeDiscoverer) LookupNodeInternalIP(ctx context.Context, name string) (string, error) {

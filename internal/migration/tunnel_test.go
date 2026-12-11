@@ -10,9 +10,9 @@ import (
 
 func TestGenerateTunnelName(t *testing.T) {
 	t.Parallel()
-	name, err := generateTunnelName()
+	name, err := generateTunnelNameWith(nil)
 	if err != nil {
-		t.Fatalf("generateTunnelName: %v", err)
+		t.Fatalf("generateTunnelNameWith(nil): %v", err)
 	}
 	if !strings.HasPrefix(name, tunnelPrefix) {
 		t.Fatalf("expected prefix %q, got %q", tunnelPrefix, name)
@@ -23,9 +23,9 @@ func TestGenerateTunnelName(t *testing.T) {
 	}
 
 	// Names should be unique.
-	name2, err := generateTunnelName()
+	name2, err := generateTunnelNameWith(nil)
 	if err != nil {
-		t.Fatalf("second generateTunnelName: %v", err)
+		t.Fatalf("second generateTunnelNameWith(nil): %v", err)
 	}
 	if name == name2 {
 		t.Fatalf("expected unique names, got %q twice", name)
