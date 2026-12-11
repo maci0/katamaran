@@ -99,11 +99,12 @@ func (s *Server) expiryLocked(now time.Time) []string {
 // paged nobody until a human read the node logs. Every other counter's
 // Add site mirrors here, so one PrometheusRule alert on this series
 // (monitoring.yaml, emitted via the factory's periodic counters line as
-// factory_errors_total) covers scan errors, scan panics, and queue-full
-// drops — the failure modes, not the healthy offered/served flow.
+// factory_errors_total) covers scan errors, scan panics, queue-full
+// drops, and recovered handler/poller panics (RecordPanic) — the failure
+// modes, not the healthy offered/served flow.
 var (
-	// factoryErrorsTotal mirrors fScanErrors+fScanPanics+fDropped: see the
-	// block comment above.
+	// factoryErrorsTotal mirrors fScanErrors+fScanPanics+fDropped+fPanics: see
+	// the block comment above.
 	factoryErrorsTotal = expvar.NewInt("katamaran_factory_errors_total")
 	fOffered           = expvar.NewInt("katamaran_factory_vm_offered_total")
 	fServed            = expvar.NewInt("katamaran_factory_vm_served_total")
@@ -112,15 +113,34 @@ var (
 	fConfigMisses      = expvar.NewInt("katamaran_factory_vmconfig_unavailable_total")
 	fScanErrors        = expvar.NewInt("katamaran_factory_watch_scan_errors_total")
 	fScanPanics        = expvar.NewInt("katamaran_factory_watch_scan_panics_total")
+	// fPanics counts recovered panics outside the watcher scan (the gRPC
+	// handler interceptor in cmd/katamaran-factory and the VMConfig poller
+	// in nodeconfig.go). Those sites logged at Error but counted nothing, so
+	// the periodic counters line and the factory_errors_total alert could
+	// not see a handler panicking on every call while the watcher stayed
+	// healthy. RecordPanic is the one Add site (see below).
+	fPanics = expvar.NewInt("katamaran_factory_panics_total")
 )
 
-// CountersSnapshot returns the live factory counters for the shutdown log
-// line (see cmd/katamaran-factory). The daemon has no metrics endpoint, so
-// these values reaching the log at exit is what lets an operator correlate
-// offered/served/dropped/fallbacks and scan failures with the watcher logs.
-func CountersSnapshot() (offered, served, dropped, emptyQueue, configMisses, scanErrors, scanPanics, errors int64) {
+// RecordPanic counts one recovered panic outside the watcher scan and
+// mirrors it into factoryErrorsTotal, so cmd/katamaran-factory's gRPC
+// interceptor and the VMConfig poller feed the same log-based alert as
+// watcher scan errors. Exported because the interceptor lives in cmd.
+func RecordPanic() {
+	fPanics.Add(1)
+	factoryErrorsTotal.Add(1)
+}
+
+// CountersSnapshot returns the live factory counters for the periodic
+// counters line and the shutdown log line (see cmd/katamaran-factory).
+// The daemon has no metrics endpoint, so these values reaching the log
+// is what lets an operator correlate offered/served/dropped/fallbacks and
+// scan/handler failures with the watcher logs. panics counts RecordPanic
+// recoveries outside the watcher scan (handler interceptor, VMConfig
+// poller); scanPanics is the watcher-only subset.
+func CountersSnapshot() (offered, served, dropped, emptyQueue, configMisses, scanErrors, scanPanics, panics, errors int64) {
 	return fOffered.Value(), fServed.Value(), fDropped.Value(),
-		fEmptyQueue.Value(), fConfigMisses.Value(), fScanErrors.Value(), fScanPanics.Value(), factoryErrorsTotal.Value()
+		fEmptyQueue.Value(), fConfigMisses.Value(), fScanErrors.Value(), fScanPanics.Value(), fPanics.Value(), factoryErrorsTotal.Value()
 }
 
 // MigrationState is the metadata written by the destination katamaran

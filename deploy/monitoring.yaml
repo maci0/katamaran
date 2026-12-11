@@ -91,6 +91,15 @@ spec:
       annotations:
         summary: "Admission webhook failing open (allow on internal error)"
         description: "katamaran_webhook_fail_open_total increased in the last 5m. With failurePolicy=Ignore every affected Pod create is allowed without the adoption-pending check; inspect katamaran-mgr logs for 'Admission webhook failing open'."
+    - alert: KatamaranWebhookApproachingTimeout
+      expr: increase(katamaran_webhook_duration_ms_bucket_total{bucket="gte_3s"}[10m]) >= 3
+      for: 2m
+      labels:
+        severity: warning
+        component: webhook
+      annotations:
+        summary: "Admission webhook calls approaching the 5s apiserver timeout"
+        description: "3+ admissions landed in the gte_3s duration bucket (katamaran_webhook_duration_ms_bucket_total) in 10m. The apiserver gives the webhook 5s (timeoutSeconds in manager.yaml) before failurePolicy=Ignore allows the Pod unchecked, so a slow ShouldDenyPodCreate is a fail-open that leaves no fail_open count until it crosses the deadline. Check apiserver latency and the katamaran-mgr pod's CPU saturation."
     - alert: KatamaranMigrationFailing
       expr: increase(katamaran_migrations_results_total{outcome="error"}[15m]) >= 3
       for: 1m
@@ -112,6 +121,15 @@ spec:
       annotations:
         summary: "Over half of recent migrations failed"
         description: "More than 50% of completed controller migrations in 15m ended in error (minimum 4 completions). Check whether one dest node or one source workload dominates via Migration CRs."
+    - alert: KatamaranWatchLost
+      expr: increase(katamaran_migrations_watch_lost_total[10m]) > 0
+      for: 1m
+      labels:
+        severity: warning
+        component: migration
+      annotations:
+        summary: "Migration watch closed without a terminal phase"
+        description: "katamaran_migrations_watch_lost_total increased: the orchestrator watch closed before a success/failure update, so the outcome was recorded as error sight-unseen (the Migration CR is patched Failed, but which dependency died is only in the mgr log). Pivot to katamaran-mgr logs filtered by migration_id for the last phase transition before the close."
     - alert: KatamaranTerminalStatusPatchLost
       expr: increase(katamaran_migrations_terminal_status_patch_exhausted_total[10m]) > 0
       for: 1m
@@ -178,6 +196,15 @@ spec:
       annotations:
         summary: "Dashboard returning 5xx repeatedly"
         description: "dashboard_http_server_errors_total advanced 3 or more times in 5m. Pivot to dashboard logs at WARN/ERROR (request_id correlates each line)."
+    - alert: KatamaranDashboardSlowRequests
+      expr: increase(dashboard_http_slow_requests_total[10m]) >= 5
+      for: 2m
+      labels:
+        severity: warning
+        component: dashboard
+      annotations:
+        summary: "Dashboard requests slower than 5s repeatedly"
+        description: "dashboard_http_slow_requests_total advanced 5 or more times in 10m: dashboard handlers are crossing the 5s slow-request threshold (slowRequestThreshold in internal/dashboard/middleware.go), which usually means a wedged orchestrator call or an exhausted pod. Pivot to dashboard logs at WARN/ERROR (request_id correlates each line)."
     - alert: KatamaranDashboardReadinessFailing
       expr: increase(dashboard_readiness_failures_total[5m]) >= 3
       for: 1m
@@ -245,4 +272,4 @@ spec:
         component: factory
       annotations:
         summary: "katamaran-factory error counter advancing (watcher blind or queue dropping)"
-        description: "factory_errors_total (katamaran-factory counters log line, aggregate of watcher scan errors/panics and queue-full VM drops) advanced repeatedly. Check the factory pod logs on the node: a blind watcher never offers migrated VMs, and queue-full drops shrink the adoptable set. Pivot by migration_id in the factory log."
+        description: "factory_errors_total (katamaran-factory counters log line, aggregate of watcher scan errors/panics, queue-full VM drops, and panics_total handler/poller recoveries) advanced repeatedly. Check the factory pod logs on the node: a blind watcher never offers migrated VMs, and queue-full drops shrink the adoptable set. Pivot by migration_id in the factory log."

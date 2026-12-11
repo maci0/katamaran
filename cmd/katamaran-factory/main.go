@@ -75,6 +75,7 @@ import (
 func recoverUnaryInterceptor(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (resp any, err error) {
 	defer func() {
 		if rec := recover(); rec != nil {
+			factory.RecordPanic()
 			slog.Error("gRPC handler panic", "method", info.FullMethod, "panic", rec, "stack", string(debug.Stack()))
 			err = status.Errorf(codes.Internal, "internal server error")
 		}
@@ -387,7 +388,7 @@ func main() {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				offered, served, dropped, emptyQueue, configMisses, scanErrors, scanPanics, factoryErrors := factory.CountersSnapshot()
+				offered, served, dropped, emptyQueue, configMisses, scanErrors, scanPanics, panics, factoryErrors := factory.CountersSnapshot()
 				slog.Info("katamaran-factory counters",
 					"vm_offered", offered,
 					"vm_served", served,
@@ -396,6 +397,7 @@ func main() {
 					"vmconfig_unavailable", configMisses,
 					"watch_scan_errors", scanErrors,
 					"watch_scan_panics", scanPanics,
+					"panics_total", panics,
 					"factory_errors_total", factoryErrors)
 			}
 		}
@@ -427,7 +429,7 @@ func main() {
 	// operator. Without it the expvar counters die with the process and a
 	// factory that dropped every offer or went blind to scan errors looks
 	// identical to a healthy idle one.
-	offered, served, dropped, emptyQueue, configMisses, scanErrors, scanPanics, factoryErrors := factory.CountersSnapshot()
+	offered, served, dropped, emptyQueue, configMisses, scanErrors, scanPanics, panics, factoryErrors := factory.CountersSnapshot()
 	slog.Info("katamaran-factory shut down",
 		"vm_offered", offered,
 		"vm_served", served,
@@ -436,6 +438,7 @@ func main() {
 		"vmconfig_unavailable", configMisses,
 		"watch_scan_errors", scanErrors,
 		"watch_scan_panics", scanPanics,
+		"panics_total", panics,
 		"factory_errors_total", factoryErrors)
 }
 
