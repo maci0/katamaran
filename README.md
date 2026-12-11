@@ -386,7 +386,7 @@ internal/
   images/
     images_test.go              # Shipped-image invariants (pins, labels, USER, ENTRYPOINT)
     packaging_test.go           # Healthcheck, numeric USER, apk pin, and license packaging tests
-    toolchain_test.go           # Go version consistency across go.mod, CI, and Dockerfiles
+    toolchain_test.go           # Builder reproducibility pins (GOAMD64/GOARM64, GOWORK/GOENV/GOPROXY, GOROOT/GO111MODULE/GOFIPS140) and Go version consistency across go.mod, the Makefile GO_PIN, CI, and Dockerfiles
   nodecli/
     cli.go                      # Primary source/destination CLI implementation
     cli_test.go                 # CLI validation and flag behavior tests
@@ -397,11 +397,12 @@ internal/
     utf8truncate.go             # Grapheme-safe UTF-8 prefix truncation for log text
     utf8truncate_test.go        # UTF-8 truncation tests
   manifests/
-    hardening_test.go           # Privileged-container allowlist keyed by manifest file
+    manifests_test.go           # No production code: decodes every first-party manifest into typed API objects (the stand-in for a schema validator) and checks cross-file references (ServiceAccounts, roleRefs, ServiceMonitors, pinned namespaces)
+    hardening_test.go           # Workload hardening, token mounts, and probe declarations
     images_test.go              # Third-party image pinning and version floors
-    manifests_test.go           # Decodes every first-party manifest into typed API objects and
-                                #   checks cross-file references (ServiceAccounts, roleRefs,
-                                #   ServiceMonitor selectors, pinned namespaces)
+    refs_test.go                # Service target ports, PDB/affinity selectors, volume mounts, bounded Jobs, workload selectors
+    crossrefs_test.go           # Script-manifest namespaces, adoption RuntimeClasses, mgr lease/leader-label RBAC
+    alerting_test.go            # PrometheusRules alert on every emitted blind-spot counter (documented contract in README.md)
   migration/
     config.go                   # SourceConfig / DestConfig types, shared constants, and QEMU URI helpers
     config_test.go              # Config unit tests

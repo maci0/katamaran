@@ -88,7 +88,7 @@ make doctor       # optional preflight: lists every missing/mismatched pinned to
 make check
 ```
 
-`make check` verifies downloaded modules, runs `vet`, race-enabled tests, smoke tests, fuzz seeds, ShellCheck, Biome, and yamllint, then builds all seven binaries in `bin/`. `make help` lists individual targets. Keep Go's default temporary directory or use a short `TMPDIR`: the tests create Unix sockets, whose paths are limited by Linux.
+`make check` verifies downloaded modules, runs `vet`, race-enabled tests, smoke tests, fuzz seeds, ShellCheck, Biome, and yamllint, then builds all seven binaries in `bin/`. `make help` lists individual targets. Socket-bearing tests use short paths (`internal/testutil.ShortTempDir`): the `sockaddr_un` path is capped (104 bytes on macOS, 108 on Linux), so a long `TMPDIR` can push a QMP socket path over the limit.
 
 For an edit-test loop, run only the package or named test you changed:
 
