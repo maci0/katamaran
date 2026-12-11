@@ -194,7 +194,7 @@ make fuzz-long    # every target below, 30s each
 # Or individual targets:
 go test ./internal/qmp/ -fuzz=FuzzResponseUnmarshal -fuzztime=30s
 go test ./internal/migration/ -fuzz=FuzzParseCmdlineBytes -fuzztime=30s
-go test ./cmd/katamaran-mgr/ -fuzz=FuzzHandleAdmit -fuzztime=30s
+go test ./internal/mgr/ -fuzz=FuzzHandleAdmit -fuzztime=30s
 ```
 
 > **Note:** Go fuzzing runs one fuzz target at a time. Each command above fuzzes a single target. Crashing inputs are saved to `testdata/fuzz/<FuzzTargetName>/` and replayed automatically on subsequent `go test` runs.
@@ -227,7 +227,7 @@ go test ./cmd/katamaran-mgr/ -fuzz=FuzzHandleAdmit -fuzztime=30s
 | `FuzzHandleMigrate` | `internal/dashboard` | Whole `/api/migrate` form POST through handler, validators, and orchestrator `Validate`: 202 iff exactly one validated `Apply` |
 | `FuzzFindSandboxPersist` | `internal/sandboxpersist` | Kata `persist.json` bytes through the node sandbox scanner; a returned record must re-decode to the same fields |
 | `FuzzReadRequest` | `cmd/katamaran-orchestrator` | JSON request decoding + validation on stdin bytes |
-| `FuzzHandleAdmit` | `cmd/katamaran-mgr` | Admission webhook HTTP handler with arbitrary request bodies (must never panic or wedge pod creation) |
+| `FuzzHandleAdmit` | `internal/mgr` | Admission webhook HTTP handler with arbitrary request bodies (must never panic or wedge pod creation) |
 | `FuzzValidAdoptedSandboxID` | `cmd/containerd-shim-katamaran-adopted-v2` | Sandbox-id validation cannot produce cgroup path escapes |
 | `FuzzDecodeAdoptedSandboxID` | `cmd/containerd-shim-katamaran-adopted-v2` | OCI bundle decoding for sandbox adoption receives arbitrary bytes without panicking |
 | `FuzzSpecToRequest` | `internal/controller` | Migration CR spec to orchestrator request conversion |

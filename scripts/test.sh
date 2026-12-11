@@ -42,7 +42,7 @@ fi
 if command -v go &>/dev/null; then
     GO_CMD="go"
 else
-    echo "Error: Go not found. Install Go 1.26+ system-wide."
+    echo "Error: Go not found. Install the version pinned by GO_PIN in the Makefile (see docs/TESTING.md)."
     exit 1
 fi
 readonly GO_CMD

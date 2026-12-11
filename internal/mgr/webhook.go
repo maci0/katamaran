@@ -94,9 +94,10 @@ func GenerateWebhookCert(serviceName, namespace string) (tls.Certificate, []byte
 }
 
 // GenerateWebhookCertWithClock is GenerateWebhookCert with an injected
-// clock for replay tests in other packages; nil means time.Now. The key
-// and serial stay crypto/rand so a scripted clock never mints a
-// predictable TLS key.
+// clock for replay tests in other packages; nil means time.Now. It pins
+// the cert validity window for scripted replays, without a
+// scripted-clock global. The key and serial stay crypto/rand so a
+// scripted clock never mints a predictable TLS key.
 func GenerateWebhookCertWithClock(serviceName, namespace string, clock func() time.Time) (tls.Certificate, []byte, error) {
 	return generateWebhookCertWithClock(serviceName, namespace, clock)
 }

@@ -209,7 +209,7 @@ check: check-go
 # matching lint/test target will fail the same way.
 doctor:
 	@status=0; \
-	for t in check-node check-race check-shellcheck check-yamllint check-biome; do \
+	for t in check-go check-node check-race check-shellcheck check-yamllint check-biome; do \
 		if out=$$($(MAKE) -s $$t 2>&1); then \
 			printf 'ok      %s\n' "$$t"; \
 		else \
@@ -221,7 +221,7 @@ doctor:
 	if command -v go >/dev/null 2>&1; then \
 		printf 'ok      go %s (go.mod requires %s; GOTOOLCHAIN=local pins builds to it)\n' "$$(go version | sed 's/.*go//;s/ .*//')" "$$(sed -n 's/^go //p' go.mod)"; \
 	else \
-		printf 'MISSING go (not on PATH); install the version in go.mod\n'; status=1; \
+		printf 'MISSING go (not on PATH); install the pinned version (see check-go above)\n'; status=1; \
 	fi; \
 	if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then \
 		printf 'ok      git work tree (vet/lint targets list files via git ls-files)\n'; \
