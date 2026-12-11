@@ -144,3 +144,36 @@ func TestSetupLogger(t *testing.T) {
 		})
 	}
 }
+
+func TestSetupLoggerCarriesMigrationIDEnv(t *testing.T) {
+	origCanon := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(origCanon) })
+	t.Setenv("KATAMARAN_MIGRATION_ID", "mig-env-1")
+	var buf bytes.Buffer
+	if err := SetupLogger(&buf, "json", "info", "katamaran"); err != nil {
+		t.Fatal(err)
+	}
+	slog.Info("hello")
+	var entry map[string]any
+	if err := json.Unmarshal(bytes.TrimSpace(buf.Bytes()), &entry); err != nil {
+		t.Fatalf("unmarshal %q: %v", buf.String(), err)
+	}
+	if entry["migration_id"] != "mig-env-1" {
+		t.Fatalf("migration_id = %v, want mig-env-1: %v", entry["migration_id"], entry)
+	}
+	// Empty env adds no field. SetupLogger installs a fresh default
+	// logger, so the previous case's migration_id attr does not leak.
+	t.Setenv("KATAMARAN_MIGRATION_ID", "")
+	entry = nil
+	buf.Reset()
+	if err := SetupLogger(&buf, "json", "info", "katamaran"); err != nil {
+		t.Fatal(err)
+	}
+	slog.Info("hello")
+	if err := json.Unmarshal(bytes.TrimSpace(buf.Bytes()), &entry); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := entry["migration_id"]; ok {
+		t.Fatalf("empty env must not stamp migration_id: %v", entry)
+	}
+}

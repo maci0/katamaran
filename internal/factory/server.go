@@ -302,6 +302,11 @@ func (s *Server) GetBaseVM(ctx context.Context, _ *emptypb.Empty) (*cachepb.Grpc
 		s.mu.Unlock()
 		s.logExpired(dropped)
 		fEmptyQueue.Add(1)
+		// Log empty-queue serves: kata-shim cold-creates silently, so
+		// without this line an adoption that missed the queue (watcher
+		// lag, expired offer) is indistinguishable from a healthy
+		// no-migration request in the factory log.
+		slog.Warn("Factory VM queue empty; shim will cold-create", "queue_depth", 0)
 		return nil, status.Error(codes.Unavailable, "no migrated VM available; shim should cold-create")
 	}
 	state := s.queue[0].state

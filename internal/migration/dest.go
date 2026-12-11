@@ -55,6 +55,7 @@ func RunDestination(ctx context.Context, cfg DestConfig) (retErr error) {
 		slog.SetDefault(slog.Default().With("role", "dest", "dest_pod", cfg.DestPodName, "namespace", cfg.DestPodNamespace))
 		_, res, err := resolvePodSandbox(ctx, cfg.DestPodNamespace, cfg.DestPodName)
 		if err != nil {
+			slog.Error("Resolve destination pod failed", "dest_pod", cfg.DestPodName, "namespace", cfg.DestPodNamespace, "error", err)
 			return err
 		}
 		// Override both an empty QMPSocket and the templated default,

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
 )
 
 // asciiLower folds ASCII A-Z to a-z and leaves every other byte/run
@@ -107,6 +108,14 @@ func SetupLogger(w io.Writer, format, level, component string) error {
 	logger := slog.New(h)
 	if component != "" {
 		logger = logger.With("component", component)
+	}
+	// KATAMARAN_MIGRATION_ID is set by the orchestrator on every source/dest
+	// Job (see internal/orchestrator/native_jobs.go). Attaching it here, once
+	// per binary, stamps every slog line in the Job pod with the same
+	// migration_id the controller/dashboard emit, so the three binaries'
+	// logs join on one field. Empty (human-run CLI) adds nothing.
+	if mid := os.Getenv("KATAMARAN_MIGRATION_ID"); mid != "" {
+		logger = logger.With("migration_id", mid)
 	}
 	slog.SetDefault(logger)
 	return nil

@@ -1519,9 +1519,15 @@ func (r *Reconciler) patchStatusUpdateRetry(ctx context.Context, key types.Names
 }
 
 func (r *Reconciler) patchFailedStatus(ctx context.Context, key types.NamespacedName, migrationID, message, errStr string) {
-	if err := r.patchStatusRetry(ctx, key, migrationID, string(orchestrator.PhaseFailed), message, errStr); err == nil {
-		mFailed.Add(1)
-		mResultsByOutcome.Add("error", 1)
+	// Count the failure even when the status patch is lost: the migration
+	// did fail, and the results counter is the burn-rate input. Only the
+	// CR phase stays stale in that case (mTerminalPatchLost tracks it).
+	mFailed.Add(1)
+	mResultsByOutcome.Add("error", 1)
+	if err := r.patchStatusRetry(ctx, key, migrationID, string(orchestrator.PhaseFailed), message, errStr); err != nil {
+		mTerminalPatchLost.Add(1)
+		slog.Error("Terminal status patch exhausted its retry budget; Migration CR stays in its previous phase",
+			"migration", key.String(), "migration_id", migrationID, "phase", string(orchestrator.PhaseFailed), "message", message, "error", err)
 	}
 }
 
@@ -1530,9 +1536,12 @@ func (r *Reconciler) patchFailedStatus(ctx context.Context, key types.Namespaced
 // fail-fast rejection (invalid spec, denied image) does not skew the
 // duration histogram with a fabricated zero.
 func (r *Reconciler) patchFailedStatusTimed(ctx context.Context, key types.NamespacedName, migrationID, message, errStr string, start time.Time) {
-	if err := r.patchStatusRetry(ctx, key, migrationID, string(orchestrator.PhaseFailed), message, errStr); err == nil {
-		mFailed.Add(1)
-		recordMigrationOutcome(r.clock().Sub(start), "error")
+	mFailed.Add(1)
+	recordMigrationOutcome(r.clock().Sub(start), "error")
+	if err := r.patchStatusRetry(ctx, key, migrationID, string(orchestrator.PhaseFailed), message, errStr); err != nil {
+		mTerminalPatchLost.Add(1)
+		slog.Error("Terminal status patch exhausted its retry budget; Migration CR stays in its previous phase",
+			"migration", key.String(), "migration_id", migrationID, "phase", string(orchestrator.PhaseFailed), "message", message, "error", err)
 	}
 }
 

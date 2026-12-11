@@ -140,6 +140,7 @@ func RunSource(ctx context.Context, cfg SourceConfig) error {
 	if cfg.PodName != "" {
 		pid, sandboxID, err := resolveSourcePod(ctx, &cfg)
 		if err != nil {
+			slog.Error("Resolve source pod failed", "pod", cfg.PodName, "namespace", cfg.PodNamespace, "error", err)
 			return err
 		}
 		resolvedQEMUPID = pid

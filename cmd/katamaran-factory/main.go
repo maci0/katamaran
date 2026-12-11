@@ -51,6 +51,7 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"strings"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -140,6 +141,9 @@ func gateDoc() clispec.Doc {
 }
 
 var cliOutputMode = "auto"
+
+// factoryCountersLogInterval bounds how often the factory logs its counters.
+const factoryCountersLogInterval = 5 * time.Minute
 
 func exitCLI(code int) {
 	clispec.Finish(os.Stderr, cliOutputMode, code)
@@ -239,6 +243,30 @@ func main() {
 
 	watcher := factory.NewWatcher(*watchDir, srv)
 	go watcher.Run(ctx)
+	// Periodic counters line: the factory has no /metrics endpoint, so
+	// without this its counters are visible only at shutdown. An operator
+	// investigating "adoption never offered" mid-incident needs the
+	// offered/dropped/scan-error counts now, not after a restart.
+	go func() {
+		ticker := time.NewTicker(factoryCountersLogInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				offered, served, dropped, emptyQueue, configMisses, scanErrors, scanPanics := factory.CountersSnapshot()
+				slog.Info("katamaran-factory counters",
+					"vm_offered", offered,
+					"vm_served", served,
+					"vm_dropped", dropped,
+					"vm_empty_queue", emptyQueue,
+					"vmconfig_unavailable", configMisses,
+					"watch_scan_errors", scanErrors,
+					"watch_scan_panics", scanPanics)
+			}
+		}
+	}()
 
 	// Shut down the gRPC server when the context is cancelled or Quit
 	// is called via gRPC.
@@ -286,6 +314,10 @@ func sbSiblingDir(watchDir string) string {
 }
 
 func fail(err error) {
+	// Log through slog (stderr in every format) so a fatal factory error
+	// joins the structured stream operators grep, not only a bare
+	// fmt line that aggregators parse as unstructured text.
+	slog.Error("katamaran-factory fatal", "error", err)
 	fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 	exitCLI(1)
 }

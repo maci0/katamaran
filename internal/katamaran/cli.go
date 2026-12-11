@@ -276,11 +276,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, outputMod
 	if err := logging.SetupLogger(stderr, *logFormat, *logLevel, "katamaran"); err != nil {
 		return usageError(stderr, "%v", err)
 	}
-	// Propagate migration ID from the dashboard's environment variable
-	// into all log entries for cross-component correlation.
-	if mid := os.Getenv("KATAMARAN_MIGRATION_ID"); mid != "" {
-		slog.SetDefault(slog.Default().With("migration_id", mid))
-	}
+	// migration_id correlation from KATAMARAN_MIGRATION_ID is attached by
+	// logging.SetupLogger above, so every line in this Job pod carries it.
 
 	if mode == roleSource && (*autoDowntimeFloor < 0 || *autoDowntimeFloor > migcontract.MaxDowntimeMS) {
 		return usageError(stderr, "--auto-downtime-floor-ms must be between 0 and %d, got %d", migcontract.MaxDowntimeMS, *autoDowntimeFloor)
@@ -424,7 +421,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, outputMod
 		// Check the caller context itself because the QMP dial path
 		// surfaces a net timeout instead of wrapping the context error.
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
-			slog.Info("Migration aborted. Cleanup finished", "mode", string(mode))
+			slog.Warn("Migration aborted. Cleanup finished", "mode", string(mode), "error", err)
 			return 130
 		}
 		slog.Error("Migration failed", "mode", string(mode), "error", err)

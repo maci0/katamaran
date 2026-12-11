@@ -102,8 +102,9 @@ func GenerateWebhookCertWithClock(serviceName, namespace string, clock func() ti
 	return generateWebhookCertWithClock(serviceName, namespace, clock)
 }
 
-// webhookClock stamps the cert validity window. Production is time.Now;
-// a replay substitutes a scripted reading so NotBefore/NotAfter are
+// webhookClock stamps the cert validity window and the admission
+// latency clock. Production is time.Now; a replay substitutes a
+// scripted reading so NotBefore/NotAfter and recorded durations are
 // byte-identical instead of depending on when the binary happened to
 // start. Crypto rand stays production-only (key/serial must be
 // unguessable; a scripted source must never mint a predictable key).
