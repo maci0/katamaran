@@ -2,6 +2,7 @@ package migrationmeta
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -43,11 +44,70 @@ func TestWriteMigrationMetaFileRoundTrip(t *testing.T) {
 	if err := json.Unmarshal(raw, &got); err != nil {
 		t.Fatalf("published metadata does not parse: %v", err)
 	}
-	if got.ID != want.ID || got.QEMUPid != want.QEMUPid || got.CPU != want.CPU || got.Memory != want.Memory {
+	if got.ID != want.ID || got.QEMUPid != want.QEMUPid || got.QMPSocket != want.QMPSocket ||
+		got.VirtiofsdPid != want.VirtiofsdPid || got.CPU != want.CPU || got.Memory != want.Memory {
 		t.Fatalf("published metadata = %+v, want %+v", got, want)
+	}
+	// RawMessage fields must round-trip semantically: the factory feeds
+	// HypervisorState/VMConfig/AgentConfig to the shim, so a dropped or
+	// emptied field here silently offers a VM with no config. (MarshalIndent
+	// re-indents the raw JSON, so compare decoded values, not bytes.)
+	for name, pair := range map[string][2]json.RawMessage{
+		"hypervisor_state": {got.HypervisorState, want.HypervisorState},
+		"vm_config":        {got.VMConfig, want.VMConfig},
+		"agent_config":     {got.AgentConfig, want.AgentConfig},
+	} {
+		var gv, wv any
+		if err := json.Unmarshal(pair[0], &gv); err != nil {
+			t.Fatalf("%s does not decode: %v (%s)", name, err, pair[0])
+		}
+		if err := json.Unmarshal(pair[1], &wv); err != nil {
+			t.Fatalf("test %s does not decode: %v", name, err)
+		}
+		if fmt.Sprint(gv) != fmt.Sprint(wv) {
+			t.Fatalf("%s = %s, want %s", name, pair[0], pair[1])
+		}
 	}
 	if _, err := os.Stat(path + ".tmp"); !os.IsNotExist(err) {
 		t.Fatalf("temp file survived the rename (stat err = %v)", err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("read dir after publish: %v", err)
+	}
+	for _, e := range entries {
+		if e.IsDir() || e.Name() == MigrationMetaFile {
+			continue
+		}
+		t.Fatalf("staging file %q left behind after publish", e.Name())
+	}
+}
+
+// TestWriteMigrationMetaFileRejectedMarshaling pins the marshal-error path:
+// meta carrying invalid JSON in a RawMessage field must fail with no
+// published path and no file, rather than publishing a corrupt document the
+// factory watcher would then never retry.
+func TestWriteMigrationMetaFileRejectedMarshaling(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	meta := MigrationMeta{ID: "sandbox-1", HypervisorState: json.RawMessage(`{`)}
+	path, err := WriteMigrationMetaFile(dir, meta)
+	if err == nil {
+		t.Fatal("WriteMigrationMetaFile with invalid RawMessage returned nil error")
+	}
+	if path != "" {
+		t.Fatalf("path = %q, want empty when nothing was published", path)
+	}
+	if _, statErr := os.Stat(filepath.Join(dir, MigrationMetaFile)); !os.IsNotExist(statErr) {
+		t.Fatalf("metadata file exists after a failed publish (stat err = %v)", statErr)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("read dir after failed publish: %v", err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("failed publish left %d entries in dir, want 0", len(entries))
 	}
 }
 
