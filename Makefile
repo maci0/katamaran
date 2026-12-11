@@ -587,6 +587,12 @@ CE ?= $(shell command -v podman 2>/dev/null || echo docker)
 # is a build input, so `make image SOURCE_DATE_EPOCH=0` still works.
 SOURCE_DATE_EPOCH ?= $(shell git log -1 --format=%ct 2>/dev/null || echo 0)
 export SOURCE_DATE_EPOCH
+# OCI label provenance for the image targets below: REVISION is the git
+# commit, CREATED is the same SOURCE_DATE_EPOCH above rendered RFC3339
+# (never the build clock), so two builds of one commit stamp identical
+# labels and the values never reach the binary bytes.
+REVISION ?= $(shell git rev-parse HEAD 2>/dev/null || echo "")
+CREATED ?= $(shell date -u -d "@$(SOURCE_DATE_EPOCH)" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$(SOURCE_DATE_EPOCH)" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo "")
 # --platform must name $(GOARCH) too: TARGETARCH only sets the binary's
 # GOARCH, so without it `make image GOARCH=arm64` on an amd64 host builds
 # an arm64 binary into an amd64 image (exec format error, found only when
@@ -596,22 +602,22 @@ IMAGE_PLATFORM := linux/$(GOARCH)
 
 # Build the katamaran container image
 image:
-	$(CE) build --platform=$(IMAGE_PLATFORM) --build-arg VERSION=$(VERSION) --build-arg TARGETARCH=$(GOARCH) --build-arg SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) -t localhost/katamaran:dev .
+	$(CE) build --platform=$(IMAGE_PLATFORM) --build-arg VERSION=$(VERSION) --build-arg REVISION=$(REVISION) --build-arg CREATED=$(CREATED) --build-arg TARGETARCH=$(GOARCH) --build-arg SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) -t localhost/katamaran:dev .
 	$(CE) save localhost/katamaran:dev -o katamaran.tar.tmp && mv katamaran.tar.tmp katamaran.tar
 
 # Build the dashboard container image
 dashboard:
-	$(CE) build --platform=$(IMAGE_PLATFORM) --build-arg VERSION=$(VERSION) --build-arg TARGETARCH=$(GOARCH) --build-arg SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) -t localhost/katamaran-dashboard:dev -f Dockerfile.dashboard .
+	$(CE) build --platform=$(IMAGE_PLATFORM) --build-arg VERSION=$(VERSION) --build-arg REVISION=$(REVISION) --build-arg CREATED=$(CREATED) --build-arg TARGETARCH=$(GOARCH) --build-arg SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) -t localhost/katamaran-dashboard:dev -f Dockerfile.dashboard .
 	$(CE) save localhost/katamaran-dashboard:dev -o dashboard.tar.tmp && mv dashboard.tar.tmp dashboard.tar
 
 # Build the Migration controller container image
 mgr:
-	$(CE) build --platform=$(IMAGE_PLATFORM) --build-arg VERSION=$(VERSION) --build-arg TARGETARCH=$(GOARCH) --build-arg SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) -t localhost/katamaran-mgr:dev -f Dockerfile.mgr .
+	$(CE) build --platform=$(IMAGE_PLATFORM) --build-arg VERSION=$(VERSION) --build-arg REVISION=$(REVISION) --build-arg CREATED=$(CREATED) --build-arg TARGETARCH=$(GOARCH) --build-arg SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) -t localhost/katamaran-mgr:dev -f Dockerfile.mgr .
 	$(CE) save localhost/katamaran-mgr:dev -o mgr.tar.tmp && mv mgr.tar.tmp mgr.tar
 
 # Build the VM factory server container image
 factory:
-	$(CE) build --platform=$(IMAGE_PLATFORM) --build-arg VERSION=$(VERSION) --build-arg TARGETARCH=$(GOARCH) --build-arg SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) -t localhost/katamaran-factory:dev -f Dockerfile.factory .
+	$(CE) build --platform=$(IMAGE_PLATFORM) --build-arg VERSION=$(VERSION) --build-arg REVISION=$(REVISION) --build-arg CREATED=$(CREATED) --build-arg TARGETARCH=$(GOARCH) --build-arg SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) -t localhost/katamaran-factory:dev -f Dockerfile.factory .
 	$(CE) save localhost/katamaran-factory:dev -o factory.tar.tmp && mv factory.tar.tmp factory.tar
 
 # Remove build artifacts

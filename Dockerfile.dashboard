@@ -26,9 +26,13 @@ FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5
 # envsubst (gettext) are no longer shipped because the dashboard uses the
 # in-process Native orchestrator (client-go). Use katamaran-orchestrator
 # with --script when you need the legacy migrate.sh path locally.
+# ca-certificates: the dashboard dials the Kubernetes API over HTTPS
+# (in-cluster config carries its mounted CA, but the kubeconfig /
+# out-of-cluster path verifies against the public roots; the bare alpine
+# base ships none, so those TLS handshakes would fail).
 # Version-pinned to the alpine:3.24 release the digest above names, so a
 # repository republish cannot change the shipped ping binary silently.
-RUN apk add --no-cache iputils==20250605-r2
+RUN apk add --no-cache iputils==20250605-r2 ca-certificates==20261020-r0
 
 RUN addgroup -g 1000 dashboard && \
     adduser -D -u 1000 -G dashboard dashboard
@@ -58,11 +62,19 @@ EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
   CMD ["/bin/busybox", "wget", "-q", "--spider", "http://localhost:8080/healthz"]
 ARG VERSION=dev
+# REVISION (git commit) and CREATED (RFC3339 from SOURCE_DATE_EPOCH) are
+# label-only provenance: same commit yields the same labels, so they never
+# reach the binary bytes (make repro-check stays byte-identical). Empty
+# when a caller builds without them rather than a fabricated stamp.
+ARG REVISION=
+ARG CREATED=
 LABEL org.opencontainers.image.title="katamaran-dashboard" \
       org.opencontainers.image.source="https://github.com/maci0/katamaran" \
       org.opencontainers.image.documentation="https://github.com/maci0/katamaran/blob/main/docs/INSTALL.md" \
       org.opencontainers.image.description="Katamaran migration dashboard" \
       org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${REVISION}" \
+      org.opencontainers.image.created="${CREATED}" \
       org.opencontainers.image.licenses="GPL-3.0-or-later AND MIT"
 
 # The server exits on SIGTERM (cmd/katamaran-dashboard/main.go).

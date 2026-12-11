@@ -180,6 +180,13 @@ func TestOCILabels(t *testing.T) {
 		"org.opencontainers.image.documentation",
 		"org.opencontainers.image.description",
 		"org.opencontainers.image.version=",
+		// Provenance: which commit built the image and when that commit
+		// landed (RFC3339 from SOURCE_DATE_EPOCH, never the build clock).
+		// Without them an operator holding only a pulled image cannot
+		// tell which source it came from; the SBOM/provenance attestations
+		// release.yml attaches live outside the image config.
+		"org.opencontainers.image.revision=",
+		"org.opencontainers.image.created=",
 	}
 	for name := range dockerfiles {
 		body := readDockerfile(t, name)

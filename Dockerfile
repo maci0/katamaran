@@ -60,9 +60,17 @@ ENTRYPOINT ["/usr/local/bin/katamaran"]
 STOPSIGNAL SIGTERM
 
 ARG VERSION=dev
+# REVISION (git commit) and CREATED (RFC3339 from SOURCE_DATE_EPOCH) are
+# label-only provenance: same commit yields the same labels, so they never
+# reach the binary bytes (make repro-check stays byte-identical). Empty
+# when a caller builds without them rather than a fabricated stamp.
+ARG REVISION=
+ARG CREATED=
 LABEL org.opencontainers.image.title="katamaran" \
       org.opencontainers.image.source="https://github.com/maci0/katamaran" \
       org.opencontainers.image.documentation="https://github.com/maci0/katamaran/blob/main/docs/INSTALL.md" \
       org.opencontainers.image.description="Zero-packet-drop live migration for Kata Containers" \
       org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${REVISION}" \
+      org.opencontainers.image.created="${CREATED}" \
       org.opencontainers.image.licenses="GPL-3.0-or-later AND Apache-2.0"
