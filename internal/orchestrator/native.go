@@ -567,14 +567,19 @@ func (run *nativeRun) dispatch() {
 }
 
 // subscribe registers a Watch channel preloaded with recorded history.
-// If dispatch already finished, the preloaded channel is closed. The
-// subscription is removed when ctx is done: dispatch never removes
-// entries itself (a slow subscriber's channel simply fills and drops),
-// so without this an abandoned Watch (caller cancelled and stopped
-// reading) pinned its channel in run.subs — and every later update
-// still tried to send on it — until the run terminated. Hours-long
-// runs with repeated Watch reconnects accumulated one dead entry per
-// abandoned watcher.
+// If dispatch already finished, the preloaded channel is closed. ctx
+// bounds the subscription: when ctx ends (caller abandoned the watch
+// before the run finished) the channel is removed from subs and
+// closed, so a stopped-but-not-drained subscriber cannot pin its slot
+// for the rest of the run, and consumers blocked in `for range` on it
+// wake up instead of hanging until the run terminates. Dispatch never
+// removes entries itself (a slow subscriber's channel simply fills and
+// drops), so without this an abandoned Watch (caller cancelled and
+// stopped reading) pinned its channel in run.subs — and every later
+// update still tried to send on it — until the run terminated.
+// Hours-long runs with repeated Watch reconnects accumulated one dead
+// entry per abandoned watcher. A nil ctx subscribes until dispatch
+// ends, as before.
 func (run *nativeRun) subscribe(ctx context.Context) <-chan StatusUpdate {
 	run.ensureDispatcher()
 	ch := make(chan StatusUpdate, 16)
@@ -609,15 +614,25 @@ func (run *nativeRun) subscribe(ctx context.Context) <-chan StatusUpdate {
 	return ch
 }
 
-// unsubscribe removes a subscription channel. Dispatch closes every
-// remaining subscriber channel when it finishes, so an unsubscribe
-// after that is a no-op; a channel removed here is never closed by
-// dispatch, matching the abandoned-Watch contract (the caller that
-// cancelled its context already stopped reading).
+// unsubscribe removes a subscription channel and closes it. The map
+// lookup under dispatchMu decides ownership: whichever side deletes
+// the entry closes the channel. Dispatch closes every remaining
+// subscriber when it finishes, so an unsubscribe after that finds no
+// entry and is a no-op (closing again would panic); a channel removed
+// here is never closed by dispatch. Closing here is what wakes
+// consumers blocked reading the channel when their context is
+// cancelled (controller StatusTimeout, dashboard stop): without it
+// they hang until the run ends even though they have abandoned the
+// watch, matching the early-cancelled-ctx path in subscribe, which
+// also returns a closed channel.
 func (run *nativeRun) unsubscribe(ch chan StatusUpdate) {
 	run.dispatchMu.Lock()
+	defer run.dispatchMu.Unlock()
+	if _, ok := run.subs[ch]; !ok {
+		return // dispatch already closed it
+	}
 	delete(run.subs, ch)
-	run.dispatchMu.Unlock()
+	close(ch)
 }
 
 // waitForJobPod polls until pick returns a non-empty value for any pod under

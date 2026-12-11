@@ -523,7 +523,17 @@ func sharedInClusterAPIClient() (*inClusterAPIClient, error) {
 			return cachedInClusterClient, nil
 		}
 	}
+	// The next client replaces the cached one below (also on the rebuild
+	// failure path, which nils the cache): close the replaced Transport's
+	// idle connections so a rotation cannot leak one pooled connection
+	// per rebuild for the life of this process. Callers holding the old
+	// client are unaffected: in-flight requests keep their connections,
+	// only idle ones are dropped.
+	old := cachedInClusterClient
 	client, err := newInClusterAPIClient()
+	if old != nil {
+		old.http.CloseIdleConnections()
+	}
 	if err != nil {
 		cachedInClusterClient = nil
 		cachedInClusterTokenBytes = nil
