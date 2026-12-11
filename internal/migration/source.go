@@ -968,7 +968,16 @@ func emitVMConfigFrom(raw []byte, qemuPID int, sandboxID string, out io.Writer) 
 	if persist.HypervisorState.Pid != qemuPID {
 		return false
 	}
-	vmCfg := sandboxpersist.MarshalVMConfig(persist.Config.HypervisorType, persist.Config.HypervisorConfig, persist.Config.KataAgentConfig)
+	vmCfg, err := sandboxpersist.MarshalVMConfig(persist.Config.HypervisorType, persist.Config.HypervisorConfig, persist.Config.KataAgentConfig)
+	if err != nil {
+		// The PID matched but the config is unusable. Emitting markers
+		// carrying an empty/garbage payload would decode downstream as a
+		// present-but-broken VMConfig; emit nothing (the dest then falls
+		// back to cold start, loudly in its own logs) and report emitted
+		// so the scan stops at the VM that actually owns this PID.
+		slog.Warn("Cannot build VMConfig from Kata persist.json; emitting no VMConfig markers, factory adoption will fall back to cold start", "sandbox", sandboxID, "error", err)
+		return true
+	}
 	if _, err := fmt.Fprintf(out, "%s%s\n", VMConfigB64Marker, base64.StdEncoding.EncodeToString(vmCfg)); err != nil {
 		slog.Warn("Failed to write VMConfig marker", "sandbox", sandboxID, "error", err)
 		return true

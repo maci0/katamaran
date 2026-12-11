@@ -21,15 +21,18 @@ import (
 	"path/filepath"
 )
 
+// MaxPersistBytes caps one persist.json read. A real persist.json (hypervisor
+// state plus config blobs) is a few KB; the file arrives from the node-local
+// sandbox tree, and both callers read it in long-lived processes (the
+// factory polls it every 2s for the life of the node daemon), so an unbounded
+// os.ReadFile would let a hostile or corrupt sandbox dir OOM the reader on
+// every poll. Same bound as the factory watcher's migration-meta.json read.
+const MaxPersistBytes = 1 << 20
+
 // Root is where Kata stages per-sandbox state directories, each holding a
 // persist.json. Var (not const) so tests can point it at a temp dir instead
 // of the node-wide runtime path.
 var Root = "/run/vc/sbs"
-
-// MaxPersistBytes caps one persist.json read. A real persist.json is a few
-// KB to tens of KB; the bound stops a hostile or corrupt sandbox dir from
-// OOMing every reader on an unbounded os.ReadFile.
-const MaxPersistBytes = 1 << 20
 
 // ReadPersist reads path bounded by MaxPersistBytes.
 func ReadPersist(path string) ([]byte, error) {
@@ -107,13 +110,27 @@ func FindSandboxPersist(root string) *SandboxPersist {
 }
 
 // MarshalVMConfig builds the JSON blob matching Kata's VMConfig.ToGrpc shape
-// from the pieces stored in a sandbox persist.json. The marshal cannot fail
-// for these string/RawMessage inputs, so the error is dropped.
-func MarshalVMConfig(hypervisorType string, hypervisorConfig, agentConfig json.RawMessage) []byte {
-	b, _ := json.Marshal(map[string]any{
+// from the pieces stored in a sandbox persist.json.
+//
+// An empty hypervisorConfig is an error, not a blob carrying null: callers
+// serve the returned bytes to adopting shims, and a null-config blob is
+// non-empty, so it would be served (and, on the factory's startup poller,
+// stop it retrying) while carrying no usable VMConfig. A marshal failure
+// (only reachable with a hand-built invalid RawMessage: values decoded from
+// a persist.json were validated by Unmarshal) is likewise returned instead
+// of silently handing callers a nil blob that reads downstream as "no
+// config" with no cause logged anywhere.
+func MarshalVMConfig(hypervisorType string, hypervisorConfig, agentConfig json.RawMessage) ([]byte, error) {
+	if len(hypervisorConfig) == 0 {
+		return nil, fmt.Errorf("empty HypervisorConfig for hypervisor type %q", hypervisorType)
+	}
+	b, err := json.Marshal(map[string]any{
 		"HypervisorType":   hypervisorType,
 		"HypervisorConfig": hypervisorConfig,
 		"AgentConfig":      agentConfig,
 	})
-	return b
+	if err != nil {
+		return nil, fmt.Errorf("marshal VMConfig (hypervisor type %q): %w", hypervisorType, err)
+	}
+	return b, nil
 }

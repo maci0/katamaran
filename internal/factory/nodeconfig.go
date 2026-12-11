@@ -55,7 +55,14 @@ func tryLoadFromSandbox(srv *Server, sbsDir string) bool {
 		return false
 	}
 
-	vmCfg := sandboxpersist.MarshalVMConfig(persist.Config.HypervisorType, persist.Config.HypervisorConfig, persist.Config.KataAgentConfig)
+	vmCfg, err := sandboxpersist.MarshalVMConfig(persist.Config.HypervisorType, persist.Config.HypervisorConfig, persist.Config.KataAgentConfig)
+	if err != nil {
+		// Not loaded: return false so the poller keeps retrying (a later
+		// sandbox may carry a complete persist.json) instead of having
+		// SetConfig'd an unusable blob and stopped the poller for good.
+		slog.Warn("Cannot build VMConfig from sandbox persist.json; will keep polling", "path", persist.Path, "error", err)
+		return false
+	}
 	srv.SetConfig(vmCfg, persist.Config.KataAgentConfig)
 	slog.Info("VMConfig loaded from sandbox", "path", persist.Path, "size", len(vmCfg))
 	return true

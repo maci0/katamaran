@@ -37,7 +37,10 @@ func TestMarshalVMConfig(t *testing.T) {
 	hypCfg := json.RawMessage(`{"path":"/opt/kata/bin/qemu-system-x86_64"}`)
 	agentCfg := json.RawMessage(`{"debug":true}`)
 
-	got := MarshalVMConfig("qemu", hypCfg, agentCfg)
+	got, err := MarshalVMConfig("qemu", hypCfg, agentCfg)
+	if err != nil {
+		t.Fatalf("MarshalVMConfig: %v", err)
+	}
 
 	var m map[string]json.RawMessage
 	if err := json.Unmarshal(got, &m); err != nil {

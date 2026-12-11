@@ -582,8 +582,13 @@ func writeMigrationMeta(ctx context.Context, cfg DestConfig, client *qmp.Client)
 			meta.HypervisorState = persist.HypervisorState
 		}
 		if len(persist.Config.HypervisorConfig) > 0 {
-			meta.VMConfig = sandboxpersist.MarshalVMConfig(persist.Config.HypervisorType, persist.Config.HypervisorConfig, persist.Config.KataAgentConfig)
-			meta.AgentConfig = persist.Config.KataAgentConfig
+			vmCfg, err := sandboxpersist.MarshalVMConfig(persist.Config.HypervisorType, persist.Config.HypervisorConfig, persist.Config.KataAgentConfig)
+			if err != nil {
+				slog.Warn("Cannot build VMConfig from sandbox persist.json; migration metadata will carry no VMConfig and factory adoption will fall back to cold start", "path", persist.Path, "error", err)
+			} else {
+				meta.VMConfig = vmCfg
+				meta.AgentConfig = persist.Config.KataAgentConfig
+			}
 		}
 		slog.Info("Loaded state from persist.json", "path", persist.Path)
 	} else {
