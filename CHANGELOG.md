@@ -25,12 +25,13 @@ workflow refuses to publish a tag that has no section below.
 ### Breaking changes
 
 - The default RAM migration now enables multifd with 4 parallel channels on
-  every entry point: `katamaran migrate` (`--multifd-channels` default 0 -> 4),
-  `deploy/migrate.sh`, the Migration CRD (`spec.multifdChannels` default 0 -> 4),
-  the Native orchestrator, and dashboard `POST /api/migrate`. Set
-  `--multifd-channels 0` (or `spec.multifdChannels: 0`) for the previous
-  single-connection behavior. Existing Jobs render the new default on their
-  next migration; no stored data needs migration.
+  the entry points that previously defaulted to disabled: `deploy/migrate.sh`
+  and dashboard `POST /api/migrate` (default 0 -> 4), and the Migration CRD
+  (`spec.multifdChannels` default 0 -> 4). The `katamaran migrate` CLI and the
+  Native orchestrator already defaulted to 4. Set `--multifd-channels 0` (or
+  `spec.multifdChannels: 0`) for the previous single-connection behavior.
+  Existing Jobs render the new default on their next migration; no stored data
+  needs migration.
 - The dashboard fails fast on a misconfigured `KATAMARAN_ALLOWED_NAMESPACES`:
   a value that names no namespace (e.g. only commas/spaces) or contains a
   malformed namespace now exits with an error at startup instead of silently
@@ -47,6 +48,17 @@ workflow refuses to publish a tag that has no section below.
   whose 36-char suffix is not a well-formed prefix+date prefix, and
   `replayCmdline` combined with an empty destination node. Correctly formed
   requests are unaffected.
+- `katamaran-mgr` validates `--leader-namespace` and `--leader-name` as
+  DNS-1123 values at startup (only when leader election is enabled, i.e.
+  without `--skip-leader-elect`) and exits on a malformed value instead of
+  failing later on the Lease object. Valid values are unaffected.
+- Dashboard `POST /api/migrate` now rejects query-string parameters and
+  repeated form fields with 400 instead of reading the first value and
+  ignoring the rest. Put every field in the form body, once.
+- `--help`/`-h` and `--version`/`-v` on the CLI-contract binaries now exit 2
+  with `Error: unexpected arguments` when followed by stray positional
+  arguments, instead of printing help/version and exiting 0. Drop the stray
+  arguments.
 
 - Container-native hardening: adoption pods (pause ships no USER) now carry a
   non-root securityContext and resource requests/limits; the DaemonSet factory
@@ -63,9 +75,11 @@ workflow refuses to publish a tag that has no section below.
   exists but no orchestrator is configured (or the destination lookup fails),
   instead of the previous 400; and 404 (not 400) naming the
   pod/node when the source pod or destination node does not exist.
-- Dashboard JSON log entries now use `@timestamp`, `log.level`, and `message`
-  (text mode keeps `time=`/`level=`/`msg=`); the previous `time`/`level`/`msg`
-  keys are no longer emitted. Update log queries that filter on the old keys.
+- Dashboard JSON log entries now use `@timestamp`, `log.level`, and `message`;
+  the previous `time`/`level`/`msg` keys are no longer emitted. Text mode
+  renames the same keys to `@timestamp=`/`log.level=`/`message=`. Update log
+  queries that filter on the old keys. This applies to every binary that
+  calls `logging.SetupLogger`, not only the dashboard.
 - `katamaran_migrations_failed_total` now counts every migration that reaches
   a terminal failed phase, including watch-lost migrations the controller
   marks failed itself; it previously undercounted those.

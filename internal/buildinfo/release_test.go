@@ -152,3 +152,27 @@ func TestUnreleasedBreakingChangesPresent(t *testing.T) {
 		}
 	}
 }
+
+// TestUnreleasedLogKeysMatchSetupLogger pins the log-key rename claim to
+// the code: canonicalAttrs is installed as ReplaceAttr for both handlers in
+// SetupLogger, so text mode renames time=/level=/msg= too. Once the rename
+// is released under a numbered heading the pin is moot.
+func TestUnreleasedLogKeysMatchSetupLogger(t *testing.T) {
+	t.Parallel()
+	root := repoRoot(t)
+	changelog, err := os.ReadFile(filepath.Join(root, "CHANGELOG.md"))
+	if err != nil {
+		t.Fatalf("read CHANGELOG.md: %v", err)
+	}
+	released := regexp.MustCompile(`(?m)^## \[(\d+\.\d+\.\d+)\]`).FindStringSubmatch(string(changelog))
+	if released != nil && strings.Contains(sectionAfter(string(changelog), "## ["+released[1]+"]"), "@timestamp") {
+		return
+	}
+	unreleased := sectionAfter(string(changelog), "## [Unreleased]")
+	if !strings.Contains(unreleased, "@timestamp") || !strings.Contains(unreleased, "log.level") {
+		t.Fatal("CHANGELOG.md [Unreleased] does not document the @timestamp/log.level log-key rename")
+	}
+	if strings.Contains(unreleased, "text mode keeps") {
+		t.Error("CHANGELOG.md claims text mode keeps old keys; SetupLogger canonicalAttrs renames both handlers")
+	}
+}
