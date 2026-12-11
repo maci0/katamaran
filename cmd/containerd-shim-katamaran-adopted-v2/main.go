@@ -72,8 +72,6 @@ import (
 	"github.com/maci0/katamaran/internal/buildinfo"
 )
 
-func buildinfoVersion() string { return buildinfo.Version }
-
 const (
 	// adoptedCgroupRoot is where Approach E step 1's surviveContainerExit
 	// (internal/migration/dest.go) writes the migrated QEMU + its KVM
@@ -119,7 +117,7 @@ func main() {
 				fmt.Fprintf(os.Stderr, "Error: unexpected arguments: %s\n", strings.Join(os.Args[2:], " "))
 				os.Exit(2)
 			}
-			fmt.Fprintf(os.Stdout, "containerd-shim-katamaran-adopted-v2 %s\n", buildinfoVersion())
+			fmt.Fprintf(os.Stdout, "containerd-shim-katamaran-adopted-v2 %s\n", buildinfo.Version)
 			os.Exit(0)
 		}
 	}

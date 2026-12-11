@@ -38,13 +38,13 @@ func TestGenerateWebhookCert_ValidityWindow(t *testing.T) {
 // window. Key/serial randomness stays crypto/rand in production (a
 // scripted source must never mint a predictable TLS key).
 func TestGenerateWebhookCert_ScriptedClockReplay(t *testing.T) {
+	t.Parallel()
 	stamp := time.Date(2026, time.September, 18, 1, 2, 3, 0, time.UTC)
-	webhookClock = func() time.Time { return stamp }
-	t.Cleanup(func() { webhookClock = nil })
+	clock := func() time.Time { return stamp }
 	run := func() (time.Time, time.Time) {
-		cert, _, err := GenerateWebhookCert("svc", "ns")
+		cert, _, err := GenerateWebhookCertWithClock("svc", "ns", clock)
 		if err != nil {
-			t.Fatalf("GenerateWebhookCert: %v", err)
+			t.Fatalf("GenerateWebhookCertWithClock: %v", err)
 		}
 		leaf, err := x509.ParseCertificate(cert.Certificate[0])
 		if err != nil {

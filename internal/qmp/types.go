@@ -39,7 +39,6 @@ func (e *Error) Error() string {
 type BlockJobStatus string
 
 const (
-	BlockJobStatusRunning   BlockJobStatus = "running"
 	BlockJobStatusConcluded BlockJobStatus = "concluded"
 	BlockJobStatusNull      BlockJobStatus = "null"
 )

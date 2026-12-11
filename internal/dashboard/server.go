@@ -27,6 +27,7 @@ import (
 	"github.com/maci0/katamaran/internal/buildinfo"
 	"github.com/maci0/katamaran/internal/clispec"
 	"github.com/maci0/katamaran/internal/logging"
+	"github.com/maci0/katamaran/internal/mgr"
 	"github.com/maci0/katamaran/internal/orchestrator"
 )
 
@@ -135,15 +136,6 @@ Examples:
 `)
 }
 
-func validListenAddr(addr string) bool {
-	_, port, err := net.SplitHostPort(addr)
-	if err != nil || port == "" {
-		return false
-	}
-	_, err = net.LookupPort("tcp", port)
-	return err == nil
-}
-
 func specDoc() clispec.Doc {
 	return clispec.New("katamaran-dashboard", buildinfo.Version, "Web dashboard for Kata Containers live migration.", []clispec.Command{{
 		Name:        "serve",
@@ -203,7 +195,7 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer, mode s
 		return code
 	}
 
-	if !validListenAddr(*addr) {
+	if !mgr.ValidListenAddr(*addr) {
 		fmt.Fprintf(stderr, "Error: invalid --addr %q (expected host:port, for example :8080 or 0.0.0.0:8080)\n\n", *addr)
 		printUsage(stderr)
 		return 2
