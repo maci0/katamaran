@@ -8,7 +8,10 @@ same-day follow-up correcting mitigations and citations that drifted after
 that pass — dedicated pprof mux, umask-bound factory/shim sockets, factory
 queue/meta bounds, adoption-pod SA token; later same-day pass recording the
 QEMU-replay/SSRF hardening and the `sandboxpersist` `persist.json` surface
-added after the socket/pprof correction). Owner and review cadence: not
+added after the socket/pprof correction, removing the stale
+unbounded-watcher claim (reads are 1 MiB-capped via `readMigrationMeta`),
+adding the `persist.json`/`/run/vc/sbs` surface, the ICMP RTT probe, and
+the CRD-only `sourceCleanup` correction). Owner and review cadence: not
 recorded; both are an organizational decision and this file does not
 invent either.
 
@@ -55,7 +58,7 @@ Network listeners, all cleartext except the webhook:
   `/metrics` (and `/healthz`/`/readyz`) are cluster-reachable once it is
   applied; `deploy/monitoring.yaml`'s
   recipe applies that file too. Neither `README.md`'s dashboard install
-  (`kubectl apply -f deploy/dashboard.yaml`, `README.md:766`) nor
+  (`kubectl apply -f deploy/dashboard.yaml`, `README.md:789`) nor
   `scripts/e2e.sh` applies it. Once applied, that port serves the whole
   unauthenticated UI and API, not only `/metrics` — the Deployment's own
   comment now warns of this (`deploy/dashboard.yaml:206`) instead of
@@ -143,21 +146,25 @@ Network listeners, all cleartext except the webhook:
   that can write that directory on the node feeds the factory. The
   contract type is
   `internal/migrationmeta` (`internal/migrationmeta/migrationmeta.go:19`).
-- Sandbox `persist.json` scan, sibling to the watcher above:
-  `FindSandboxPersist` walks `sandboxpersist.Root` (`/run/vc/sbs`)
-  subdirectories for the first parseable `persist.json`
-  (`internal/sandboxpersist/sandboxpersist.go:81`,
-  `internal/sandboxpersist/sandboxpersist.go:35`) and
-  `MarshalVMConfig` builds the served VMConfig blob from it
-  (`internal/sandboxpersist/sandboxpersist.go:123`; an empty or invalid
-  `HypervisorConfig` is an error with no blob, never a null-carrying
-  blob). Callers are the factory node-config poller
-  (`internal/factory/nodeconfig.go:53`) and the destination enrichment
-  (`internal/migration/dest.go:580`), so anything that can write that
-  node-local sandbox tree feeds the factory's served config exactly as
-  `migration-meta.json` does (B5). Each read is capped at 1 MiB
-  (`MaxPersistBytes`, `internal/sandboxpersist/sandboxpersist.go:30`):
-  an oversized entry is skipped with a warning, never buffered whole.
+- Sandbox `persist.json` under the sibling sbs root (`/run/vc/sbs` by
+  default, `internal/sandboxpersist/sandboxpersist.go:35`; the factory
+  derives it from `--watch-dir` via `sbSiblingDir` at
+  `cmd/katamaran-factory/main.go:217`): `FindSandboxPersist` walks
+  `sandboxpersist.Root` subdirectories for the first parseable
+  `persist.json` (`internal/sandboxpersist/sandboxpersist.go:81`,
+  `internal/sandboxpersist/sandboxpersist.go:35`), and three readers
+  share the bounded `ReadPersist` (1 MiB,
+  `internal/sandboxpersist/sandboxpersist.go:30`): the factory's
+  node-config poller (`internal/factory/nodeconfig.go:53`), the
+  source's VMConfig emission (`internal/migration/source.go:947`), and
+  the destination's migration-meta enrichment
+  (`internal/migration/dest.go:580`), with marshaling via
+  `MarshalVMConfig` (`internal/sandboxpersist/sandboxpersist.go:123`):
+  an empty or invalid `HypervisorConfig` is an error with no blob,
+  never a null-carrying blob, and an oversized entry is skipped with a
+  warning, never buffered whole. Anyone who can write a sandbox dir on
+  the node feeds all three readers exactly as `migration-meta.json`
+  does (B5); the bound limits memory, not authority.
 
 Files and objects the processes read or write:
 
@@ -187,7 +194,7 @@ Secrets flow (where credentials enter, live, and leave):
   Neither shipped Deployment sets `automountServiceAccountToken: false`,
   so auto-mount is the Kubernetes default there. The controller-built
   adoption pod is the exception: it suppresses the SA token
-  (`internal/controller/reconciler.go:1649`), so the migrated-VM placeholder
+  (`internal/controller/reconciler.go:1715`), so the migrated-VM placeholder
   carries no cluster credential.
 - Migration Jobs explicitly set `automountServiceAccountToken: true` and
   pin `katamaran-source`, whose ClusterRole can `get` any pod, any pod
@@ -209,10 +216,11 @@ Secrets flow (where credentials enter, live, and leave):
   `scripts/minikube-test.sh`) run with the operator's node/kubeconfig
   credentials; `scripts/e2e.sh` also fetches third-party Helm charts and
   a Flannel manifest from the network at test time
-  (`scripts/e2e.sh:281` for the pinned OVN `git clone`, `scripts/e2e.sh:293`
-  for the version-pinned Cilium OCI chart, `scripts/e2e.sh:300` for the
-  version-pinned Flannel manifest URL, `scripts/e2e.sh:319` for the Kata
-  chart)
+  (`scripts/e2e.sh:288` for the pinned OVN `git clone`, HEAD-checked against
+  `OVN_KUBERNETES_COMMIT` at `scripts/e2e.sh:53`; `scripts/e2e.sh:309` for
+  the version-pinned Cilium OCI chart; `scripts/e2e.sh:320` for the
+  Flannel manifest URL, SHA-256-checked at `scripts/e2e.sh:321` against
+  `FLANNEL_MANIFEST_SHA256`; `scripts/e2e.sh:347` for the Kata chart)
   into a throwaway test cluster. Treat that dev-only fetch path as part
   of the build/test trust boundary, not the shipped runtime.
 
@@ -315,7 +323,7 @@ through `kubectl port-forward` narrows the caller set to whoever holds
 `pods/portforward` in `kube-system`; that narrowing is the
 `dashboard.yaml`-only install, not an extra step on top of a default
 Service. The earlier revision's "default install" wording inverted this:
-`README.md:766` and `scripts/e2e.sh` apply `dashboard.yaml` without the
+`README.md:789` and `scripts/e2e.sh` apply `dashboard.yaml` without the
 metrics Services, so T1's Critical rating is conditional on the opt-in
 Service, not on every install.
 
@@ -373,9 +381,13 @@ from a closed set (`internal/orchestrator/validation.go:99`) and
 `spec.sourceCleanup` selects `none`, `delete` or `orphan`
 (`internal/orchestrator/validation.go:145`); `delete` removes the source pod
 through the controller's cluster-wide `pods: delete`
-(`internal/controller/reconciler.go:767`, via `handleMigrationOutcome`
-at `internal/controller/reconciler.go:826`), which is a workload-disruption
-primitive for anyone holding only the CR grant. Denial of service: nothing
+(`internal/controller/reconciler.go:827`, in `handleMigrationOutcome`
+at `internal/controller/reconciler.go:767`), which is a workload-disruption
+primitive for anyone holding only the CR grant. This cleanup is CRD-path
+only: the dashboard form has no `source_cleanup` field
+(`internal/dashboard/migrate.go:27` form keys) and `formToOrchestratorRequest`
+never sets `SourceCleanup`, so A2 below does not apply to dashboard callers.
+Denial of service: nothing
 limits how many Migrations a namespace may hold, so a CR author can queue
 privileged Jobs until the nodes are saturated.
 
@@ -472,7 +484,13 @@ path can read or modify guest RAM and disk state in flight (T4). There is no
 authentication of the migration peer, so a host that can answer on 4444 or
 10809 can impersonate the destination. The redirect tunnel adds a host route
 that any process able to create tunnels on the source node can interfere
-with. This is tracked as a known gap in `docs/ROADMAP.md:43`.
+with. This is tracked as a known gap in `docs/ROADMAP.md:43`. The source
+also opens a raw ICMP socket for RTT/auto-downtime measurement
+(`icmp.ListenPacket` at `internal/migration/source.go:471`, needs
+`CAP_NET_RAW`): replies are matched on id+seq with a bounded unrelated-reply
+count (`internal/migration/source.go:519`), so a spoofed echo can skew the
+downtime estimate but cannot steer the migration; the probe is egress-only
+from the already-privileged source Job.
 
 **B8, operator to observability.** expvar exposes runtime internals on
 both workloads under `--enable-debug`; pprof (CPU profiling, goroutine
@@ -512,9 +530,10 @@ equivalent validation depth.
   dest Job reads them.
 - **Workload placement.** `POST /api/migrate` and `spec.destNode` schedule
   privileged work on a caller-chosen node.
-- **Workload disruption.** `spec.sourceCleanup: delete` lets a caller tear
+- **Workload disruption.** `spec.sourceCleanup: delete` lets a CR author tear
   down a running pod as the tail of a migration the caller started
-  (`internal/controller/reconciler.go:767`), and the dashboard's stop
+  (`internal/controller/reconciler.go:827`); the dashboard cannot set this
+  field (see A2), and the dashboard's stop
   endpoints cancel the migration itself.
 - **VM adoption.** `Config` hands a caller the stored VM/agent config
   (`internal/factory/server.go:208`); `GetBaseVM` hands a caller the
@@ -538,7 +557,7 @@ or cluster-wide secret disclosure through pod logs.
 | `KATAMARAN_ALLOWED_NAMESPACES` allowlist, defaulting to all namespaces | Narrows T1's read and migrate scope when set | `internal/dashboard/authorization.go:36` |
 | Exact-match image allowlist from `KATAMARAN_MIGRATION_IMAGE` | T10, partially: one image, operator-chosen | `internal/dashboard/migrate.go:140`, `cmd/katamaran-mgr/main.go:225`, `internal/dashboard/server.go:206` (required at startup on both paths) |
 | Form field allowlist, boolean literal check, shell-metacharacter rejection, 1 MiB body cap | Stops injection into the rendered Job command | `internal/dashboard/response.go:36`, `internal/dashboard/server.go:61` |
-| Target screening: loopback, unspecified, link-local, multicast, three pinned metadata addresses, and the CGNAT `100.64.0.0/10` / local-use NAT64 `64:ff9b:1::/48` ranges (IPv4-mapped forms normalized first), re-checked in the dialer, redirects refused | The screened part of T3 only | `internal/dashboard/validation.go:85`, `internal/dashboard/validation.go:68`, `internal/dashboard/loadgen.go:37`, `internal/dashboard/loadgen.go:334` |
+| Target screening: loopback, unspecified, link-local, multicast, three pinned metadata addresses, and the CGNAT `100.64.0.0/10` / local-use NAT64 `64:ff9b:1::/48` ranges (IPv4-mapped forms normalized first), re-checked in the dialer, redirects refused; RFC1918/ULA deliberately allowed (loadgen purpose) | The screened part of T3 only | `internal/dashboard/validation.go:85`, `internal/dashboard/validation.go:68`, `internal/dashboard/loadgen.go:37` |
 | CSRF check on `Origin`, `Referer`, and `Sec-Fetch-Site` | Browser cross-site requests; not non-browser callers | `internal/dashboard/middleware.go:195` |
 | Security headers and a same-origin CSP, with `'unsafe-inline'` because the page uses inline scripts | Browser confinement of the dashboard UI | `internal/dashboard/middleware.go:260` |
 | Cross-namespace pod reference rejection | Keeps B9 inside the CR's namespace | `internal/controller/reconciler.go:1286`, `internal/controller/reconciler.go:1294` |
@@ -555,7 +574,8 @@ or cluster-wide secret disclosure through pod logs.
 | Manifest hardening floor pinned by tests: every container carries resource requests/limits, `allowPrivilegeEscalation: false`, and a seccomp profile; long-running workloads carry liveness+readiness (or startup) probes; privileged and root-by-design containers are allowlisted by file+name; the DaemonSet factory runs as uid 1000 (node-setup chowns the socket dir) | Stops a manifest silently scheduling zero-resource, root-by-default, or probe-less; keeps the privileged set explicit. Pause containers (`scripts/manifests/pod-src.yaml`, `pod-dest.yaml`) are probe-exempt — no shell, no port, any probe always fails — keyed by file+name so a new unprobed container cannot hide | `internal/manifests/hardening_test.go:58`, `internal/manifests/hardening_test.go:165`, `deploy/daemonset.yaml:280` |
 | Panic recovery and per-request logging with a validated request ID | Bounds a handler crash to one request; attributes by address only | `internal/dashboard/middleware.go:173`, `internal/dashboard/middleware.go:106` |
 | Load-generator singleton: at most one run at a time, second start gets 409 | Bounds concurrent loadgen processes to one (T12); no duration bound | `internal/dashboard/loadgen.go:69` |
-| Fuzz targets on QMP parsing, cmdline and pod-ref parsing, orchestrator argument validation, dashboard form/target validation and the dashboard migrate/status handlers, the admission webhook handler, the orchestrator stdin parser, the factory `migration-meta.json` scan, the `sandboxpersist` `persist.json` scanner, and the adoption shim's sandbox-id check | Regression net for the parsers at these boundaries; each has a `fuzz-long` entry (`Makefile:243`) | `internal/qmp/fuzz_test.go:17`, `internal/migration/cmdline_fuzz_test.go:18`, `internal/orchestrator/fuzz_test.go:13`, `internal/dashboard/validation_fuzz_test.go:15`, `internal/dashboard/http_fuzz_test.go:26`, `cmd/katamaran-mgr/webhook_test.go:138`, `cmd/katamaran-orchestrator/main_test.go:94`, `internal/factory/meta_fuzz_test.go:25`, `internal/sandboxpersist/fuzz_test.go:20`, `cmd/containerd-shim-katamaran-adopted-v2/main_test.go:315` |
+| Fuzz targets on QMP parsing, cmdline/progress-marker/pod-ref parsing, orchestrator argument validation, dashboard form/target validation and the dashboard migrate/status HTTP handlers, the admission webhook handler, the orchestrator stdin parser, the factory `migration-meta.json` scan, the `sandboxpersist` `persist.json` scanner, CR spec conversion, and the adoption shim's sandbox-id check | Regression net for the parsers at these boundaries; each has a `fuzz-long` entry (`Makefile:243`) | `internal/qmp/fuzz_test.go:17`, `internal/migration/cmdline_fuzz_test.go:18`, `internal/orchestrator/progress_fuzz_test.go:17`, `internal/orchestrator/fuzz_test.go:13`, `internal/dashboard/validation_fuzz_test.go:15`, `internal/dashboard/http_fuzz_test.go:26`, `cmd/katamaran-mgr/webhook_test.go:138`, `cmd/katamaran-orchestrator/main_test.go:94`, `internal/factory/meta_fuzz_test.go:25`, `internal/sandboxpersist/fuzz_test.go:20`, `internal/controller/spec_fuzz_test.go:17`, `cmd/containerd-shim-katamaran-adopted-v2/main_test.go:315` |
+| `persist.json` reads capped at 1 MiB (`ReadPersist`) and `MarshalVMConfig` rejects empty/invalid hypervisor config (no null-carrying blob served) | Bounds hostile/corrupt sandbox-dir memory at B5-adjacent reads; prevents serving an unusable VMConfig | `internal/sandboxpersist/sandboxpersist.go:30`, `internal/sandboxpersist/sandboxpersist.go:123` |
 
 The CSRF row is not authentication: requests with no Origin, Referer or
 `Sec-Fetch-Site` pass (`internal/dashboard/middleware.go:195`), which is every
@@ -600,7 +620,7 @@ Not mitigated, in the order the summary ranks them:
   `imagePullPolicy: IfNotPresent` (`deploy/daemonset.yaml:42`,
   `deploy/dashboard.yaml:143`, `deploy/manager.yaml:172`), and no admission
   policy on the DaemonSet itself. Operators are expected to substitute a
-  trusted image (`README.md:830` says "prefer a digest"; shipped values
+  trusted image (`README.md:843` says "prefer a digest"; shipped values
   are mutable `localhost/*:dev` tags, so the pin is operator homework).
 - **T12.** No duration bound or rate limit on the load-generator endpoints;
   the singleton guard (`internal/dashboard/loadgen.go:69`) caps concurrency
@@ -622,12 +642,16 @@ environment variable (`deploy/dashboard.yaml:145`, `deploy/manager.yaml:175`).
   caller. One unauthenticated caller can therefore occupy the generator
   indefinitely, aimed at an in-cluster address the SSRF screening permits
   (T3 plus T12).
-- **A2, destructive actions through the dashboard.** `POST /api/migrate` with
-  `source_cleanup=delete` or `orphan` ends in the controller deleting the
-  source pod (`internal/controller/reconciler.go:767`). Nothing in the
-  dashboard confirms the pod identity beyond the namespace allowlist, so a
-  caller who can reach the port can delete pods they could not otherwise
-  touch.
+- **A2, destructive actions through the CRD (not the dashboard).**
+  `spec.sourceCleanup=delete`/`orphan` on a `Migration` CR ends in the
+  controller deleting the source pod
+  (`internal/controller/reconciler.go:827`), subject only to the namespace
+  allowlist-equivalent pin in B9. The dashboard has no such field:
+  `migrateFormKeys` (`internal/dashboard/migrate.go:27`) lists no
+  `source_cleanup` and `formToOrchestratorRequest` never sets
+  `SourceCleanup`, so a dashboard caller cannot trigger source-pod deletion
+  this way (its destructive reach is the privileged Job itself, T1/T5, plus
+  its SA's cluster-wide `pods: patch/delete`, B2).
 - **A3, workflow gaming of the dedup guard.** The one-migration-per-pod guard
   keys on labels that are dropped when the pod name exceeds 63 characters
   (`internal/orchestrator/orchestrator.go:134`, `internal/orchestrator/orchestrator.go:145`). A Migration whose source pod
@@ -684,8 +708,10 @@ factory/shim sockets, factory queue/meta bounds, adoption-pod SA token)
 and the citations they moved; a later same-day pass recorded the
 QEMU-replay/SSRF hardening (`resolvedWithinRoot`, `-plugin`/disk-shorthand
 drops, CGNAT/NAT64 screening) and the `sandboxpersist` surface that
-landed after the socket/pprof correction, and removed a self-
-contradictory watcher note that still claimed an unbounded meta read;
+landed after the socket/pprof correction; the latest pass removed a
+stale unbounded-watcher claim (capped reads via `readMigrationMeta`)
+and a self-contradictory watcher note, corrected `sourceCleanup` to the
+CRD-only path, and added `persist.json`, ICMP, and expanded fuzz rows;
 re-verify rather than trusting them.
 
 `SECURITY.md` names a private reporting contact and states there is no
