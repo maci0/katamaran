@@ -814,6 +814,9 @@ func TestReleaseProvenanceAttestationPermissions(t *testing.T) {
 	if !strings.Contains(images, "provenance: mode=max") {
 		t.Error("release.yml images job: must build with provenance: mode=max")
 	}
+	if !strings.Contains(images, "sbom: true") {
+		t.Error("release.yml images job: must build with sbom: true (per-release SBOM attestation for consumers/scanners)")
+	}
 	for _, want := range []string{"attestations: write", "id-token: write", "packages: write"} {
 		if !strings.Contains(images, want) {
 			t.Errorf("release.yml images job: missing %q (provenance attestation needs it)", want)
