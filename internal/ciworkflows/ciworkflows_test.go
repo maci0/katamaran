@@ -958,6 +958,36 @@ func TestGateSkipsAndCachesSaySo(t *testing.T) {
 	if strings.Contains(lintJS, "uses: ./.github/actions/setup-node") {
 		t.Error("ci.yml lint-js job: setup-node must not be duplicated; lint-js composite installs Node itself")
 	}
+	// Every setup-go cache must print its verdict: setup-go restores the
+	// Go module cache silently, so a key that never hits (go.mod hash
+	// churning, wrong arch) looks like a fast setup step forever. Count
+	// verdict steps against setup-go steps per workflow, so a new job
+	// copying setup-go without the verdict fails here.
+	for _, rel := range workflowFiles {
+		body := readRepoFile(t, rel)
+		steps := strings.Count(body, "actions/setup-go@")
+		verdicts := strings.Count(body, "Report Go module cache verdict")
+		ids := strings.Count(body, "id: setup-go")
+		if verdicts != steps || ids != steps {
+			t.Errorf("%s: %d setup-go steps but %d cache-verdict steps and %d id: setup-go (every setup-go cache must say whether it hit)", rel, steps, verdicts, ids)
+		}
+		for _, want := range []string{"go module cache: hit", "go module cache: miss", "steps.setup-go.outputs.cache-hit"} {
+			if n := strings.Count(body, want); n < steps {
+				t.Errorf("%s: %q prints %d times for %d setup-go steps (verdict must cover every job)", rel, want, n, steps)
+			}
+		}
+	}
+	// The fuzz-long timing line must survive a failure: a bare
+	// `make -j4 fuzz-long` under the runner's default exiting on the
+	// failing command drops the elapsed line precisely on the runs
+	// worth timing, the same defect `make check` fixed with FAILED
+	// lines. Require the failure branch to print and re-exit.
+	fuzzJob := jobBlocks(ci)["fuzz-long"]
+	for _, want := range []string{"FAILED after", "exit $rc"} {
+		if !strings.Contains(fuzzJob, want) {
+			t.Errorf("ci.yml fuzz-long job: failure path must print %q (elapsed time must not vanish on the failing run)", want)
+		}
+	}
 }
 
 // TestReproCheckRunsPerPush pins the reproducibility gate to CI's

@@ -45,9 +45,17 @@ jobs:
       # Pinned to the Makefile GO_PIN / Docker builder tag, not go.mod's
       # floor: gate and images must run the identical compiler.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        id: setup-go
         with:
           go-version: '1.27.5'
           cache: true
+      - name: Report Go module cache verdict
+        run: |
+          if [[ "${{ steps.setup-go.outputs.cache-hit }}" == "true" ]]; then
+            echo "go module cache: hit (exact key; setup-go cache-hit output)"
+          else
+            echo "go module cache: miss (no exact key match; a prefix-restored cache still counts as a miss here)"
+          fi
       - uses: ./.github/actions/setup-node
       - name: Validate release tag
         env:

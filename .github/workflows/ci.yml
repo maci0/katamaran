@@ -39,9 +39,22 @@ jobs:
       # Pinned to the Makefile GO_PIN / Docker builder tag, not go.mod's
       # floor: gate and images must run the identical compiler.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        id: setup-go
         with:
           go-version: '1.27.5'
           cache: true
+      # setup-go's cache restores silently; print the verdict so a key that
+      # never hits (e.g. a go.mod hash that changes every run) shows as a
+      # miss on every run instead of a fast-looking setup step. cache-hit
+      # is true only on an exact-key hit; a prefix-restored cache reports
+      # a miss here even though modules were restored.
+      - name: Report Go module cache verdict
+        run: |
+          if [[ "${{ steps.setup-go.outputs.cache-hit }}" == "true" ]]; then
+            echo "go module cache: hit (exact key; setup-go cache-hit output)"
+          else
+            echo "go module cache: miss (no exact key match; a prefix-restored cache still counts as a miss here)"
+          fi
       # The setup-node composite reads .node-version (the version AGENTS.md
       # pins for local runs); without it the gate runs on whatever Node the
       # runner image happens to ship, so a runner bump can turn a green
@@ -86,9 +99,17 @@ jobs:
       # Pinned to the Makefile GO_PIN / Docker builder tag, not go.mod's
       # floor: gate and images must run the identical compiler.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        id: setup-go
         with:
           go-version: '1.27.5'
           cache: true
+      - name: Report Go module cache verdict
+        run: |
+          if [[ "${{ steps.setup-go.outputs.cache-hit }}" == "true" ]]; then
+            echo "go module cache: hit (exact key; setup-go cache-hit output)"
+          else
+            echo "go module cache: miss (no exact key match; a prefix-restored cache still counts as a miss here)"
+          fi
       - uses: ./.github/actions/setup-node
       - name: Lint
         run: make vet
@@ -111,9 +132,17 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        id: setup-go
         with:
           go-version: '1.27.5'
           cache: true
+      - name: Report Go module cache verdict
+        run: |
+          if [[ "${{ steps.setup-go.outputs.cache-hit }}" == "true" ]]; then
+            echo "go module cache: hit (exact key; setup-go cache-hit output)"
+          else
+            echo "go module cache: miss (no exact key match; a prefix-restored cache still counts as a miss here)"
+          fi
       - name: Cross-build and vet darwin/windows dev-host targets
         run: |
           for target in darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
@@ -238,9 +267,17 @@ jobs:
       # Pinned to the Makefile GO_PIN / Docker builder tag, not go.mod's
       # floor: gate and images must run the identical compiler.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        id: setup-go
         with:
           go-version: '1.27.5'
           cache: true
+      - name: Report Go module cache verdict
+        run: |
+          if [[ "${{ steps.setup-go.outputs.cache-hit }}" == "true" ]]; then
+            echo "go module cache: hit (exact key; setup-go cache-hit output)"
+          else
+            echo "go module cache: miss (no exact key match; a prefix-restored cache still counts as a miss here)"
+          fi
       # repro-check builds all binaries twice under a hostile locale/
       # timezone/GOOS/GOAMD64/GOARM64/GOWORK second pass and diffs them,
       # so it subsumes the plain build below: a separate `make -j4 all`
@@ -269,13 +306,25 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        id: setup-go
         with:
           go-version: '1.27.5'
           cache: true
+      - name: Report Go module cache verdict
+        run: |
+          if [[ "${{ steps.setup-go.outputs.cache-hit }}" == "true" ]]; then
+            echo "go module cache: hit (exact key; setup-go cache-hit output)"
+          else
+            echo "go module cache: miss (no exact key match; a prefix-restored cache still counts as a miss here)"
+          fi
       - name: Fuzz (30s per target, 4 in parallel)
         run: |
           start=$(date +%s)
-          make -j4 fuzz-long
+          if make -j4 fuzz-long; then rc=0; else rc=$?; fi
+          if [[ $rc -ne 0 ]]; then
+            echo "fuzz-long job: make -j4 fuzz-long FAILED after $(( $(date +%s) - start ))s (exit $rc; $(grep -c -- '-fuzztime=30s' Makefile) targets x 30s, 4 parallel)" >&2
+            exit $rc
+          fi
           echo "fuzz-long job: make -j4 fuzz-long took $(( $(date +%s) - start ))s ($(grep -c -- '-fuzztime=30s' Makefile) targets x 30s, 4 parallel; wall time is the max parallel batch, not the sum)"
       # A crasher is written to the target's testdata/fuzz/ corpus in the
       # workspace; without this step it dies with the runner and the
