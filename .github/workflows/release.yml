@@ -55,6 +55,28 @@ jobs:
             echo "Release tags must be semver-like, for example v1.2.3 or v1.2.3-rc.1" >&2
             exit 1
           fi
+          # The tag, the changelog section, and the shipped binary version
+          # must agree before any image is built. buildinfo.Version is
+          # the in-tree default the Makefile embeds; the Dockerfiles
+          # override it with the tag, so a tag pushed from a tree whose
+          # default still names the previous release would otherwise
+          # publish images that disagree with every locally built binary.
+          # A prerelease tag (v1.2.3-rc.1) carries its full suffix in the
+          # binary version, so it must match exactly; a stable tag must
+          # match the bare version. The changelog section check mirrors
+          # the release job's extraction so a missing section fails here,
+          # before images, not after them.
+          version="${REF_NAME#v}"
+          declared="$(sed -n 's/^var Version = "\(.*\)"$/\1/p' internal/buildinfo/buildinfo.go)"
+          if [ "$declared" != "$REF_NAME" ]; then
+            echo "buildinfo.Version ($declared) does not match release tag $REF_NAME" >&2
+            echo "Bump internal/buildinfo/buildinfo.go and rename the [Unreleased] heading before tagging." >&2
+            exit 1
+          fi
+          if ! grep -q "^## \[$version\]" CHANGELOG.md; then
+            echo "CHANGELOG.md has no \"## [$version]\" section for tag $REF_NAME" >&2
+            exit 1
+          fi
       - name: Verify go modules
         run: go mod verify
       - name: Record build toolchain

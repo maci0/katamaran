@@ -262,3 +262,25 @@ func TestSetupNodeHasSinglePin(t *testing.T) {
 		t.Errorf("the single setup-node pin must live in the setup-node composite, got %s", refs[0])
 	}
 }
+
+// TestReleaseTagMatchesVersionAndChangelog pins the pre-publish sync gate:
+// the verify job must refuse a tag whose buildinfo.Version default or
+// CHANGELOG.md section disagrees, before the images job builds or pushes
+// anything. Without it the sync lived only in prose (AGENTS.md) and in a
+// post-publish extraction step, so a mistagged release could push images
+// and only then fail to create the GitHub Release.
+func TestReleaseTagMatchesVersionAndChangelog(t *testing.T) {
+	rel := readRepoFile(t, ".github/workflows/release.yml")
+	for _, want := range []string{"buildinfo.Version", "does not match release tag", "CHANGELOG.md has no"} {
+		if !strings.Contains(rel, want) {
+			t.Errorf("release.yml: verify job must check tag against buildinfo and CHANGELOG (missing %q)", want)
+		}
+	}
+	verify := jobBlocks(rel)["verify"]
+	if verify == "" {
+		t.Fatal("release.yml: no verify job found")
+	}
+	if !strings.Contains(verify, "does not match release tag") {
+		t.Error("release.yml: version/changelog sync check must run in verify job (before images)")
+	}
+}

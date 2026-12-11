@@ -12,10 +12,42 @@ workflow refuses to publish a tag that has no section below.
 
 ## [Unreleased]
 
+### Added
+
+- Hotplug attach is now idempotent: re-running `qmp-hotplug-disk` after a lost
+  response converges on the already-attached device instead of failing on
+  QEMU's duplicate node-name/device-id rejection.
 - Fuzz coverage for the captured-QEMU-cmdline rewriter and the factory
   migration-meta watcher; the cmdline harness found and fixed bare-token
   sanitization bypasses, `readonly=` surviving on non-drive flags, and
   inherited-fd keys surviving outside `-netdev`/`-device`.
+
+### Breaking changes
+
+- The default RAM migration now enables multifd with 4 parallel channels on
+  every entry point: `katamaran migrate` (`--multifd-channels` default 0 -> 4),
+  `deploy/migrate.sh`, the Migration CRD (`spec.multifdChannels` default 0 -> 4),
+  the Native orchestrator, and dashboard `POST /api/migrate`. Set
+  `--multifd-channels 0` (or `spec.multifdChannels: 0`) for the previous
+  single-connection behavior. Existing Jobs render the new default on their
+  next migration; no stored data needs migration.
+- The dashboard fails fast on a misconfigured `KATAMARAN_ALLOWED_NAMESPACES`:
+  a value that names no namespace (e.g. only commas/spaces) or contains a
+  malformed namespace now exits with an error at startup instead of silently
+  allowing every namespace. Unset the variable for the allow-all posture.
+- A missing or non-integer Migration CR field (e.g. `spec.downtimeMS`,
+  `spec.multifdChannels`, `spec.sharedStorage`) is now rejected as
+  `InvalidMigrationSpec` instead of being silently read as 0/false and
+  migrated with the wrong parameters; previously-correct specs are unaffected.
+- `katamaran-mgr` validates `--webhook-service` and `--webhook-namespace` at
+  startup and exits on a malformed value instead of starting a webhook the
+  apiserver can never dial. Valid values (the defaults included) are unaffected.
+- Fail-fast validation rejects previously-accepted requests instead of
+  starting a doomed Job: `stop` with an empty/`--` migration id, migration ids
+  whose 36-char suffix is not a well-formed prefix+date prefix, and
+  `replayCmdline` combined with an empty destination node. Correctly formed
+  requests are unaffected.
+
 - Container-native hardening: adoption pods (pause ships no USER) now carry a
   non-root securityContext and resource requests/limits; the DaemonSet factory
   runs as uid 1000 (node-setup chowns the socket dir), the keepalive gained a
@@ -27,8 +59,16 @@ workflow refuses to publish a tag that has no section below.
 ### Fixed
 
 - Dashboard `POST /api/migrate` answers 403 (not 400) for a disallowed
-  `image`, matching the namespace allowlist, and 404 (not 400) naming the
+  `image`, matching the namespace allowlist; 502 when the destination pod
+  exists but no orchestrator is configured (or the destination lookup fails),
+  instead of the previous 400; and 404 (not 400) naming the
   pod/node when the source pod or destination node does not exist.
+- Dashboard JSON log entries now use `@timestamp`, `log.level`, and `message`
+  (text mode keeps `time=`/`level=`/`msg=`); the previous `time`/`level`/`msg`
+  keys are no longer emitted. Update log queries that filter on the old keys.
+- `katamaran_migrations_failed_total` now counts every migration that reaches
+  a terminal failed phase, including watch-lost migrations the controller
+  marks failed itself; it previously undercounted those.
 - Dashboard load-generator starts (`POST /api/ping`, `POST /api/httpgen`)
   reject a repeated `target` with 400 instead of silently using the first
   value, matching `GET /api/status` cursors.

@@ -104,4 +104,51 @@ func TestSupportedVersionMatchesRelease(t *testing.T) {
 			t.Errorf("CHANGELOG.md section %s has no footer link definition", heading[1])
 		}
 	}
+
+	// The Unreleased compare link must start at the latest released
+	// version. At release time release.yml moves the heading to that
+	// version and the [Unreleased] link is the only thing pointing at
+	// HEAD-vs-release, so a stale base silently breaks the next
+	// release's diff link. An Unreleased with no entries yet still
+	// needs the live base once a release above `released` exists.
+	if !strings.Contains(string(changelog), "\n[Unreleased]: https://github.com/maci0/katamaran/compare/v"+released[1]+"...HEAD") {
+		t.Errorf("CHANGELOG.md [Unreleased] link does not compare v%s...HEAD", released[1])
+	}
+}
+
+// TestUnreleasedBreakingChangesPresent pins the pre-1.0 contract stated at
+// the top of CHANGELOG.md ("every such change is listed under Breaking
+// changes or Removed") to the shipped behavior: the multifd default of 4
+// is the one default change every entry point shares, and it must stay
+// discoverable in Unreleased until it is released under a version heading.
+// Without the pin, the entry can be dropped in an edit and the next minor
+// ships a behavior change no consumer was told about, which is exactly
+// how the 0.9.0 entry went missing until audited against the diff.
+func TestUnreleasedBreakingChangesPresent(t *testing.T) {
+	t.Parallel()
+
+	root := repoRoot(t)
+	changelog, err := os.ReadFile(filepath.Join(root, "CHANGELOG.md"))
+	if err != nil {
+		t.Fatalf("read CHANGELOG.md: %v", err)
+	}
+	unreleased := sectionAfter(string(changelog), "## [Unreleased]")
+	if unreleased == "" {
+		t.Fatal("CHANGELOG.md has no [Unreleased] section")
+	}
+	// Once the multifd default is released under a numbered heading, the
+	// Unreleased pin no longer applies; the released section carries it.
+	released := regexp.MustCompile(`(?m)^## \[(\d+\.\d+\.\d+)\]`).FindStringSubmatch(string(changelog))
+	if released != nil && strings.Contains(sectionAfter(string(changelog), "## ["+released[1]+"]"), "multifd") {
+		return
+	}
+	breaking := sectionAfter(unreleased, "### Breaking changes")
+	if breaking == "" {
+		t.Fatal("CHANGELOG.md [Unreleased] has no Breaking changes subsection; pre-1.0 contract requires listing breaking changes there")
+	}
+	for _, want := range []string{"multifd", "KATAMARAN_ALLOWED_NAMESPACES"} {
+		if !strings.Contains(breaking, want) {
+			t.Errorf("[Unreleased] Breaking changes does not mention %q; see migration.DefaultMultifdChannels and newNamespaceScope", want)
+		}
+	}
 }
