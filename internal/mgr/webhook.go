@@ -252,7 +252,18 @@ func ServeWebhook(ctx context.Context, addr string, cert tls.Certificate, rec Ad
 // webhook config means decode/internal errors fall through to "allow",
 // so the cluster never wedges on a busted webhook.
 func HandleAdmit(w http.ResponseWriter, r *http.Request, rec AdmissionDecider) {
-	start := time.Now()
+	handleAdmit(w, r, rec, time.Now)
+}
+
+// handleAdmit is HandleAdmit on an injected clock: the recorded duration
+// is clock().Sub(start), so a scripted replay buckets the same duration
+// byte-for-byte instead of flipping bucket on a scheduler stall. Nil
+// clock falls back to time.Now, same shape as generateWebhookCertWithClock.
+func handleAdmit(w http.ResponseWriter, r *http.Request, rec AdmissionDecider, clock func() time.Time) {
+	if clock == nil {
+		clock = time.Now
+	}
+	start := clock()
 	// A panic here must not vanish into net/http's per-connection recovery
 	// (std-log line outside the slog stream, no counter): with
 	// failurePolicy=Ignore the apiserver allows the Pod either way, so the
@@ -260,7 +271,7 @@ func HandleAdmit(w http.ResponseWriter, r *http.Request, rec AdmissionDecider) {
 	// structured log must explain. Recovered here, the response is the
 	// same allow every other internal error returns.
 	defer func() {
-		recordWebhookDuration(time.Since(start))
+		recordWebhookDuration(clock().Sub(start))
 	}()
 	defer func() {
 		if v := recover(); v != nil {

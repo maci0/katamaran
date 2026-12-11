@@ -107,6 +107,23 @@ const (
 	watchExitPollInterval = time.Second
 )
 
+// shimLogClock stamps every shim log line. Production is time.Now (nil
+// here, same shape as adoptedTaskService.now); a scripted replay
+// substitutes a fixed reading so the same RPC sequence logs
+// byte-identically instead of depending on the wall clock (and, through
+// it, on host load). The pid in the prefix is host identity, not
+// simulated time: it stays os.Getpid.
+var shimLogClock func() time.Time
+
+// shimLogTime returns the shim log clock reading (time.Now unless a
+// replay script substituted shimLogClock).
+func shimLogTime() time.Time {
+	if shimLogClock != nil {
+		return shimLogClock()
+	}
+	return time.Now()
+}
+
 func main() {
 	// Human probe before any log setup: --help/--version on stdout, exit 0,
 	// no log-file errors on stderr. Only a lone flag counts, so
@@ -153,7 +170,7 @@ func main() {
 		}
 	}
 	logFn := func(format string, args ...any) {
-		logBuf := []byte(fmt.Sprintf("%s [%d] ", time.Now().UTC().Format(time.RFC3339Nano), os.Getpid()))
+		logBuf := []byte(fmt.Sprintf("%s [%d] ", shimLogTime().UTC().Format(time.RFC3339Nano), os.Getpid()))
 		logBuf = append(logBuf, fmt.Sprintf(format, args...)...)
 		logBuf = append(logBuf, '\n')
 		if err := writeShimLog(logw, shimLogMaxBytes, logBuf); err != nil {
