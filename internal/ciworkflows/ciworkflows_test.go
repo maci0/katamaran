@@ -606,6 +606,40 @@ func TestFuzzLongRunsOnSchedule(t *testing.T) {
 	}
 }
 
+// TestGateSkipsAndCachesSaySo pins the no-silent-skip lines: a cache
+// hit must print its verdict (a never-hitting key must show as a miss,
+// not as a fast install), the fuzz-crasher upload must warn rather
+// than ignore when a failing run saved nothing, and the Makefile gate
+// must print its skipped-test total and its fuzz-seed count so a skip
+// or a zero-match corpus cannot pass green under the per-test lines.
+func TestGateSkipsAndCachesSaySo(t *testing.T) {
+	for _, rel := range workflowFiles {
+		body := readRepoFile(t, rel)
+		for _, want := range []string{"cache-hit", "cache: hit", "cache: miss"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s: cache verdict must print %q (no silent cache skip)", rel, want)
+			}
+		}
+	}
+	ci := readRepoFile(t, ".github/workflows/ci.yml")
+	if strings.Contains(ci, "if-no-files-found: ignore") {
+		t.Error("ci.yml: fuzz-crasher upload must warn, not ignore, when no crashers were saved")
+	}
+	if !strings.Contains(ci, "if-no-files-found: warn") {
+		t.Error("ci.yml: fuzz-crasher upload must set if-no-files-found: warn")
+	}
+	makefile := readRepoFile(t, "Makefile")
+	for _, want := range []string{"test: %s skipped", "--- SKIP", "fuzz seed cases passed", "--- PASS: Fuzz"} {
+		if !strings.Contains(makefile, want) {
+			t.Errorf("Makefile gate must print %q (skip counts and per-step times must not be silent)", want)
+		}
+	}
+	lintJS := jobBlocks(ci)["lint-js"]
+	if strings.Contains(lintJS, "uses: ./.github/actions/setup-node") {
+		t.Error("ci.yml lint-js job: setup-node must not be duplicated; lint-js composite installs Node itself")
+	}
+}
+
 // TestReproCheckRunsPerPush pins the reproducibility gate to CI's
 // per-push build job: release.yml already ran `make repro-check` at tag
 // time, but a host-state leak merged from a PR stayed green until the

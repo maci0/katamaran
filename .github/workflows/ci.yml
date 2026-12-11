@@ -53,10 +53,18 @@ jobs:
       - name: Lint
         run: make vet
       - name: Cache govulncheck binary
+        id: cache-govulncheck
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/go/bin/govulncheck
           key: govulncheck-${{ runner.os }}-${{ runner.arch }}-${{ env.GOVULNCHECK_VERSION }}
+      - name: Report govulncheck cache verdict
+        run: |
+          if [ "${{ steps.cache-govulncheck.outputs.cache-hit }}" = "true" ]; then
+            echo "govulncheck cache: hit (exact key govulncheck-${{ runner.os }}-${{ runner.arch }}-${{ env.GOVULNCHECK_VERSION }}); install skipped, version still verified by govulncheck action"
+          else
+            echo "govulncheck cache: miss (go install of the pinned commit will run)"
+          fi
       - name: Vulnerability check
         uses: ./.github/actions/govulncheck
       - name: Unit tests
@@ -106,10 +114,21 @@ jobs:
       # SC2317/SC2329 note in scripts/minikube-test.sh), so an unpinned
       # tool lets a runner-image bump flip the gate without a commit.
       - name: Cache ShellCheck binary
+        id: cache-shellcheck
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.local/bin/shellcheck
           key: shellcheck-${{ runner.os }}-${{ runner.arch }}-${{ env.SHELLCHECK_VERSION }}
+      # A cache hit silently skips the download+checksum half of the
+      # setup step; print the verdict so a never-hitting key shows in
+      # the log instead of passing as a fast install.
+      - name: Report ShellCheck cache verdict
+        run: |
+          if [ "${{ steps.cache-shellcheck.outputs.cache-hit }}" = "true" ]; then
+            echo "shellcheck cache: hit (exact key shellcheck-${{ runner.os }}-${{ runner.arch }}-${{ env.SHELLCHECK_VERSION }}); download skipped, version still verified by setup-shellcheck"
+          else
+            echo "shellcheck cache: miss (download + sha256 verify will run in setup-shellcheck)"
+          fi
       - uses: ./.github/actions/setup-shellcheck
       - name: Lint shell scripts
         env:
@@ -123,7 +142,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-node
+      # No setup-node step here: the lint-js composite installs the
+      # .node-version runtime itself, so a job-level setup-node would
+      # install the same pin twice and only slow the gate.
       - name: Lint dashboard JS
         uses: ./.github/actions/lint-js
 
@@ -203,7 +224,10 @@ jobs:
           go-version: '1.27.5'
           cache: true
       - name: Fuzz (30s per target, 4 in parallel)
-        run: make -j4 fuzz-long
+        run: |
+          start=$(date +%s)
+          make -j4 fuzz-long
+          echo "fuzz-long job: make -j4 fuzz-long took $(( $(date +%s) - start ))s (33 targets x 30s, 4 parallel; wall time is the max parallel batch, not the sum)"
       # A crasher is written to the target's testdata/fuzz/ corpus in the
       # workspace; without this step it dies with the runner and the
       # nightly job reports only that it failed. Upload on every outcome
@@ -226,7 +250,7 @@ jobs:
             cmd/katamaran-orchestrator/testdata/fuzz/**/crash-*
             internal/mgr/testdata/fuzz/**/crash-*
             cmd/containerd-shim-katamaran-adopted-v2/testdata/fuzz/**/crash-*
-          if-no-files-found: ignore
+          if-no-files-found: warn
           retention-days: 30
 
   docker:

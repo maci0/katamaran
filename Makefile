@@ -199,8 +199,10 @@ check-yamllint:
 # loop also serializes steps under `make -j check`: smoke builds and moves
 # bin/katamaran while `all` writes bin/, so overlapping steps race there.
 check: check-go
-	go mod verify
-	@set -e; for step in vet test smoke fuzz lint-shell lint-js lint-yaml all; do \
+	@set -e; \
+	start=$$(date +%s); go mod verify; \
+	printf 'check: %s took %ss\n' "go mod verify" "$$(( $$(date +%s) - start ))" >&2; \
+	for step in vet test smoke fuzz lint-shell lint-js lint-yaml all; do \
 		start=$$(date +%s); \
 		$(MAKE) $$step; \
 		printf 'check: %s took %ss\n' "$$step" "$$(( $$(date +%s) - start ))" >&2; \
@@ -279,8 +281,18 @@ repro-check:
 # Run unit tests with race detector. -v keeps per-test lines (including
 # SKIP reasons) in the gate log: a test that skips itself on a missing
 # host prerequisite must say so in the output, not pass in silence.
+# The count makes the skip total a gate line, not a detail to hunt for
+# in a full log: "test: N skipped" prints even when N=0, preceded by the
+# matching --- SKIP lines so the total and its reasons read together.
 test: check-node check-race
-	go test ./... -count=1 -timeout 120s -race -v
+	@set -e; \
+	if go test ./... -count=1 -timeout 120s -race -v > .gate-test.log 2>&1; then rc=0; else rc=1; fi; \
+	cat .gate-test.log; \
+	skipped=$$(grep -c -- '--- SKIP' .gate-test.log || true); \
+	printf 'test: %s skipped (grep: --- SKIP in .gate-test.log)\n' "$$skipped"; \
+	if [ "$$skipped" -gt 0 ]; then grep -- '--- SKIP' .gate-test.log; fi; \
+	rm -f .gate-test.log; \
+	test $$rc -eq 0
 	node --test internal/dashboard/*.test.cjs
 
 # Single-package / single-test loop (PKG= required, TEST= optional -run regex):
@@ -334,8 +346,20 @@ smoke:
 	./scripts/test.sh
 
 # Run fuzz test seed corpus (instant, validates seeds across every package)
+# -v keeps per-seed lines where a job could save them, and the count line
+# makes the corpus size visible: go test exits 0 on a pattern that matched
+# no test, so a renamed Fuzz target would silently drop out of the
+# per-push corpus (TestFuzzLongRunsOnSchedule pins the count in CI).
+# The count greps every seed line (--- PASS: Fuzz.../seed#N), not only
+# targets, so it grows with the corpus; zero means nothing ran.
 fuzz:
-	go test ./... -run "^Fuzz" -count=1
+	@set -e; \
+	if go test ./... -run "^Fuzz" -count=1 -v > .gate-fuzz.log 2>&1; then rc=0; else rc=1; fi; \
+	cat .gate-fuzz.log; \
+	seeds=$$(grep -c -- '--- PASS: Fuzz' .gate-fuzz.log || true); \
+	printf 'fuzz: %s fuzz seed cases passed (grep: --- PASS: Fuzz in .gate-fuzz.log)\n' "$$seeds"; \
+	rm -f .gate-fuzz.log; \
+	test $$rc -eq 0 -a "$$seeds" -gt 0
 
 # Run actual fuzzing for 30s per target. Each target is its own
 # prerequisite so `make -j4 fuzz-long` runs four targets at a time instead
