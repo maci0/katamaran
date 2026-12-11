@@ -40,7 +40,7 @@ runs:
       run: |
         case "$(uname -sm)" in
           "Linux x86_64") cli_pkg="@biomejs/cli-linux-x64"; cli_sha="sha512-VHZRa7CCQBUWKxNwUvHJeuW03WFRgN5NWO//SDGOitc9QIeNyfA42V9zlKm+x82xFSG9Bzi5fi+hbhm9anO8yA==" ;;
-          "Linux aarch64") cli_pkg="@biomejs/cli-linux-arm64"; cli_sha="sha512-vO/9BaU1n30CiFNLx49gMTMtbCAAqlo/EqFoG0BU3deQInTbJrmXSmTQ9e3FoDZIKQnvSLDVNL4lx1ci7y1T1Q==" ;;
+          "Linux aarch64"|"Linux arm64") cli_pkg="@biomejs/cli-linux-arm64"; cli_sha="sha512-vO/9BaU1n30CiFNLx49gMTMtbCAAqlo/EqFoG0BU3deQInTbJrmXSmTQ9e3FoDZIKQnvSLDVNL4lx1ci7y1T1Q==" ;;
           *) echo "unsupported biome platform: $(uname -sm)" >&2; exit 1 ;;
         esac
         # Verify by fetching the tarballs npm would fetch and comparing

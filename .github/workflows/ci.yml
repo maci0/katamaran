@@ -97,6 +97,30 @@ jobs:
       - name: Fuzz seeds
         run: make fuzz
 
+  # The platform claim (README/docs/TESTING.md) is Linux runtime on
+  # amd64+arm64, with dev-host cross-builds for GOOS=darwin and the
+  # non-shim commands for GOOS=windows. Nothing exercised that claim:
+  # a unix syscall leaking into shared code would break the darwin dev
+  # loop (the macOS TCG E2E host) in silence. Cross-build + vet both
+  # targets here; the linux-only shim is excluded by its build tag.
+  cross-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.5'
+          cache: true
+      - name: Cross-build and vet darwin/windows dev-host targets
+        run: |
+          for target in darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
+            GOOS="${target%%/*}" GOARCH="${target##*/}" CGO_ENABLED=0 go build ./cmd/... ./internal/...
+            GOOS="${target%%/*}" GOARCH="${target##*/}" CGO_ENABLED=0 go vet ./...
+          done
+
   shellcheck:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
