@@ -2,6 +2,7 @@ package manifests
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -137,6 +138,59 @@ func TestWorkloadsDeclareHardening(t *testing.T) {
 	}
 	if checked == 0 {
 		t.Fatal("no containers checked; the hardening check passed vacuously")
+	}
+}
+
+// TestPodsWithoutAPIServerMountNoToken pins the token floor for pods
+// that never call the apiserver: without automountServiceAccountToken:
+// false they carry the default SA token, a credential a pause holder,
+// an NFS daemon, or a demo nginx has no use for. Workloads linked to
+// a dedicated SA above (dashboard, mgr, migration Jobs) are exempt:
+// they reconcile and submit Jobs through the apiserver. Keyed by
+// manifest file so a new token-free pod cannot hide behind a name.
+func TestPodsWithoutAPIServerMountNoToken(t *testing.T) {
+	tokenFreePods := map[string]map[string]bool{
+		"scripts/manifests/pod-src.yaml":    {"kata-src": true},
+		"scripts/manifests/pod-dest.yaml":   {"mig-helper": true},
+		"scripts/manifests/nfs-server.yaml": {"nfs-server": true},
+		"demo/nginx-kata.yaml":              {"nginx-kata": true},
+	}
+	checked := 0
+	for _, path := range manifestFiles(t) {
+		rel, _ := filepath.Rel(repoRoot(t), path)
+		if _, ok := tokenFreePods[rel]; !ok {
+			continue
+		}
+		for _, obj := range decodeAll(t, path) {
+			if obj.GetKind() != "Pod" || !tokenFreePods[rel][obj.GetName()] {
+				continue
+			}
+			checked++
+			if v, found, _ := unstructured.NestedBool(obj.Object, "spec", "automountServiceAccountToken"); !found || v {
+				t.Errorf("%s: Pod %s does not set automountServiceAccountToken: false; it mounts the default SA token it never uses",
+					rel, obj.GetName())
+			}
+		}
+	}
+	if checked != len(tokenFreePods) {
+		t.Fatalf("checked %d token-free pods, want %d declared; a fixture was renamed or dropped",
+			checked, len(tokenFreePods))
+	}
+	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "scripts", "minikube-test.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	for _, want := range []string{
+		"automountServiceAccountToken: false",
+		"terminationGracePeriodSeconds: 30",
+		"livenessProbe:",
+		"readinessProbe:",
+		"preStop:",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("scripts/minikube-test.sh: kata-test pod lacks %q", want)
+		}
 	}
 }
 

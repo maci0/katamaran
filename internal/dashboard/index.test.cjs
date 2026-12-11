@@ -345,6 +345,9 @@ test('node dropdown comparisons normalize NFC', () => {
     assert.ok(!html.includes('dOpt.value === o.dataset.node'), 'strict node hide misses NFD/NFC twins');
     assert.ok(!html.includes('destSel.value === o.dataset.node'), 'strict node check misses NFD/NFC twins');
     assert.ok(html.includes("nodesByName[n.name.normalize('NFC')]"), 'nodesByName must key by NFC');
-    assert.ok(html.includes("nodesByName[nodeSel.value.normalize('NFC')]"), 'nodesByName lookup must use NFC');
+    assert.ok(
+        html.includes("nodesByName[nodeSel.value.normalize('NFC')]"),
+        'nodesByName lookup must use NFC'
+    );
     assert.equal('cafe\u0301-node'.normalize('NFC'), 'caf\u00e9-node'.normalize('NFC'));
 });

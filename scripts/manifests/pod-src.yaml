@@ -9,6 +9,8 @@ spec:
   runtimeClassName: kata-qemu
   nodeSelector:
     katamaran-role: source
+  # pause never calls the apiserver; the default SA token is pure exposure.
+  automountServiceAccountToken: false
   # pause ships no USER, so without this floor kubelet runs it as root.
   # The numeric ids match the container context: a name-based USER fails
   # the runAsNonRoot check.

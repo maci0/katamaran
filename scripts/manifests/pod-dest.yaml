@@ -6,6 +6,8 @@ metadata:
 spec:
   nodeSelector:
     katamaran-role: dest
+  # pause never calls the apiserver; the default SA token is pure exposure.
+  automountServiceAccountToken: false
   # pause ships no USER, so without this floor kubelet runs it as root.
   securityContext:
     runAsNonRoot: true

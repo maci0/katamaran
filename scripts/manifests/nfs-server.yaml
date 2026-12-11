@@ -7,6 +7,9 @@ metadata:
     role: nfs-server
 spec:
   nodeName: ${NODE_NAME}
+  # The NFS daemon never calls the apiserver; a privileged pod should
+  # not also carry the default SA token.
+  automountServiceAccountToken: false
   # Pod-level seccomp floor; the privileged nfs-server container ignores
   # it by design (same pattern as the migration Jobs/daemonset).
   # Privileged containers ignore seccomp, but the pod-level RuntimeDefault

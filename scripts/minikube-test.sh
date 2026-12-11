@@ -291,9 +291,34 @@ metadata:
   namespace: default
 spec:
   runtimeClassName: kata-qemu
+  terminationGracePeriodSeconds: 30
+  # nginx never calls the apiserver; the default SA token is pure exposure.
+  automountServiceAccountToken: false
   containers:
   - name: nginx
     image: nginx@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae
+    ports:
+    - containerPort: 80
+    # Mirror demo/nginx-kata.yaml: the script waits on Ready, so a wedged
+    # nginx must fail readiness instead of reporting container-started.
+    livenessProbe:
+      httpGet:
+        path: /
+        port: 80
+      periodSeconds: 10
+      timeoutSeconds: 3
+      failureThreshold: 3
+    readinessProbe:
+      httpGet:
+        path: /
+        port: 80
+      periodSeconds: 5
+      timeoutSeconds: 3
+      failureThreshold: 2
+    lifecycle:
+      preStop:
+        exec:
+          command: ["/bin/sleep", "5"]
     resources:
       requests:
         cpu: 10m
