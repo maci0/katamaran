@@ -134,7 +134,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, mode stri
 			printUsage(stderr)
 			return 2
 		}
-		buildinfo.WriteVersion(stdout, mode, "qmp-hotplug-disk", buildinfo.Version)
+		if err := buildinfo.WriteVersion(stdout, mode, "qmp-hotplug-disk", buildinfo.Version); err != nil {
+			fmt.Fprintf(stderr, "Error: write version: %v\n", err)
+			return 1
+		}
 		return 0
 	}
 

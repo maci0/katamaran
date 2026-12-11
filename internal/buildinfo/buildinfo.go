@@ -15,13 +15,15 @@ var Version = "v0.9.0"
 
 // WriteVersion writes the version line in text mode or a JSON object in
 // json mode. encoding/json, not %q: %q Go escapes are not valid JSON for
-// control/invalid/non-ASCII versions.
-func WriteVersion(w io.Writer, mode, name, version string) {
+// control/invalid/non-ASCII versions. A failed write is returned: callers
+// exiting 0 after a discarded Encode would report success for output the
+// consumer never received (broken pipe on stdout).
+func WriteVersion(w io.Writer, mode, name, version string) error {
 	if mode == "json" {
 		enc := json.NewEncoder(w)
 		enc.SetEscapeHTML(false)
-		_ = enc.Encode(map[string]string{"version": version})
-		return
+		return enc.Encode(map[string]string{"version": version})
 	}
-	fmt.Fprintf(w, "%s %s\n", name, version)
+	_, err := fmt.Fprintf(w, "%s %s\n", name, version)
+	return err
 }

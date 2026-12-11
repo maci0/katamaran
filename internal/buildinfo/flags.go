@@ -44,7 +44,10 @@ func (c *CommonFlags) Act(fs *flag.FlagSet, name string, stdout, stderr io.Write
 		return 0, true
 	}
 	if c.version || c.short {
-		WriteVersion(stdout, c.Format, name, Version)
+		if err := WriteVersion(stdout, c.Format, name, Version); err != nil {
+			fmt.Fprintf(stderr, "Error: write version: %v\n", err)
+			return 1, true
+		}
 		return 0, true
 	}
 	return 0, false

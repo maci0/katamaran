@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"math"
@@ -528,6 +529,25 @@ func (a *App) addPingAt(lat float64, errStr string, at time.Time) {
 	}
 }
 
+// httpLoadgenSampleError drains and closes resp.Body and returns the
+// sample error for the response: a body-read/close failure, or the HTTP
+// status for a non-2xx reply. A 500 with its server-side latency is not
+// a success sample: recording lat with no error would report a healthy
+// target while every request failed. Empty means a clean 2xx read.
+func httpLoadgenSampleError(resp *http.Response) string {
+	if _, err := io.Copy(io.Discard, io.LimitReader(resp.Body, maxResponseDiscard)); err != nil {
+		_ = resp.Body.Close()
+		return fmt.Sprintf("Read error: %s", err.Error())
+	}
+	if err := resp.Body.Close(); err != nil {
+		return fmt.Sprintf("Read error: %s", err.Error())
+	}
+	if resp.StatusCode/100 != 2 {
+		return fmt.Sprintf("HTTP %s", resp.Status)
+	}
+	return ""
+}
+
 // handleHTTPStart processes a request to start the HTTP load generator.
 func (a *App) handleHTTPStart(w http.ResponseWriter, r *http.Request) {
 	// The HTTP client revalidates DNS in its dialer (safeDialContext), so the
@@ -618,9 +638,7 @@ func (a *App) handleHTTPStart(w http.ResponseWriter, r *http.Request) {
 				}
 				a.addPing(0, err.Error())
 			} else {
-				_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxResponseDiscard))
-				_ = resp.Body.Close()
-				a.addPing(lat, "")
+				a.addPing(lat, httpLoadgenSampleError(resp))
 			}
 
 			select {

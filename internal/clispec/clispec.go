@@ -362,7 +362,10 @@ func Gate(args []string, stdout, stderr io.Writer, name, version string, doc Doc
 	}
 	if len(rest) > 0 && rest[0] == "version" {
 		if len(rest) == 1 {
-			buildinfo.WriteVersion(stdout, mode, name, version)
+			if err := buildinfo.WriteVersion(stdout, mode, name, version); err != nil {
+				fmt.Fprintf(stderr, "Error: write version: %v\n", err)
+				return mode, nil, 1, true
+			}
 			return mode, nil, 0, true
 		}
 		if isHelpArg(rest[1]) {

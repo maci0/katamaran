@@ -201,16 +201,25 @@ func (c *Client) ioDeadline(ctx context.Context, budget time.Duration) time.Time
 // destroying the connection. The release func must be called before the
 // caller clears the deadline itself: it waits for an already-fired callback
 // so the two cannot race and undo the shortened deadline.
-func (c *Client) interruptOnCancel(ctx context.Context, setDeadline func(time.Time) error) func() {
+//
+// The release func reports a failed deadline reset: the callback runs
+// only on cancel, so its error cannot be returned where it is produced.
+// A swallowed failure here would read as a plain ctx cancellation while
+// the blocked read/write is still waiting on the IO deadline set before
+// the call, i.e. a hang the operator cannot distinguish from a slow QEMU.
+func (c *Client) interruptOnCancel(ctx context.Context, setDeadline func(time.Time) error) func() error {
+	var setErr error
 	callbackDone := make(chan struct{})
 	stop := context.AfterFunc(ctx, func() {
-		_ = setDeadline(c.clockOrReal())
+		setErr = setDeadline(c.clockOrReal())
 		close(callbackDone)
 	})
-	return func() {
+	return func() error {
 		if !stop() {
 			<-callbackDone
+			return setErr
 		}
+		return nil
 	}
 }
 
@@ -250,7 +259,9 @@ func NewClient(ctx context.Context, socketPath string) (*Client, error) {
 	// true, preventing a race where ctx cancellation could close a
 	// successfully-returned connection.
 	stop := context.AfterFunc(ctx, func() {
-		_ = conn.Close()
+		if err := conn.Close(); err != nil {
+			slog.Warn("Failed to close QMP connection on cancel", "socket", socketPath, "error", err)
+		}
 	})
 	fail := func(err error) (*Client, error) {
 		stop()
@@ -428,7 +439,11 @@ func (c *Client) executeTyped(ctx context.Context, cmd string, args Args, into a
 	defer func() { _ = conn.SetDeadline(time.Time{}) }()
 
 	release := c.interruptOnCancel(ctx, conn.SetDeadline)
-	defer release()
+	defer func() {
+		if err := release(); err != nil {
+			slog.Warn("Failed to set interrupt deadline on cancel", "socket", c.socket, "cmd", cmd, "error", err)
+		}
+	}()
 
 	cmdStart := c.clockOrReal()
 	slog.Debug("QMP execute", "cmd", cmd, "socket", c.socket)
@@ -554,7 +569,11 @@ func (c *Client) waitForEvent(ctx context.Context, eventName string, timeout tim
 	defer func() { _ = conn.SetReadDeadline(time.Time{}) }()
 
 	release := c.interruptOnCancel(ctx, conn.SetReadDeadline)
-	defer release()
+	defer func() {
+		if err := release(); err != nil {
+			slog.Warn("Failed to set interrupt deadline on cancel", "socket", c.socket, "event", eventName, "error", err)
+		}
+	}()
 
 	eventWaitStart := c.clockOrReal()
 	for {

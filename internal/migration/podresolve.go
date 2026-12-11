@@ -706,7 +706,9 @@ func lookupPodIPOnce(ctx context.Context, client *http.Client, endpoint, token s
 	// pin this lookup.
 	defer func() {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64*1024))
-		_ = resp.Body.Close()
+		if cerr := resp.Body.Close(); cerr != nil {
+			slog.Warn("Failed to close apiserver response body", "error", cerr)
+		}
 	}()
 
 	if resp.StatusCode/100 != 2 {

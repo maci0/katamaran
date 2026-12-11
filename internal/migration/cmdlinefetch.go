@@ -402,7 +402,9 @@ func scanPodLogMarkers(ctx context.Context, client *http.Client, endpoint, token
 	}
 	defer func() {
 		cancelReq()
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64*1024))
+		if _, derr := io.Copy(io.Discard, io.LimitReader(resp.Body, 64*1024)); derr != nil {
+			slog.Warn("Failed to drain pod log response body", "error", derr)
+		}
 		if cerr := resp.Body.Close(); cerr != nil {
 			slog.Warn("Failed to close pod log response body", "error", cerr)
 		}
