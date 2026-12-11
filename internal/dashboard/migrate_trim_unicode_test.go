@@ -7,8 +7,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/maci0/katamaran/internal/orchestrator"
 )
 
 // The dashboard JS validates trimmed field values (value.trim()) but
@@ -51,7 +49,6 @@ func TestHandleMigrate_TrimsPaddedIdentityFields(t *testing.T) {
 			if got.SourceNode != "worker-a" || got.DestNode != "worker-b" {
 				t.Fatalf("Request nodes = %q/%q, want worker-a/worker-b (trimmed)", got.SourceNode, got.DestNode)
 			}
-			_ = orchestrator.SameNode
 		})
 	}
 }

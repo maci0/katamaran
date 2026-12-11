@@ -29,11 +29,10 @@ func TestScrapeResultMarker_NoSourcePodLogsDebug(t *testing.T) {
 	n := newFromClient(fake.NewSimpleClientset())
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
-	res, found := n.scrapeResultMarker(ctx, "katamaran-source-missing", "")
+	_, found := n.scrapeResultMarker(ctx, "katamaran-source-missing", "")
 	if found.result || found.downtime {
 		t.Fatalf("found = %+v, want both false when no source pod exists", found)
 	}
-	_ = res
 	out := logs.String()
 	if !strings.Contains(out, "Final status scrape: no source pod found") ||
 		!strings.Contains(out, "katamaran-source-missing") {

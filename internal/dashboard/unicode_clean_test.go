@@ -2,7 +2,6 @@ package dashboard
 
 import (
 	"net/http"
-	"strings"
 	"testing"
 )
 
@@ -28,9 +27,6 @@ func TestCleanFormValues_BOMAroundWhitespace(t *testing.T) {
 		got := r.PostForm["source_pod_namespace"][0]
 		if got != tc.want {
 			t.Fatalf("cleanFormValues(%q) = %q, want %q", tc.in, got, tc.want)
-		}
-		if !strings.Contains(tc.in, "\ufeff") {
-			_ = tc
 		}
 	}
 }

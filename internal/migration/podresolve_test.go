@@ -35,13 +35,12 @@ func (f *fakeProc) PIDsForSandboxes(uuids []string) map[string]int {
 	return out
 }
 
-func (f *fakeProc) NetnsHasIP(_ context.Context, pid int, ip string) (bool, error) {
+func (f *fakeProc) NetnsHasIP(_ context.Context, pid int, _ string) (bool, error) {
 	if f.netnsErr != nil {
 		if err, ok := f.netnsErr[pid]; ok {
 			return false, err
 		}
 	}
-	_ = ip
 	return f.hasIP[pid], nil
 }
 

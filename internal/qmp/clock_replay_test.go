@@ -1,7 +1,6 @@
 package qmp
 
 import (
-	"bufio"
 	"context"
 	"net"
 	"strings"
@@ -45,9 +44,6 @@ func TestClientClock_ScriptedReplayIdentical(t *testing.T) {
 		if !strings.Contains(string(raw), `"completed"`) {
 			t.Fatalf("Execute raw = %s, want completed", raw)
 		}
-		// Timeout error must report scripted elapsed (0), not wall.
-		slow := &Client{conn: c.conn, r: bufio.NewReader(c.conn), socket: c.socket, now: func() time.Time { return base }}
-		_ = slow
 		return string(raw)
 	}
 

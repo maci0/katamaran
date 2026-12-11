@@ -4,9 +4,6 @@ package main
 
 import (
 	"context"
-	"os"
-	"path/filepath"
-	"strconv"
 	"testing"
 	"time"
 
@@ -79,7 +76,4 @@ func TestKill_AlreadyGoneConverges(t *testing.T) {
 			t.Fatalf("Kill rerun %d: %v", i, err)
 		}
 	}
-	_ = os.Args
-	_ = filepath.Join
-	_ = strconv.Itoa
 }

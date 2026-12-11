@@ -69,7 +69,7 @@ func TestGenerateWebhookCertViaMgr(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateWebhookCert: %v", err)
 	}
-	_ = leafCert(t, cert)
+	leafCert(t, cert)
 	for _, tt := range []struct {
 		name      string
 		service   string

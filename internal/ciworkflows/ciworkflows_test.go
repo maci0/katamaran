@@ -490,17 +490,6 @@ func TestToolFetchesArePinned(t *testing.T) {
 	// download and a cache that looks warm in one job is invisible
 	// in the other. Every cache key for a given tool must be byte-
 	// identical across workflows, verdict line included.
-	toolKey := func(tool string) string {
-		for _, relf := range workflowFiles {
-			for _, line := range strings.Split(readRepoFile(t, relf), "\n") {
-				t := strings.TrimSpace(line)
-				if strings.HasPrefix(t, "key: "+tool+"-") {
-					return t
-				}
-			}
-		}
-		return ""
-	}
 	for _, tool := range []string{"shellcheck", "govulncheck"} {
 		var keys []string
 		for _, relf := range workflowFiles {
@@ -520,7 +509,6 @@ func TestToolFetchesArePinned(t *testing.T) {
 				t.Errorf("%s cache key drift: %q vs %q; one key per tool across workflows", tool, keys[0], k)
 			}
 		}
-		_ = toolKey
 	}
 	// yamllint is cached inside its composite (both callers share the
 	// one pin site, so one key suffices): the key must carry
