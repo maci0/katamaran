@@ -748,10 +748,12 @@ func pinQMPPath(v, dstSandboxDir string) string {
 	return pinned
 }
 
-// stripFDKeys removes fd, fds, vhostfd, and vhostfds key=value pairs from a
-// comma-separated QEMU arg value. Used when respawning a captured cmdline:
-// fd= references point at file descriptors inherited from the kata-shim
-// parent and are invalid in a fresh exec.
+// stripFDKeys removes fd, fds, vhostfd, vhostfds, and host/port/listen
+// key=value pairs from a comma-separated QEMU arg value. Used when
+// respawning a captured cmdline: fd= references point at file descriptors
+// inherited from the kata-shim parent and are invalid in a fresh exec;
+// host=/port=/listen= would replay a socket chardev as a capture-chosen
+// TCP listener.
 func stripFDKeys(v string) string {
 	if !strings.Contains(v, "fd=") && !strings.Contains(v, "fds=") &&
 		!strings.Contains(v, "host=") && !strings.Contains(v, "port=") &&
