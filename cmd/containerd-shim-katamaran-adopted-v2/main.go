@@ -355,6 +355,13 @@ func runServer(logFn func(format string, args ...any)) error {
 	taskAPIv2.RegisterTTRPCTaskService(srv, &v2Adapter{inner: taskSvc})
 	logFn("ttrpc server starting")
 
+	// FileListener dup'd fd 3 into listener; the os.File wrapper is now
+	// redundant. Close it so the inherited fd does not stay open for the
+	// shim's whole life alongside the listener (and outlive it on the
+	// NewServer-failure path, where the deferred Close was the only
+	// closer but the dup'd listener was closed explicitly).
+	_ = f.Close()
+
 	go func() {
 		// A panic inside any ttrpc handler would otherwise take down the whole
 		// shim process, losing the adopted VM's control plane while QEMU keeps

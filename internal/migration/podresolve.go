@@ -583,6 +583,16 @@ func newInClusterAPIClient() (*inClusterAPIClient, error) {
 		http: &http.Client{
 			Timeout: 10 * time.Second,
 			Transport: &http.Transport{
+				// Bound idle pooled connections: the shared client is
+				// reused for the pod's whole life but migrations are
+				// sporadic, so the zero IdleConnTimeout default would
+				// pin the apiserver connection (fd + TLS state) forever
+				// between migrations. 90s matches the loadgen transport
+				// in internal/dashboard and is peer-safe (apiserver
+				// keep-alives are minutes).
+				IdleConnTimeout:     90 * time.Second,
+				MaxIdleConns:        2,
+				MaxIdleConnsPerHost: 2,
 				TLSClientConfig: &tls.Config{
 					RootCAs:    pool,
 					MinVersion: tls.VersionTLS12,

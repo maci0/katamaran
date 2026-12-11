@@ -90,20 +90,26 @@ func (c *Client) clockOrReal() time.Time {
 
 // bufferEvent adds an asynchronous event to the internal queue.
 // The queue is capped at maxBufferedEvents; oldest events are dropped.
+// On overflow the oldest half is dropped in one Delete (slices.Delete
+// zeroes the vacated tail slots) rather than one Delete per incoming
+// event: a flooding QEMU would otherwise make every readLine copy the
+// whole queue, pinning CPU in the event pump while the buffer stays full.
 func (c *Client) bufferEvent(ev response) {
 	c.mu.Lock()
 	if len(c.events) >= maxBufferedEvents {
-		// A QEMU emitting events faster than they are consumed drops one per
-		// arrival, which at full rate is a log line per event. Escalate on the
-		// consecutive-drop count so the overflow stays visible in production
-		// without flooding the job log.
-		c.dropped++
+		// A QEMU emitting events faster than they are consumed drops the
+		// oldest half once, leaving room for the next half-cap of events
+		// before another drop, so the buffer oscillates at half-full
+		// under flood instead of shifting a full queue per event. The
+		// log escalates on the consecutive-drop count so the overflow
+		// stays visible without flooding the job log.
+		drop := maxBufferedEvents / 2
+		c.dropped += drop
 		slog.Log(context.Background(), logging.TransientLevel(c.dropped),
-			"QMP event buffer full, dropping oldest event",
+			"QMP event buffer full, dropping oldest events",
 			"dropped", c.events[0].Event, "incoming", ev.Event,
-			"queued", len(c.events), "consecutive_drops", c.dropped, "socket", c.socket)
-		c.events[0] = response{} // drop ref held in shifted backing array tail
-		c.events = slices.Delete(c.events, 0, 1)
+			"queued", len(c.events), "dropped_count", drop, "consecutive_drops", c.dropped, "socket", c.socket)
+		c.events = slices.Delete(c.events, 0, drop)
 	} else {
 		c.dropped = 0
 	}

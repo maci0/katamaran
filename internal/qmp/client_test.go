@@ -1045,15 +1045,39 @@ func TestMaxBufferedEvents(t *testing.T) {
 
 	c.mu.Lock()
 	count := len(c.events)
-	first := c.events[0].Event
+	first := ""
+	if count > 0 {
+		first = c.events[0].Event
+	}
 	c.mu.Unlock()
 
-	if count != maxBufferedEvents {
-		t.Fatalf("expected buffer capped at %d, got %d", maxBufferedEvents, count)
+	// Overflow drops the oldest half in one batch, so after cap+10
+	// events the queue is below the cap and holds the newest events:
+	// EVENT_<first> .. EVENT_<cap+9>. Assert the bound (never above
+	// cap), that the newest event survived, and that the oldest half
+	// was shed (first index >= drop).
+	drop := maxBufferedEvents / 2
+	wantFirst := fmt.Sprintf("EVENT_%d", drop)
+	if count > maxBufferedEvents {
+		t.Fatalf("buffer exceeded cap: %d > %d", count, maxBufferedEvents)
 	}
-	// The oldest 10 events should have been dropped.
-	if first != "EVENT_10" {
-		t.Fatalf("expected oldest event to be EVENT_10 (first 10 dropped), got %s", first)
+	if count == 0 || first != wantFirst {
+		t.Fatalf("expected first retained event %s after batch drop, got %q (count %d)", wantFirst, first, count)
+	}
+	if got := fmt.Sprintf("EVENT_%d", maxBufferedEvents+9); count > 0 && first == wantFirst {
+		// Newest event must still be retrievable by name.
+		found := false
+		c.mu.Lock()
+		for _, ev := range c.events {
+			if ev.Event == got {
+				found = true
+				break
+			}
+		}
+		c.mu.Unlock()
+		if !found {
+			t.Fatalf("newest event %s missing after overflow drops", got)
+		}
 	}
 }
 
