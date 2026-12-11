@@ -14,6 +14,12 @@
 *.md   text eol=lf
 *.mod  text eol=lf
 *.sum  text eol=lf
+*.html text eol=lf
+*.cjs  text eol=lf
+*.js   text eol=lf
+*.txt  text eol=lf
+*.proto text eol=lf
+SHA256SUMS text eol=lf
 .gitignore    text eol=lf
 .dockerignore text eol=lf
 .gitattributes text eol=lf

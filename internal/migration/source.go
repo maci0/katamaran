@@ -13,6 +13,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"golang.org/x/net/icmp"
@@ -72,7 +73,7 @@ func resolveSourcePod(ctx context.Context, cfg *SourceConfig) (pid int, sandboxI
 	// which redirects ALL ingress to tap0_kata and breaks QEMU's outbound
 	// TCP migration stream. Best-effort: a pod without the filter (e.g.
 	// host-network) is fine.
-	netnsPath := fmt.Sprintf("/proc/%d/ns/net", res.PID)
+	netnsPath := filepath.Join("/proc", strconv.Itoa(res.PID), "ns", "net")
 	if err := runCmd(ctx, "nsenter", "--net="+netnsPath, "tc", "filter", "del", "dev", "eth0", "ingress"); err != nil {
 		slog.Warn("tc filter del eth0 ingress failed (probably already absent)", "error", err)
 	} else {

@@ -273,7 +273,13 @@ echo ""
 echo "============================================================"
 echo " SWEEP RESULTS (TSV: ${TSV_FILE})"
 echo "============================================================"
-# Print TSV with column alignment
-column -t -s $'\t' < "$TSV_FILE"
+# Print TSV with column alignment. column(1) is util-linux/busybox on
+# Linux but absent from stock macOS, whose BSD column rejects -s; fall
+# back to a plain cat so the summary still prints everywhere.
+if command -v column >/dev/null 2>&1; then
+    column -t -s $'\t' < "$TSV_FILE" 2>/dev/null || cat "$TSV_FILE"
+else
+    cat "$TSV_FILE"
+fi
 echo "============================================================"
 echo "Raw logs saved to: ${RESULTS_DIR}/"

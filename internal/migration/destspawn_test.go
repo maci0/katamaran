@@ -571,7 +571,10 @@ func TestCaptureSourceCmdline(t *testing.T) {
 // hardcoded default silently breaks replay on arm64 nodes.
 func TestDestReplayQEMUBinary_ArchDefault(t *testing.T) {
 	t.Parallel()
-	got := destReplayQEMUBinary()
+	got, err := destReplayQEMUBinary()
+	if err != nil {
+		t.Fatalf("destReplayQEMUBinary() on %s: %v", runtime.GOARCH, err)
+	}
 	if !filepath.IsAbs(got) {
 		t.Fatalf("destReplayQEMUBinary() = %q, want absolute path", got)
 	}
@@ -579,8 +582,10 @@ func TestDestReplayQEMUBinary_ArchDefault(t *testing.T) {
 	switch runtime.GOARCH {
 	case "arm64":
 		want = "/opt/kata/bin/qemu-system-aarch64"
-	default:
+	case "amd64":
 		want = "/opt/kata/bin/qemu-system-x86_64"
+	default:
+		t.Skipf("unsupported GOARCH %s", runtime.GOARCH)
 	}
 	if got != want {
 		t.Fatalf("destReplayQEMUBinary() on %s = %q, want %q", runtime.GOARCH, got, want)
@@ -743,8 +748,12 @@ func TestSpawnReplayedQEMU_HappyPath_StubbedSpawn(t *testing.T) {
 	}
 	// Empty QEMUBinary must fall back to the arch-aware Kata default, not
 	// to the captured argv[0].
-	if spawned[1].name != destReplayQEMUBinary() {
-		t.Fatalf("default QEMU binary = %s, want %s", spawned[1].name, destReplayQEMUBinary())
+	wantDefault, err := destReplayQEMUBinary()
+	if err != nil {
+		t.Fatalf("destReplayQEMUBinary(): %v", err)
+	}
+	if spawned[1].name != wantDefault {
+		t.Fatalf("default QEMU binary = %s, want %s", spawned[1].name, wantDefault)
 	}
 	// Verify QEMU got -incoming defer at tail (no -daemonize: we run foreground).
 	q := spawned[1].args

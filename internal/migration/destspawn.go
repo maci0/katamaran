@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"runtime"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -93,13 +94,18 @@ var (
 // kata-deploy installs the arch-specific QEMU binary under /opt/kata/bin:
 // qemu-system-x86_64 on amd64 hosts, qemu-system-aarch64 on arm64 hosts.
 // Both are release targets (see .github/workflows/release.yml), so pick by
-// runtime.GOARCH instead of hardcoding one. Any other GOARCH keeps the
-// historical x86_64 path; those targets are unsupported anyway.
-func destReplayQEMUBinary() string {
-	if runtime.GOARCH == "arm64" {
-		return "/opt/kata/bin/qemu-system-aarch64"
+// runtime.GOARCH instead of hardcoding one. Any other GOARCH is an error:
+// silently exec'ing the x86_64 binary on it would fail deep inside
+// spawnAndTrack with a misleading exec-format error.
+func destReplayQEMUBinary() (string, error) {
+	switch runtime.GOARCH {
+	case "arm64":
+		return "/opt/kata/bin/qemu-system-aarch64", nil
+	case "amd64":
+		return "/opt/kata/bin/qemu-system-x86_64", nil
+	default:
+		return "", fmt.Errorf("unsupported GOARCH %q for cmdline replay: want amd64 or arm64 (set QEMUBinary explicitly)", runtime.GOARCH)
 	}
-	return "/opt/kata/bin/qemu-system-x86_64"
 }
 
 // memPathRegex matches `mem-path=<path>` clauses inside a memory-backend-file
@@ -682,7 +688,7 @@ func parseCmdlineBytes(data []byte) []string {
 // does not exist. The caller (RunSource) emits the
 // KATAMARAN_CMDLINE_AT / KATAMARAN_CMDLINE_B64 markers on success.
 func captureSourceCmdline(qemuPID int, outPath string) error {
-	src := fmt.Sprintf("/proc/%d/cmdline", qemuPID)
+	src := filepath.Join("/proc", strconv.Itoa(qemuPID), "cmdline")
 	raw, err := os.ReadFile(src)
 	if err != nil {
 		return fmt.Errorf("read %s: %w", src, err)
@@ -866,7 +872,10 @@ func spawnReplayedQEMU(ctx context.Context, cfg *DestConfig) error {
 	// a compromised source pod could write an arbitrary path there and use
 	// cmdline replay as a vector to exec a non-QEMU binary on the dest node.
 	// Pin to the configured override or the bundled Kata QEMU path.
-	defaultQEMU := destReplayQEMUBinary()
+	defaultQEMU, err := destReplayQEMUBinary()
+	if err != nil {
+		return err
+	}
 	binary := cfg.QEMUBinary
 	if binary == "" {
 		binary = defaultQEMU

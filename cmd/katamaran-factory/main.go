@@ -50,7 +50,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
-	"strings"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -205,7 +204,10 @@ func main() {
 
 	// Kata stages per-sandbox state (persist.json) in the sbs dir, the
 	// sibling of the watch dir (/run/vc/vm/ and /run/vc/sbs by default).
-	sbsDir := filepath.Join(filepath.Dir(strings.TrimRight(*watchDir, "/")), "sbs")
+	// filepath.Clean maps the root watch dir "/" to itself, so Dir yields
+	// "/" and the sibling is "/sbs"; trimming trailing separators first
+	// turned "/" into "" and a relative "sbs" path instead.
+	sbsDir := filepath.Join(filepath.Dir(filepath.Clean(*watchDir)), "sbs")
 	factory.LoadVMConfigFromNode(ctx, srv, sbsDir)
 	grpcServer := grpc.NewServer(grpc.UnaryInterceptor(recoverUnaryInterceptor))
 	cachepb.RegisterCacheServiceServer(grpcServer, srv)

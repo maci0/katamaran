@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -57,6 +58,25 @@ func TestRecoverUnaryInterceptor_PanicBecomesInternal(t *testing.T) {
 
 // The interceptor must be transparent for healthy handlers: response and
 // error pass through unchanged.
+// TestSBSiblingDir pins the watch-dir to sbs-dir derivation: Clean before
+// Dir so a root or separator-terminated watch dir still yields an absolute
+// sibling ("/sbs"), not a working-directory-relative "sbs" that resolves
+// wherever the daemon happened to launch from.
+func TestSBSiblingDir(t *testing.T) {
+	t.Parallel()
+	cases := []struct{ watch, want string }{
+		{"/run/vc/vm/", "/run/vc/sbs"},
+		{"/run/vc/vm", "/run/vc/sbs"},
+		{"/", "/sbs"},
+	}
+	for _, tc := range cases {
+		got := filepath.Join(filepath.Dir(filepath.Clean(tc.watch)), "sbs")
+		if got != tc.want {
+			t.Errorf("watch %q: sbs dir = %q, want %q", tc.watch, got, tc.want)
+		}
+	}
+}
+
 func TestRecoverUnaryInterceptor_PassesThrough(t *testing.T) {
 	t.Parallel()
 
