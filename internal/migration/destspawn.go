@@ -15,6 +15,7 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -1193,8 +1194,41 @@ func captureSourceCmdline(qemuPID int, outPath string) error {
 			return fmt.Errorf("create cmdline output dir %s: %w", dir, err)
 		}
 	}
-	if err := os.WriteFile(outPath, raw, 0o600); err != nil {
-		return fmt.Errorf("write %s: %w", outPath, err)
+	// Write to a temp file in the same directory, fsync, then rename:
+	// the path sits on a node-shared hostPath and readers (source
+	// itself for the B64 marker, deploy/migrate.sh via kubectl cp)
+	// read it while this process runs, so an in-place truncate+write
+	// exposes a torn prefix and a crash mid-write leaves a half file
+	// with no rollback. Rename publishes the complete bytes atomically;
+	// CreateTemp's O_EXCL also keeps a coresident pod from pre-planting
+	// a symlink at the predictable per-migration path.
+	dir := filepath.Dir(outPath)
+	if dir == "" {
+		dir = "."
+	}
+	tmp, err := os.CreateTemp(dir, ".cmdline-capture-*")
+	if err != nil {
+		return fmt.Errorf("create temp cmdline file under %s: %w", dir, err)
+	}
+	tmpPath := tmp.Name()
+	defer func() { _ = os.Remove(tmpPath) }()
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("chmod %s: %w", tmpPath, err)
+	}
+	if _, err := tmp.Write(raw); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("write %s: %w", tmpPath, err)
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("sync %s: %w", tmpPath, err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("close %s: %w", tmpPath, err)
+	}
+	if err := os.Rename(tmpPath, outPath); err != nil {
+		return fmt.Errorf("publish %s: %w", outPath, err)
 	}
 	return nil
 }
@@ -1554,6 +1588,12 @@ func startVirtiofsd(ctx context.Context, socketPath, sharedDir string) (int64, e
 type logWriter struct {
 	process string
 	stream  string
+	// mu serialises Write/flush on pending. os/exec documents that a
+	// Writer shared by Stdout and Stderr may be called concurrently, and
+	// flush runs on the Wait goroutine while a copy goroutine can still
+	// be writing; without it the pending reslice races and can panic
+	// (slice bounds out of range) or emit torn lines.
+	mu sync.Mutex
 	// pending holds the tail of a line whose newline has not arrived yet.
 	// os/exec reads the child's pipe in fixed-size chunks, so one Write can
 	// end in the middle of a UTF-8 sequence or a line; logging that chunk on
@@ -1564,6 +1604,8 @@ type logWriter struct {
 const maxChildProcessLogLine = 4096
 
 func (w *logWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	w.pending = append(w.pending, p...)
 	for {
 		nl := bytes.IndexByte(w.pending, '\n')
@@ -1590,6 +1632,8 @@ func (w *logWriter) Write(p []byte) (int, error) {
 
 // flush emits the trailing partial line when the child exits mid-line.
 func (w *logWriter) flush() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	if len(w.pending) == 0 {
 		return
 	}
