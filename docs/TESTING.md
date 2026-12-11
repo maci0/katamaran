@@ -985,7 +985,7 @@ Kind is faster to spin up and tear down, making it useful for CI pipelines. The 
 ### Requirements
 
 - Linux host with KVM (`/dev/kvm` accessible)
-- `kind`, `kubectl`, `helm`, `podman` installed
+- `kind` v0.33.0 (pinned in `scripts/e2e.sh` as `KIND_VERSION`; the harness fails loud on a mismatch), `kubectl`, `helm`, `podman` installed
 - Rootful Podman (Kind's Podman provider requires it)
 - ~20 GB free disk space, ~16 GB free RAM
 
