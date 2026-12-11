@@ -32,9 +32,11 @@ also needs `CGO_ENABLED=1` + a C compiler (`-race`).
   exec-form `HEALTHCHECK` where present (required on the three daemons,
   forbidden on the CLI image), `STOPSIGNAL SIGTERM`, pinned
   `SOURCE_DATE_EPOCH`, OCI title/source/documentation/description/version/
-  licenses (`GPL-3.0-or-later`) labels, numeric `USER 1000:1000` (or
-  `No USER:` rationale), exact `apk==` pins, `LICENSE` shipped beside
-  binaries (`nsenter` in the node image).
+  licenses labels (exact SPDX per image: `GPL-3.0-or-later` plus
+  `Apache-2.0` where the factory binary embeds the vendored cachepb
+  bindings, plus `MIT` for the dashboard's vendored bundles), numeric
+  `USER 1000:1000` (or `No USER:` rationale), exact `apk==` pins,
+  license texts shipped beside binaries (`nsenter` in the node image).
 - `cmd/containerd-shim-katamaran-adopted-v2` is experimental. It is not a user CLI.
 - User-facing commands accept `schema` and `-o` / `--output` `auto|text|json` before the command. `auto` is text on TTY and pipe alike. Log format stays on stderr. `KATAMARAN_*` marker lines and orchestrator status lines stay unchanged in every output mode. `containerd-shim-katamaran-adopted-v2` is the exception above: no `schema`/`-o`.
 - Dashboard assets are vendored under `internal/dashboard/assets/` and served

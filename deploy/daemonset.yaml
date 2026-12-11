@@ -301,35 +301,37 @@ spec:
           - "/var/run/katamaran/factory.sock"
           - "--watch-dir"
           - "/run/vc/vm/"
-        # Probe the unix socket the factory listens on. A missing socket
-        # means the factory has not bound (startup) or has crashed; either
-        # way kubelet should restart the container so Kata's vm_cache_endpoint
-        # has something to talk to.
+        # Probe via the factory binary's own exec-form `probe` (Status
+        # RPC, same as the Dockerfile.factory HEALTHCHECK): a missing or
+        # stale socket, or a wedged server, fails it; `test -S` would
+        # pass a stale socket file left by a crashed previous factory.
         readinessProbe:
           exec:
-            command: ["/bin/sh", "-c", "test -S /var/run/katamaran/factory.sock"]
+            command: ["/usr/local/bin/katamaran-factory", "probe"]
           periodSeconds: 10
           timeoutSeconds: 3
           failureThreshold: 3
-        # Startup gate: the socket can only appear after the watcher has
-        # loaded the node's VMConfig state, which reads every sbs dir. That
-        # is slow on a node with many sandboxes, so liveness stays disabled
-        # until the socket exists instead of racing it with a delay.
+        # Startup gate: the socket RPC can only answer after the watcher
+        # has loaded the node's VMConfig state, which reads every sbs
+        # dir. That is slow on a node with many sandboxes, so liveness
+        # stays disabled until the probe passes instead of racing it
+        # with a delay.
         startupProbe:
           exec:
-            command: ["/bin/sh", "-c", "test -S /var/run/katamaran/factory.sock"]
+            command: ["/usr/local/bin/katamaran-factory", "probe"]
           periodSeconds: 5
           timeoutSeconds: 3
           failureThreshold: 24
         livenessProbe:
           exec:
-            command: ["/bin/sh", "-c", "test -S /var/run/katamaran/factory.sock"]
+            command: ["/usr/local/bin/katamaran-factory", "probe"]
           periodSeconds: 30
           timeoutSeconds: 3
           failureThreshold: 3
         # Remove the socket file on termination: GracefulStop leaves it
-        # behind, and a stale socket makes the next factory's startup
-        # probe pass before it has bound. Within the 30s grace below.
+        # behind. The probe RPC no longer passes on a stale file, but
+        # the next factory's startup Remove stays unambiguous. Within
+        # the 30s grace below.
         lifecycle:
           preStop:
             exec:

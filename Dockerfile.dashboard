@@ -40,6 +40,12 @@ WORKDIR /app
 COPY --from=builder /dashboard .
 # GPL-3.0 license text ships with the binary it covers.
 COPY LICENSE /usr/share/licenses/katamaran/LICENSE
+# The binary embeds the vendored MIT Chart.js/Tailwind bundles
+# (internal/dashboard/assets/, served at /assets/*.LICENSE.txt); ship
+# their license texts beside the binary too, and name MIT in the OCI
+# licenses label below.
+COPY internal/dashboard/assets/chart-4.5.1.LICENSE.txt /usr/share/licenses/katamaran/chart-4.5.1.LICENSE.txt
+COPY internal/dashboard/assets/tailwind-3.4.17.LICENSE.txt /usr/share/licenses/katamaran/tailwind-3.4.17.LICENSE.txt
 
 USER 1000:1000
 EXPOSE 8080
@@ -52,7 +58,7 @@ LABEL org.opencontainers.image.title="katamaran-dashboard" \
       org.opencontainers.image.documentation="https://github.com/maci0/katamaran/blob/main/docs/INSTALL.md" \
       org.opencontainers.image.description="Katamaran migration dashboard" \
       org.opencontainers.image.version="${VERSION}" \
-      org.opencontainers.image.licenses="GPL-3.0-or-later"
+      org.opencontainers.image.licenses="GPL-3.0-or-later AND MIT"
 
 # The server exits on SIGTERM (cmd/katamaran-dashboard/main.go).
 ENTRYPOINT ["/app/dashboard"]

@@ -19,6 +19,7 @@ This guide covers three install paths:
   tests use the built-in Node test runner
 - Root privileges on nodes where migration runs (`sudo`)
 - `iproute2` tools (`ip`, `tc`)
+- `iputils` (`ping`): only for the dashboard ICMP load generator
 - `nsenter` (`util-linux` on Debian/Ubuntu, `util-linux-misc` on Alpine):
   the migration path enters the source/destination network namespaces
   with `nsenter --net=<file> ip|tc ...`, and BusyBox `nsenter` cannot
@@ -54,11 +55,18 @@ make
 make build
 ```
 
-Install globally on a host:
+Install globally on a host (binary plus the license text it is
+distributed under, matching what the container images ship):
 
 ```bash
 sudo install -m 0755 ./bin/katamaran /usr/local/bin/katamaran
+sudo install -d -m 0755 /usr/share/licenses/katamaran
+sudo install -m 0644 ./LICENSE /usr/share/licenses/katamaran/LICENSE
 ```
+
+The dashboard's ICMP load generator shells out to `ping`
+(`iputils` package); a local dashboard binary without it reports every
+ping as a timeout. The dashboard image ships it pinned.
 
 Quick sanity check:
 

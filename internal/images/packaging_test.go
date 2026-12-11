@@ -159,3 +159,26 @@ func TestLicenseShipsWithBinaries(t *testing.T) {
 		}
 	}
 }
+
+// TestVendoredLicenseTextsShip pins that third-party license texts for
+// code compiled into a shipped binary travel in the same image: the
+// Apache-2.0 cachepb bindings in the factory (and node) binary, and the
+// MIT dashboard bundles in the dashboard binary. Redistribution without
+// the license text violates Apache-2.0 section 4(a)/MIT, and a licences
+// label naming a license whose text is absent misstates the artifact.
+func TestVendoredLicenseTextsShip(t *testing.T) {
+	apache := "COPY internal/factory/cachepb/LICENSE-APACHE-2.0 /usr/share/licenses/katamaran/LICENSE-APACHE-2.0"
+	for _, name := range []string{"Dockerfile", "Dockerfile.factory"} {
+		if !strings.Contains(readDockerfile(t, name), apache) {
+			t.Errorf("%s: ships the Apache-2.0 cachepb bindings without their license text (%s)", name, apache)
+		}
+	}
+	for _, want := range []string{
+		"COPY internal/dashboard/assets/chart-4.5.1.LICENSE.txt /usr/share/licenses/katamaran/chart-4.5.1.LICENSE.txt",
+		"COPY internal/dashboard/assets/tailwind-3.4.17.LICENSE.txt /usr/share/licenses/katamaran/tailwind-3.4.17.LICENSE.txt",
+	} {
+		if !strings.Contains(readDockerfile(t, "Dockerfile.dashboard"), want) {
+			t.Errorf("Dockerfile.dashboard: MIT bundle license text not shipped (%s)", want)
+		}
+	}
+}

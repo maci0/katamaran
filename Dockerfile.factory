@@ -28,23 +28,27 @@ RUN addgroup -g 1000 factory && adduser -D -u 1000 -G factory factory && \
 COPY --from=builder /katamaran-factory /usr/local/bin/katamaran-factory
 # GPL-3.0 license text ships with the binary it covers.
 COPY LICENSE /usr/share/licenses/katamaran/LICENSE
+# internal/factory/cachepb is vendored Apache-2.0 code (kata-containers
+# CacheService bindings; SPDX headers in cache.proto/cache.pb.go) compiled
+# into this binary, so its license text ships beside the GPL text and the
+# OCI licenses label below names both (Apache-2.0 redistributions must
+# include the license; a GPL-only label misstates the artifact).
+COPY internal/factory/cachepb/LICENSE-APACHE-2.0 /usr/share/licenses/katamaran/LICENSE-APACHE-2.0
 USER 1000:1000
 LABEL org.opencontainers.image.title="katamaran-factory" \
       org.opencontainers.image.source="https://github.com/maci0/katamaran" \
       org.opencontainers.image.documentation="https://github.com/maci0/katamaran/blob/main/docs/INSTALL.md" \
       org.opencontainers.image.description="Katamaran VM factory: gRPC cache server for Kata live migration" \
       org.opencontainers.image.version="${VERSION}" \
-      org.opencontainers.image.licenses="GPL-3.0-or-later"
+      org.opencontainers.image.licenses="GPL-3.0-or-later AND Apache-2.0"
 # The gRPC server shuts down on SIGTERM (cmd/katamaran-factory/main.go).
 ENTRYPOINT ["/usr/local/bin/katamaran-factory"]
-# Probe the default socket path (the --listen default in
-# cmd/katamaran-factory/main.go); an operator who passes a custom
-# --listen overrides health at their orchestrator, the same trade the
-# dashboard/mgr TCP healthchecks make for their default ports. busybox
-# test -S has no negation form, and this image ships no other binary
-# that can negate a path check, so the probe is the one shell-form
-# exception to the exec-form healthcheck rule: it must keep exiting 1
-# while the socket is absent.
+# Exec-form probe via the binary's own `probe` subcommand (Status RPC):
+# exits 1 while the socket is absent or the server is wedged, needs no
+# shell, and is stronger than a socket-file existence test (a stale
+# socket file passes the old shell-form probe). An operator who passes
+# a custom --listen overrides health at their orchestrator, the same
+# trade the dashboard/mgr TCP healthchecks make for default ports.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
-  CMD ["/bin/sh", "-c", "test -S /var/run/katamaran/factory.sock"]
+  CMD ["/usr/local/bin/katamaran-factory", "probe"]
 STOPSIGNAL SIGTERM

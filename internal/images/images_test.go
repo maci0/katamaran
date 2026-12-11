@@ -109,7 +109,10 @@ func TestEntrypointsAreExecForm(t *testing.T) {
 
 // TestHealthchecksAreExecForm pins the healthcheck command form. A shell-form
 // HEALTHCHECK runs through /bin/sh -c, and a bare command name hides a missing
-// binary until a container is actually probed.
+// binary until a container is actually probed. No HEALTHCHECK may use a shell
+// at all: the factory probe is the binary's own exec-form `probe` subcommand
+// (Status RPC), stronger than the old `test -S` shell probe which passed on
+// stale socket files.
 func TestHealthchecksAreExecForm(t *testing.T) {
 	for name := range dockerfiles {
 		lines := strings.Split(readDockerfile(t, name), "\n")
@@ -125,6 +128,9 @@ func TestHealthchecksAreExecForm(t *testing.T) {
 			}
 			if !strings.Contains(probe, "CMD [") {
 				t.Errorf("%s: HEALTHCHECK CMD must be exec form: %s", name, probe)
+			}
+			if strings.Contains(probe, "/bin/sh") || strings.Contains(probe, "sh\", \"-c\"") {
+				t.Errorf("%s: HEALTHCHECK must not invoke a shell: %s", name, probe)
 			}
 		}
 	}
@@ -152,6 +158,21 @@ func TestStopSignalIsSIGTERM(t *testing.T) {
 	}
 }
 
+// licenseLabels pins the exact SPDX expression per image. The factory
+// binary (and the node image bundling it) embeds the vendored Apache-2.0
+// cachepb bindings, so those two images are GPL-3.0-or-later AND
+// Apache-2.0; dashboard and mgr ship GPL code plus MIT dashboard assets
+// only in the dashboard binary (see TestLicenseShipsWithBinaries and
+// internal/dashboard/assets/ATTRIBUTION.md) — wait, dashboard embeds MIT
+// bundles, so its expression includes MIT. A wrong SPDX id is worse than
+// a missing label, so pin every value exactly.
+var licenseLabels = map[string]string{
+	"Dockerfile":           `org.opencontainers.image.licenses="GPL-3.0-or-later AND Apache-2.0"`,
+	"Dockerfile.dashboard": `org.opencontainers.image.licenses="GPL-3.0-or-later AND MIT"`,
+	"Dockerfile.factory":   `org.opencontainers.image.licenses="GPL-3.0-or-later AND Apache-2.0"`,
+	"Dockerfile.mgr":       `org.opencontainers.image.licenses="GPL-3.0-or-later"`,
+}
+
 func TestOCILabels(t *testing.T) {
 	required := []string{
 		"org.opencontainers.image.title",
@@ -159,9 +180,6 @@ func TestOCILabels(t *testing.T) {
 		"org.opencontainers.image.documentation",
 		"org.opencontainers.image.description",
 		"org.opencontainers.image.version=",
-		// The shipped license, matching LICENSE and README. A wrong
-		// SPDX id here is worse than a missing label, so pin the value.
-		`org.opencontainers.image.licenses="GPL-3.0-or-later"`,
 	}
 	for name := range dockerfiles {
 		body := readDockerfile(t, name)
@@ -169,6 +187,9 @@ func TestOCILabels(t *testing.T) {
 			if !strings.Contains(body, label) {
 				t.Errorf("%s: missing %s label", name, label)
 			}
+		}
+		if want := licenseLabels[name]; !strings.Contains(body, want) {
+			t.Errorf("%s: licenses label must be exactly %s (matching the license texts shipped in the image)", name, want)
 		}
 	}
 }

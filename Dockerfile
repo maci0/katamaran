@@ -45,6 +45,10 @@ COPY --from=builder /katamaran-factory /usr/local/bin/katamaran-factory
 COPY --from=builder /containerd-shim-katamaran-adopted-v2 /usr/local/bin/containerd-shim-katamaran-adopted-v2
 # GPL-3.0 license text ships with the binaries it covers.
 COPY LICENSE /usr/share/licenses/katamaran/LICENSE
+# The factory binary bundled above embeds internal/factory/cachepb
+# (vendored Apache-2.0 Kata CacheService bindings), so ship its license
+# text too and name both licenses in the OCI label below.
+COPY internal/factory/cachepb/LICENSE-APACHE-2.0 /usr/share/licenses/katamaran/LICENSE-APACHE-2.0
 # No USER: the node-setup init container in deploy/daemonset.yaml runs this
 # image privileged and needs root to write the host binaries under
 # /host/usr/local/bin and to nsenter into the host for modprobe and the
@@ -61,4 +65,4 @@ LABEL org.opencontainers.image.title="katamaran" \
       org.opencontainers.image.documentation="https://github.com/maci0/katamaran/blob/main/docs/INSTALL.md" \
       org.opencontainers.image.description="Zero-packet-drop live migration for Kata Containers" \
       org.opencontainers.image.version="${VERSION}" \
-      org.opencontainers.image.licenses="GPL-3.0-or-later"
+      org.opencontainers.image.licenses="GPL-3.0-or-later AND Apache-2.0"

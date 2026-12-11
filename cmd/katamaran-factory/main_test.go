@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -14,6 +16,8 @@ import (
 
 	"github.com/maci0/katamaran/internal/buildinfo"
 	"github.com/maci0/katamaran/internal/clispec"
+	"github.com/maci0/katamaran/internal/factory"
+	"github.com/maci0/katamaran/internal/factory/cachepb"
 )
 
 // TestRecoverUnaryInterceptor_PanicBecomesInternal pins the panic
@@ -87,5 +91,46 @@ func TestRecoverUnaryInterceptor_PassesThrough(t *testing.T) {
 
 	if gotResp != wantResp || !errors.Is(gotErr, wantErr) {
 		t.Fatalf("pass-through broken: resp=%v err=%v, want unchanged handler results", gotResp, gotErr)
+	}
+}
+
+// TestRunProbeCLIHealthyAndUnhealthy pins the HEALTHCHECK contract: exit 0
+// only when a live factory answers Status; 1 when the socket is missing;
+// 2 on usage errors (unknown flag, positional arg, blank --listen). The
+// probe hits the default socket path via the binary's own probe subcommand
+// so the factory image needs no shell for its HEALTHCHECK.
+func TestRunProbeCLIHealthyAndUnhealthy(t *testing.T) {
+	t.Parallel()
+
+	// Missing socket: unhealthy (1), never a false pass on a stale path.
+	missing := filepath.Join(t.TempDir(), "nope.sock")
+	if code := runProbeCLI([]string{"--listen", missing}); code != 1 {
+		t.Fatalf("missing socket: code=%d, want 1", code)
+	}
+	// Usage errors are 2, distinct from unhealthy so a misconfigured
+	// HEALTHCHECK is visible in `docker inspect` exit codes.
+	if code := runProbeCLI([]string{"--bogus"}); code != 2 {
+		t.Fatalf("unknown flag: code=%d, want 2", code)
+	}
+	if code := runProbeCLI([]string{"positional"}); code != 2 {
+		t.Fatalf("positional arg: code=%d, want 2", code)
+	}
+	if code := runProbeCLI([]string{"--listen", "  "}); code != 2 {
+		t.Fatalf("blank listen: code=%d, want 2", code)
+	}
+
+	// Live factory on a temp Unix socket: probe must pass.
+	socket := filepath.Join(t.TempDir(), "factory.sock")
+	lis, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	grpcServer := grpc.NewServer(grpc.UnaryInterceptor(recoverUnaryInterceptor))
+	cachepb.RegisterCacheServiceServer(grpcServer, factory.NewServer())
+	go func() { _ = grpcServer.Serve(lis) }()
+	defer grpcServer.Stop()
+
+	if code := runProbeCLI([]string{"--listen", socket}); code != 0 {
+		t.Fatalf("live factory: code=%d, want 0", code)
 	}
 }

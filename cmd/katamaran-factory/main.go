@@ -55,7 +55,9 @@ import (
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/emptypb"
 
 	"github.com/maci0/katamaran/internal/buildinfo"
 	"github.com/maci0/katamaran/internal/clispec"
@@ -84,6 +86,7 @@ func printUsage(w io.Writer) {
 
 Usage:
   katamaran-factory [flags]
+  katamaran-factory probe [--listen PATH]
   katamaran-factory schema [command]
   katamaran-factory version
   katamaran-factory --version
@@ -109,6 +112,9 @@ Examples:
   # Run with defaults
   katamaran-factory
 
+  # Health probe (image HEALTHCHECK): exit 0 only if the Status RPC answers
+  katamaran-factory probe --listen /var/run/katamaran/factory.sock
+
   # Custom socket and watch directory, text logs
   katamaran-factory --listen /tmp/factory.sock --watch-dir /tmp/vms/ --log-format text
 `)
@@ -119,6 +125,13 @@ func specDoc() clispec.Doc {
 		Name:        "serve",
 		Description: "Serve the VM cache socket. Invoked as katamaran-factory with no subcommand; the word serve is accepted as a no-op prefix. A retry is not safe.",
 		Effects:     "non_idempotent",
+		OutputKind:  "opaque",
+		MediaType:   "text/plain",
+	}, {
+		Name:        "probe",
+		Description: "Dial the factory Unix socket and call Status; exit 0 only on a reply, 1 otherwise. Read-only; safe to retry. Used as the image HEALTHCHECK so the probe needs no shell.",
+		Effects:     "read_only",
+		Cardinality: "single",
 		OutputKind:  "opaque",
 		MediaType:   "text/plain",
 	}}, clispec.Errors())
@@ -150,7 +163,63 @@ func exitCLI(code int) {
 	os.Exit(code)
 }
 
+// runProbeCLI parses `probe [--listen PATH]`; exit 0 healthy, 1 unhealthy,
+// 2 usage error. Kept separate from runProbe so tests can drive the CLI.
+func runProbeCLI(args []string) int {
+	fs := flag.NewFlagSet("katamaran-factory probe", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	listen := fs.String("listen", defaultListen, "Unix socket path for the gRPC server")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if fs.NArg() != 0 {
+		return 2
+	}
+	socket := strings.TrimSpace(*listen)
+	if socket == "" {
+		return 2
+	}
+	if err := runProbe(socket); err != nil {
+		return 1
+	}
+	return 0
+}
+
+// probeTimeout bounds the HEALTHCHECK probe so a wedged factory fails the
+// check instead of hanging past the Docker --timeout.
+const probeTimeout = 5 * time.Second
+
+const defaultListen = "/var/run/katamaran/factory.sock"
+
+// runProbe dials socket and calls the Status RPC, returning nil only on a
+// reply. It is the exec-form HEALTHCHECK for the factory image: a stronger
+// check than `test -S` (which passes on a stale socket file) and one that
+// needs no shell in the runtime image.
+func runProbe(socket string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), probeTimeout)
+	defer cancel()
+	dialer := func(_ context.Context, _ string) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, "unix", socket)
+	}
+	conn, err := grpc.NewClient("passthrough:///"+socket,
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithContextDialer(dialer))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close() }()
+	_, err = cachepb.NewCacheServiceClient(conn).Status(ctx, &emptypb.Empty{})
+	return err
+}
+
 func main() {
+	// probe is intercepted before Gate: it is a healthcheck, not a user
+	// command, so it must not accept -o/schema plumbing or emit markers.
+	// Everything after `probe` is parsed by the probe FlagSet below.
+	if len(os.Args) > 1 && os.Args[1] == "probe" {
+		os.Exit(runProbeCLI(os.Args[2:]))
+	}
 	mode, args, code, handled := clispec.Gate(os.Args[1:], os.Stdout, os.Stderr, "katamaran-factory", buildinfo.Version, gateDoc(), printUsage)
 	cliOutputMode = mode
 	if handled {
@@ -158,7 +227,7 @@ func main() {
 	}
 	fs := flag.NewFlagSet("katamaran-factory", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
-	listen := fs.String("listen", "/var/run/katamaran/factory.sock", "Unix socket path for the gRPC server")
+	listen := fs.String("listen", defaultListen, "Unix socket path for the gRPC server")
 	watchDir := fs.String("watch-dir", "/run/vc/vm/", "Directory to watch for migration-meta.json files")
 	logFormat := fs.String("log-format", "json", "Log output format: 'text' or 'json'")
 	logLevel := fs.String("log-level", "info", "Log level: 'debug', 'info', 'warn'/'warning', or 'error'")
