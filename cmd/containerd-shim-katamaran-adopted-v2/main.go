@@ -185,7 +185,13 @@ func runStart(logFn func(format string, args ...any)) error {
 	if err != nil {
 		return fmt.Errorf("resolve unix addr: %w", err)
 	}
+	// Bind under a restrictive umask so the socket is never
+	// world-connectable, not even before the post-bind Chmod runs: the
+	// ttrpc surface can Kill/Delete the adopted VM, so no other local
+	// uid may connect during that window either.
+	oldUmask := syscall.Umask(0o077)
 	listener, err := net.ListenUnix("unix", addr)
+	syscall.Umask(oldUmask)
 	if err != nil {
 		return fmt.Errorf("listen %s: %w", socketPath, err)
 	}

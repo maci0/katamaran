@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -20,6 +22,31 @@ const (
 	// every few seconds at most).
 	defaultPollInterval = 2 * time.Second
 )
+
+// maxMigrationMetaBytes caps one migration-meta.json read. A real meta
+// (IDs, PIDs, counts, plus vm_config hypervisor_state/agent_config JSON) is
+// a few KB to tens of KB; the file arrives from the node-local sandbox
+// tree the dest Job writes, so an unbounded os.ReadFile would let a
+// hostile or corrupt sandbox dir OOM the long-lived factory on every poll
+// (and, once parsed, retain oversized VMConfig blobs in the queue).
+const maxMigrationMetaBytes = 1 << 20
+
+// readMigrationMeta reads metaPath bounded by maxMigrationMetaBytes.
+func readMigrationMeta(metaPath string) ([]byte, error) {
+	f, err := os.Open(metaPath)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	data, err := io.ReadAll(io.LimitReader(f, maxMigrationMetaBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxMigrationMetaBytes {
+		return nil, fmt.Errorf("migration metadata %s exceeds %d bytes", metaPath, maxMigrationMetaBytes)
+	}
+	return data, nil
+}
 
 // Watcher polls a directory tree for new migration-meta.json files
 // and offers each discovered VM to the factory Server.
@@ -150,7 +177,7 @@ func (w *Watcher) scan() {
 			}
 		}
 
-		data, err := os.ReadFile(metaPath)
+		data, err := readMigrationMeta(metaPath)
 		if err != nil {
 			// File doesn't exist (yet) in this sandbox dir, which is expected.
 			// Other errors (permissions, I/O) mean we are silently blind

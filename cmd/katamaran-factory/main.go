@@ -51,6 +51,7 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"strings"
+	"syscall"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -190,15 +191,18 @@ func main() {
 		fail(fmt.Errorf("removing stale socket %s: %w", *listen, err))
 	}
 
+	// Bind under a restrictive umask so the socket is never
+	// world-connectable, not even in the window before the post-bind
+	// Chmod runs: the factory's Quit RPC and GetBaseVM are
+	// unauthenticated, and any connecting peer could shut the factory
+	// down or drain a queued migrated VM. The Chmod below still pins
+	// 0600 independent of the caller's umask.
+	oldUmask := syscall.Umask(0o077)
 	lis, err := net.Listen("unix", *listen)
+	syscall.Umask(oldUmask)
 	if err != nil {
 		fail(fmt.Errorf("listen on %s: %w", *listen, err))
 	}
-	// Restrict socket to the owning UID. Without this, the socket inherits
-	// the process umask and may end up world-connectable on a host shared
-	// with untrusted pods. The factory's Quit RPC and GetBaseVM are
-	// unauthenticated; any connecting peer could shut the factory down or
-	// drain a queued migrated VM.
 	if err := os.Chmod(*listen, 0o600); err != nil {
 		_ = lis.Close()
 		fail(fmt.Errorf("chmod socket %s: %w", *listen, err))

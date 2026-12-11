@@ -18,7 +18,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	_ "net/http/pprof"
+	"net/http/pprof"
 	"os"
 	"strconv"
 	"strings"
@@ -358,7 +358,17 @@ func (a *App) newMux(enableDebug bool) *http.ServeMux {
 	if enableDebug {
 		// Runtime diagnostics: pprof (goroutine dumps, heap profiles, CPU profiles)
 		// and expvar (version, goroutine count, memstats). Zero overhead until accessed.
-		mux.Handle("/debug/pprof/", http.DefaultServeMux)
+		// Mount a dedicated mux carrying only the pprof handlers, never
+		// http.DefaultServeMux: the process-global mux accumulates every
+		// package's init-time registrations, so any future import could
+		// silently ride this unauthenticated mount.
+		debugMux := http.NewServeMux()
+		debugMux.HandleFunc("/debug/pprof/", pprof.Index)
+		debugMux.HandleFunc("/debug/pprof/cmdline", pprof.Cmdline)
+		debugMux.HandleFunc("/debug/pprof/profile", pprof.Profile)
+		debugMux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
+		debugMux.HandleFunc("/debug/pprof/trace", pprof.Trace)
+		mux.Handle("/debug/pprof/", debugMux)
 		mux.Handle("GET /debug/vars", expvar.Handler())
 	}
 	return mux
