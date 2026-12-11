@@ -18,9 +18,9 @@ func LoadVMConfigFromNode(ctx context.Context, srv *Server, sbsDir string) {
 		return
 	}
 
-	slog.Info("VMConfig not yet available; starting background poller", "sandbox_dir", sbsDir, "interval", "2s")
+	slog.Info("VMConfig not yet available; starting background poller", "sandbox_dir", sbsDir, "interval", defaultPollInterval.String())
 	go func() {
-		ticker := time.NewTicker(2 * time.Second)
+		ticker := time.NewTicker(defaultPollInterval)
 		defer ticker.Stop()
 		for {
 			select {

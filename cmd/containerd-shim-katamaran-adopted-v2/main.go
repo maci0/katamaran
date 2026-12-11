@@ -97,6 +97,10 @@ const (
 	shimLogPath = "/var/log/katamaran-shim/shim.log"
 
 	shimLogMaxBytes = 32 << 20
+
+	// watchExitPollInterval is how often watchExit polls /proc/<pid> for
+	// the adopted QEMU's exit.
+	watchExitPollInterval = time.Second
 )
 
 func main() {
@@ -817,7 +821,7 @@ func (s *adoptedTaskService) watchExit() {
 			}
 			return
 		}
-		time.Sleep(time.Second)
+		time.Sleep(watchExitPollInterval)
 	}
 }
 

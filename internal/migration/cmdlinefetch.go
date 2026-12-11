@@ -42,6 +42,15 @@ const maxMarkerB64Size = 6 * 1024 * 1024
 // same cap as a one-shot fetch.
 const cmdlineStreamTTL = time.Minute
 
+// cmdlineFetchTimeout bounds fetchCmdlineFromPodLog end to end: the source
+// pod may not have started when the dest comes up.
+const cmdlineFetchTimeout = 5 * time.Minute
+
+// cmdlineFetchRetryInterval is the pause between followed-stream attempts
+// in fetchCmdlineFromPodLog (pod not up yet, stream ended marker-less, or
+// cmdlineStreamTTL expired on a stalled stream).
+const cmdlineFetchRetryInterval = 2 * time.Second
+
 // The marker prefixes scanned from source pod logs below are the exported
 // constants in internal/migcontract, shared with the emitters and the orchestrator's
 // scrapers so the spellings cannot drift.
@@ -172,7 +181,7 @@ func fetchCmdlineFromPodLog(ctx context.Context, ref string) (string, error) {
 		return "", err
 	}
 
-	deadline, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	deadline, cancel := context.WithTimeout(ctx, cmdlineFetchTimeout)
 	defer cancel()
 
 	slog.Info("Fetching source QEMU cmdline from pod log", "endpoint", pc.endpoint, "marker", migcontract.CmdlineB64Marker)
@@ -223,7 +232,7 @@ func fetchCmdlineFromPodLog(ctx context.Context, ref string) (string, error) {
 		// Retry after a short pause. Either the pod isn't up yet (404),
 		// the stream ended without the marker (limitBytes exhausted), or
 		// cmdlineStreamTTL expired on a stalled stream.
-		timer := time.NewTimer(2 * time.Second)
+		timer := time.NewTimer(cmdlineFetchRetryInterval)
 		select {
 		case <-deadline.Done():
 			if !timer.Stop() {

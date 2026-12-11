@@ -96,6 +96,10 @@ const (
 	// makes ping exit immediately, so the load generator records nothing.
 	pingInterval      = time.Second
 	httpClientTimeout = 2 * time.Second
+	// httpLoadIdleConnTimeout bounds how long the loadgen's pooled
+	// connection survives between paced requests; the loadgen holds at
+	// most one connection (MaxConnsPerHost=1) and closes it on stop.
+	httpLoadIdleConnTimeout = 30 * time.Second
 
 	// maxResponseDiscard is the maximum response body bytes to consume
 	// and discard from HTTP load generator responses (for connection reuse).

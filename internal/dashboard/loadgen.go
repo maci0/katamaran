@@ -349,7 +349,7 @@ func (a *App) handleHTTPStart(w http.ResponseWriter, r *http.Request) {
 			MaxIdleConns:        2,
 			MaxIdleConnsPerHost: 1,
 			MaxConnsPerHost:     1,
-			IdleConnTimeout:     30 * time.Second,
+			IdleConnTimeout:     httpLoadIdleConnTimeout,
 		}
 		defer transport.CloseIdleConnections()
 		client := &http.Client{

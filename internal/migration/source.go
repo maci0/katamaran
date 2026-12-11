@@ -648,7 +648,13 @@ func ramProgressPct(info qmp.MigrateInfo) float64 {
 	if info.RAM.Total <= 0 {
 		return 0
 	}
-	pct := float64(info.RAM.Transferred) / float64(info.RAM.Total) * 100
+	return clampPct(float64(info.RAM.Transferred) / float64(info.RAM.Total) * 100)
+}
+
+// clampPct folds a raw transferred/total percentage into [0,100]. QEMU can
+// report Offset/Transferred past Len/Total (or negative) while finalizing;
+// an unclamped value would log past 100% and poison caller thresholds.
+func clampPct(pct float64) float64 {
 	if pct < 0 {
 		return 0
 	}
@@ -786,12 +792,7 @@ func waitForStorageSync(ctx context.Context, client *qmp.Client, jobIDs ...strin
 				// (job finalizing), and an unclamped pct would log past 100%
 				// and poison lastLoggedPct so the next sample never reaches
 				// the +5 threshold again. A negative Offset likewise.
-				pct := float64(job.Offset) / float64(job.Len) * 100
-				if pct < 0 {
-					pct = 0
-				} else if pct > 100 {
-					pct = 100
-				}
+				pct := clampPct(float64(job.Offset) / float64(job.Len) * 100)
 				if pct-js.lastLoggedPct >= 5 || js.lastLoggedPct < 0 {
 					attrs := []any{"job_id", jobID, "progress_pct", pct, "offset", job.Offset, "len", job.Len}
 					if !js.lastLogTime.IsZero() && job.Offset > js.lastOffset {

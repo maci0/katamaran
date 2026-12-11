@@ -99,7 +99,7 @@ func (n *native) tailProgress(ctx context.Context, id MigrationID, run *nativeRu
 		// Cap the dedup map: only markers from within the reconnect
 		// backfill window can recur, so anything beyond it is dead weight.
 		// Resetting periodically keeps memory bounded on multi-hour migrations.
-		if len(seen) > 1024 {
+		if len(seen) > tailProgressSeenCap {
 			clear(seen)
 		}
 		req := n.client.CoreV1().Pods(n.namespace).GetLogs(srcPod, logOpts)
@@ -286,7 +286,7 @@ func (n *native) succeededUpdate(ctx context.Context, id MigrationID, run *nativ
 	// same log lines, and losing the applied/RTT/auto stamps here would
 	// leave CR status without appliedDowntimeMS even though
 	// tailProgress would have supplied them had it won the race.
-	scrapeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	scrapeCtx, cancel := context.WithTimeout(ctx, finalScrapeTimeout)
 	defer cancel()
 	res, ok := n.scrapeResultMarker(scrapeCtx, run.srcJob)
 	if ok.result || ok.downtime {
@@ -349,7 +349,7 @@ func (n *native) scrapeResultMarker(ctx context.Context, srcJob string) (scrapeM
 		return res, found
 	}
 	tailLines := int64(200)
-	limitBytes := int64(1024 * 1024)
+	limitBytes := int64(logScannerMaxBuf)
 	stream, err := n.client.CoreV1().Pods(n.namespace).GetLogs(pod, &corev1.PodLogOptions{
 		Container:  "katamaran",
 		TailLines:  &tailLines,

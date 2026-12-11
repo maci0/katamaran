@@ -181,6 +181,16 @@ const (
 	logScannerMaxBuf  = 1024 * 1024
 )
 
+// finalScrapeTimeout bounds succeededUpdate's synchronous last-chance
+// KATAMARAN_RESULT scrape so a wedged apiserver never holds the terminal
+// status update.
+const finalScrapeTimeout = 5 * time.Second
+
+// tailProgressSeenCap bounds the marker dedup map in tailProgress: only
+// markers within the reconnect backfill window can recur, so entries
+// beyond the cap are dead weight on a multi-hour migration.
+const tailProgressSeenCap = 1024
+
 func newFromClient(c kubernetes.Interface) *native {
 	n := &native{
 		client:    c,
