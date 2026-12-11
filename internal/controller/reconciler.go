@@ -566,14 +566,57 @@ func (r *Reconciler) resolveSourcePodDiscovery(ctx, discoveryCtx context.Context
 	defer lookupCancel()
 	// One apiserver read for both the node and, in auto-select mode, the
 	// scheduling constraints the dest Job inherits: these are two fields of
-	// the same Pod, and a second Get would repeat the round trip.
-	src, lerr := r.Discoverer.LookupSourcePod(lookupCtx, req.SourcePod.Namespace, req.SourcePod.Name)
-	if lerr != nil || src.Node == "" {
+	// the same Pod, and a second Get would repeat the round trip. In the
+	// explicit-destNode branch the dest Node Get is independent of the Pod
+	// read (neither input depends on the other, and the dest name is known
+	// up front), so issue both concurrently instead of paying two sequential
+	// apiserver round trips; error precedence stays pod-first, matching the
+	// sequential order, and the node result is discarded in auto-select mode
+	// (no dest Get is issued there at all).
+	var src orchestrator.SourcePodInfo
+	var destIP string
+	var srcErr, destErr error
+	destNode := norm.NFC.String(req.DestNode)
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		defer func() {
+			if rec := recover(); rec != nil {
+				srcErr = fmt.Errorf("source pod lookup panic: %v", rec)
+			}
+		}()
+		src, srcErr = r.Discoverer.LookupSourcePod(lookupCtx, req.SourcePod.Namespace, req.SourcePod.Name)
+	}()
+	if destNode != "" {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() {
+				if rec := recover(); rec != nil {
+					destErr = fmt.Errorf("dest node lookup panic: %v", rec)
+				}
+			}()
+			destIP, destErr = r.Discoverer.LookupNodeInternalIP(lookupCtx, destNode)
+		}()
+	}
+	wg.Wait()
+	if srcErr != nil || src.Node == "" {
+		lerr := srcErr
 		if lerr == nil {
 			lerr = fmt.Errorf("source pod node is empty")
 		}
 		slog.Error("Resolve source pod node failed", "migration", key.String(), "source_pod", req.SourcePod.Namespace+"/"+req.SourcePod.Name, "error", lerr)
 		r.patchFailedStatus(ctx, key, "", "resolve source pod node", lerr.Error())
+		return lerr
+	}
+	if destNode != "" && (destErr != nil || destIP == "") {
+		lerr := destErr
+		if lerr == nil {
+			lerr = fmt.Errorf("destination node InternalIP is empty")
+		}
+		slog.Error("Resolve destination node IP failed", "migration", key.String(), "dest_node", destNode, "error", lerr)
+		r.patchFailedStatus(ctx, key, "", "resolve dest node IP", lerr.Error())
 		return lerr
 	}
 	// NFC-canonicalize both spellings at ingestion, mirroring
@@ -602,15 +645,6 @@ func (r *Reconciler) resolveSourcePodDiscovery(ctx, discoveryCtx context.Context
 		// DestIP will be resolved after the dest Job pod is scheduled
 		// (inside native.Apply's auto-select path).
 		return nil
-	}
-	destIP, lerr := r.Discoverer.LookupNodeInternalIP(lookupCtx, req.DestNode)
-	if lerr != nil || destIP == "" {
-		if lerr == nil {
-			lerr = fmt.Errorf("destination node InternalIP is empty")
-		}
-		slog.Error("Resolve destination node IP failed", "migration", key.String(), "dest_node", req.DestNode, "error", lerr)
-		r.patchFailedStatus(ctx, key, "", "resolve dest node IP", lerr.Error())
-		return lerr
 	}
 	req.DestIP = destIP
 	if orchestrator.SameNode(req.SourceNode, req.DestNode) {

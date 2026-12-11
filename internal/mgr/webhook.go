@@ -90,7 +90,7 @@ func certExpiry(now time.Time) time.Time {
 // field. SAN includes the full Service DNS form so the apiserver can
 // dial https://<service>.<namespace>.svc:9443.
 func GenerateWebhookCert(serviceName, namespace string) (tls.Certificate, []byte, error) {
-	return generateWebhookCertWithClock(serviceName, namespace, webhookNow)
+	return GenerateWebhookCertWithClock(serviceName, namespace, webhookNow)
 }
 
 // webhookClock stamps the cert validity window. Production is time.Now;
@@ -107,11 +107,9 @@ func webhookNow() time.Time {
 	return time.Now()
 }
 
-func generateWebhookCert(serviceName, namespace string) (tls.Certificate, []byte, error) {
-	return generateWebhookCertWithClock(serviceName, namespace, webhookNow)
-}
-
-func generateWebhookCertWithClock(serviceName, namespace string, clock func() time.Time) (tls.Certificate, []byte, error) {
+// GenerateWebhookCertWithClock is GenerateWebhookCert with an injected
+// clock for replay tests; nil clock means time.Now.
+func GenerateWebhookCertWithClock(serviceName, namespace string, clock func() time.Time) (tls.Certificate, []byte, error) {
 	// startup validation trims before checking DNS shape; trim here too
 	// so a padded flag value can never mint a SAN no Service matches.
 	serviceName = strings.TrimSpace(serviceName)
