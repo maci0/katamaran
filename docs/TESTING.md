@@ -207,6 +207,8 @@ go test ./cmd/katamaran-mgr/ -fuzz=FuzzHandleAdmit -fuzztime=30s
 | `FuzzFindSrcSandboxDir` | `internal/migration` | Source sandbox directory discovery from arbitrary path inputs |
 | `FuzzParsePodRef` | `internal/migration` | `<namespace>/<name>` pod reference parsing |
 | `FuzzTransformCmdline` | `internal/migration` | Captured QEMU cmdline rewriting for dest replay: no host path outside the allowlist, no tap script, no readonly, no inherited fd survives |
+| `FuzzRecordSandboxMatches` | `internal/migration` | Raw `/proc` cmdline sandbox-PID scan: recorded uuids match a brute-force literal-needle oracle, lowest PID wins across processes |
+| `FuzzScanPodLogMarkers` | `internal/migration` | Pod-log `KATAMARAN_*_B64` marker harvesting: first occurrence per marker wins, no invented values, byte count exact |
 | `FuzzWatcherScanMeta` | `internal/factory` | `migration-meta.json` bytes through watcher scan -> offer -> `GetBaseVM`/`Config`: undecodable metas never queued, decoded fields served verbatim |
 | `FuzzValidateSafeArgValue` | `internal/orchestrator` | Shell-safety gate for form values assembled into katamaran CLI args |
 | `FuzzParseProgressFields` | `internal/orchestrator` | KATAMARAN_* marker payload parser |
