@@ -325,7 +325,7 @@ func HandleAdmit(w http.ResponseWriter, r *http.Request, rec *controller.Reconci
 		return
 	}
 
-	if msg := rec.ShouldDenyPodCreate(&pod); msg != "" {
+	if msg := rec.ShouldDenyPodCreateForUser(&pod, review.Request.UserInfo.Username); msg != "" {
 		webhookDeniedTotal.Add(1)
 		resp.Allowed = false
 		resp.Result = &metav1.Status{

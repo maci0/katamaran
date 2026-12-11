@@ -35,3 +35,30 @@ func TestJobDeadlineAgreesWithTemplates(t *testing.T) {
 		t.Errorf("dest activeDeadlineSeconds = %d, want %d (migcontract.JobActiveDeadline)", *got, want)
 	}
 }
+
+// TestRenderJobRejectsYAMLInjection: a value carrying a newline or
+// shell metacharacter must be refused at render time, before it can
+// terminate a YAML scalar (image:) or break out of the /bin/sh -c
+// command in a privileged Job.
+func TestRenderJobRejectsYAMLInjection(t *testing.T) {
+	t.Parallel()
+	for _, bad := range []string{
+		"img:1\ninjected: true",
+		"img; rm -rf /",
+		"img$(id)",
+		"img`id`",
+	} {
+		req := validRequest()
+		req.Image = bad
+		if _, err := renderSourceJob(req, MigrationID("test"), ""); err == nil {
+			t.Errorf("renderSourceJob accepted image %q, want error", bad)
+		}
+		if _, err := renderDestJob(req, MigrationID("test"), ""); err == nil {
+			t.Errorf("renderDestJob accepted image %q, want error", bad)
+		}
+	}
+	req := validRequest()
+	if _, err := renderSourceJob(req, MigrationID("test"), "--tap x; id"); err == nil {
+		t.Error("renderSourceJob accepted shell metacharacter in EXTRA_ARGS, want error")
+	}
+}

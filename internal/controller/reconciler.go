@@ -248,6 +248,12 @@ type Reconciler struct {
 	StatusTimeout time.Duration
 	AllowedImage  string
 
+	// AdoptionCreatorUser is the apiserver-authenticated username
+	// allowed to create adoption pods through the webhook bypass
+	// (see DefaultAdoptionCreatorUser). Empty means the shipped
+	// katamaran-mgr ServiceAccount.
+	AdoptionCreatorUser string
+
 	mu       sync.Mutex
 	tracking map[types.NamespacedName]*track // migrations currently being watched
 
