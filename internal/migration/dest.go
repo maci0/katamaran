@@ -3,6 +3,7 @@ package migration
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/maci0/katamaran/internal/migcontract"
@@ -575,6 +576,35 @@ func writeMigrationMeta(ctx context.Context, cfg DestConfig, client *qmp.Client)
 		slog.Warn("Failed to query dest VM status after migration", "error", err)
 	} else {
 		slog.Info("Dest VM status after migration", "status", string(raw))
+	}
+
+	// CPU/Memory complete the meta pair the factory serves on GetBaseVM
+	// (server.go Cpu/Memory fields, sibling tests seed 1024/2048 MB):
+	// query-cpus-fast returns vCPU count, query-memory-size returns bytes,
+	// converted to MB to match the proto's memory unit (tests: 1024, 2048).
+	if raw, err := client.Execute(ctx, "query-cpus-fast", nil); err != nil {
+		slog.Warn("Failed to query dest VM CPU count; migration meta will carry zero CPUs", "error", err)
+	} else {
+		var cpus struct {
+			CPUs int `json:"cpus"`
+		}
+		if err := json.Unmarshal(raw, &cpus); err != nil {
+			slog.Warn("Failed to parse dest VM CPU count; migration meta will carry zero CPUs", "error", err, "response", string(raw))
+		} else if cpus.CPUs > 0 {
+			meta.CPU = uint32(cpus.CPUs)
+		}
+	}
+	if raw, err := client.Execute(ctx, "query-memory-size", nil); err != nil {
+		slog.Warn("Failed to query dest VM memory size; migration meta will carry zero memory", "error", err)
+	} else {
+		var mem struct {
+			Size int64 `json:"size"`
+		}
+		if err := json.Unmarshal(raw, &mem); err != nil {
+			slog.Warn("Failed to parse dest VM memory size; migration meta will carry zero memory", "error", err, "response", string(raw))
+		} else if mem.Size > 0 {
+			meta.Memory = uint32(mem.Size / (1024 * 1024))
+		}
 	}
 
 	// Try to load VMConfig from any sandbox persist.json on this node.
