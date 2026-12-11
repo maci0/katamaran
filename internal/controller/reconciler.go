@@ -208,13 +208,20 @@ func MigrationProgressSnapshot() map[string]MigrationProgressEntry {
 // duration sum/buckets and the per-outcome counter. outcome is
 // "success" or "error" only.
 func recordMigrationOutcome(d time.Duration, outcome string) {
+	recordMigrationDuration(d)
+	mResultsByOutcome.Add(outcome, 1)
+}
+
+// recordMigrationDuration records only the duration sum/buckets. Paths that
+// already count the outcome elsewhere (patchStatusTerminal on the
+// watch-lost branch) must not double-count it via recordMigrationOutcome.
+func recordMigrationDuration(d time.Duration) {
 	// Negative d (clock step) must not subtract from the monotonic ms sum.
 	if d < 0 {
 		d = 0
 	}
 	mDurationMS.Add(d.Milliseconds())
 	mDurationBuckets.Add(migrationDurationBucket(d), 1)
-	mResultsByOutcome.Add(outcome, 1)
 }
 
 func migrationDurationBucket(d time.Duration) string {
@@ -738,6 +745,10 @@ func (r *Reconciler) dispatch(ctx context.Context, key types.NamespacedName, obj
 		recordMigrationOutcome(r.clock().Sub(start), "error")
 	default:
 		mWatchLost.Add(1)
+		// Duration here; the error outcome is counted by
+		// patchStatusTerminal below on a successful patch (and stays
+		// uncounted there when the write is lost, matching mFailed).
+		recordMigrationDuration(r.clock().Sub(start))
 		msg := "watch closed without terminal status"
 		if lastPhase != "" {
 			msg += " (last phase " + lastPhase + ")"

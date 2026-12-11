@@ -38,7 +38,36 @@ var (
 	webhookAdmissionsTotal = expvar.NewInt("katamaran_webhook_admissions_total")
 	webhookDeniedTotal     = expvar.NewInt("katamaran_webhook_denied_total")
 	webhookFailOpenTotal   = expvar.NewInt("katamaran_webhook_fail_open_total")
+	// Panics are counted in fail-open too (see handleAdmit's recover): the
+	// apiserver still allows the Pod, so the same alert must fire.
+	webhookDurationMSTotal = expvar.NewInt("katamaran_webhook_duration_ms_total")
+	webhookDurationBuckets = expvar.NewMap("katamaran_webhook_duration_ms_buckets")
 )
+
+// recordWebhookDuration buckets one admission's latency. The apiserver gives
+// the webhook 5s (timeoutSeconds in manager.yaml) before failurePolicy=Ignore
+// allows the Pod unchecked, so a slow ShouldDeny is indistinguishable from a
+// fast one without this: counts alone never showed approaching the timeout.
+func recordWebhookDuration(d time.Duration) {
+	if d < 0 {
+		d = 0
+	}
+	webhookDurationMSTotal.Add(d.Milliseconds())
+	var bucket string
+	switch {
+	case d < 100*time.Millisecond:
+		bucket = "lt_100ms"
+	case d < 500*time.Millisecond:
+		bucket = "lt_500ms"
+	case d < time.Second:
+		bucket = "lt_1s"
+	case d < 3*time.Second:
+		bucket = "lt_3s"
+	default:
+		bucket = "gte_3s"
+	}
+	webhookDurationBuckets.Add(bucket, 1)
+}
 
 // generateWebhookCert returns a self-signed TLS cert + the PEM-encoded
 // CA bundle suitable for the ValidatingWebhookConfiguration's caBundle
@@ -172,6 +201,23 @@ func serveWebhook(ctx context.Context, addr string, cert tls.Certificate, rec *c
 // webhook config means decode/internal errors fall through to "allow",
 // so the cluster never wedges on a busted webhook.
 func handleAdmit(w http.ResponseWriter, r *http.Request, rec *controller.Reconciler) {
+	start := time.Now()
+	// A panic here must not vanish into net/http's per-connection recovery
+	// (std-log line outside the slog stream, no counter): with
+	// failurePolicy=Ignore the apiserver allows the Pod either way, so the
+	// panic is a fail-open that webhookFailOpenTotal must count and a
+	// structured log must explain. Recovered here, the response is the
+	// same allow every other internal error returns.
+	defer func() {
+		recordWebhookDuration(time.Since(start))
+	}()
+	defer func() {
+		if v := recover(); v != nil {
+			webhookFailOpenTotal.Add(1)
+			slog.Error("Admission webhook failing open: panic in admission check", "error", fmt.Sprint(v))
+			writeAdmissionAllow(w, types.UID(""), "webhook panic")
+		}
+	}()
 	webhookAdmissionsTotal.Add(1)
 	// The apiserver always sends application/json. Reject anything else
 	// explicitly rather than decoding a foreign media type as if it were

@@ -195,6 +195,7 @@ func servePrometheusMetrics(w http.ResponseWriter, _ *http.Request) {
 		"katamaran_webhook_denied_total":                             {"Pod creations denied by the admission webhook.", "counter"},
 		"katamaran_readiness_failures_total":                         {"Readiness checks that failed because the apiserver dependency was unavailable.", "counter"},
 		"katamaran_webhook_fail_open_total":                          {"Admission webhook requests that failed internally and fell through to allow (failurePolicy=Ignore).", "counter"},
+		"katamaran_webhook_duration_ms_total":                        {"Sum of observed admission webhook request durations in milliseconds.", "counter"},
 	}
 	expvar.Do(func(kv expvar.KeyValue) {
 		spec, ok := specs[kv.Key]
@@ -207,6 +208,7 @@ func servePrometheusMetrics(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprintf(w, "%s %s\n", kv.Key, raw)
 	})
 
+	writeLabeledExpvarMap(w, "katamaran_webhook_duration_ms_bucket_total", "Admission webhook request duration bucket counts.", "bucket", "katamaran_webhook_duration_ms_buckets")
 	writeLabeledExpvarMap(w, "katamaran_migrations_duration_ms_bucket_total", "Completed migration duration bucket counts.", "bucket", "katamaran_migrations_duration_ms_buckets")
 	writeLabeledExpvarMap(w, "katamaran_migrations_results_total", "Completed migrations by outcome.", "outcome", "katamaran_migrations_results_by_outcome")
 

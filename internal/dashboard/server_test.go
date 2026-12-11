@@ -1313,6 +1313,49 @@ func TestHandleMigrate_WatchLostMarksError(t *testing.T) {
 	}
 }
 
+// The terminal "Migration finished" line is where an operator lands from
+// an alert; it must carry orchestrator_id (the ID the migration Jobs log
+// under) alongside the dashboard's migration_id, or the dashboard-to-pod-log
+// pivot breaks exactly on the failure line.
+func TestHandleMigrate_FinishedLogCarriesOrchestratorID(t *testing.T) {
+	// Not parallel: swaps slog.Default() (same pattern as
+	// TestRunOrchestratorThrottlesProgressLogging). runOrchestrator is
+	// called directly, synchronously, so the JSON handler's writes to buf
+	// never race a parallel test reading slog.Default().
+	origLogger := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(origLogger) })
+	var buf bytes.Buffer
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+	app := &App{startTime: time.Now()}
+	app.runOrchestrator(t.Context(), nil, newFakeOrchestrator("fail"), orchestrator.Request{
+		SourceNode: "node-a",
+		DestNode:   "node-b",
+		DestIP:     "10.0.0.5",
+		Image:      "katamaran:dev",
+		SourcePod:  &orchestrator.PodRef{Name: "src", Namespace: "default"},
+	}, "migration-1", "request-1")
+	found := false
+	for _, line := range bytes.Split(buf.Bytes(), []byte("\n")) {
+		if len(line) == 0 {
+			continue
+		}
+		var entry map[string]any
+		if err := json.Unmarshal(line, &entry); err != nil {
+			continue
+		}
+		if entry["msg"] == "Migration finished" {
+			oid, _ := entry["orchestrator_id"].(string)
+			if oid == "" {
+				t.Fatalf("Migration finished line lacks orchestrator_id: %s", line)
+			}
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no Migration finished log line captured; output: %s", buf.String())
+	}
+}
+
 func TestHandleMigrate_RejectsShellMetachars(t *testing.T) {
 	t.Parallel()
 	app := &App{}

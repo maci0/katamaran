@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"expvar"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -231,5 +232,27 @@ func TestHandleAdmit_UnsupportedContentTypeFailsOpen(t *testing.T) {
 	res, code = postAdmitWithContentType(t, body, "application/json; charset=utf-8")
 	if code != http.StatusOK || res.Response == nil || !res.Response.Allowed {
 		t.Fatalf("JSON content type: status=%d response=%+v, want allowed", code, res.Response)
+	}
+}
+
+// Every admission (allowed, denied, or fail-open) must land in the duration
+// buckets: a slow check approaching the apiserver's 5s webhook timeout is
+// otherwise invisible until it turns into silent fail-opens.
+func TestHandleAdmit_RecordsDuration(t *testing.T) {
+	buckets := expvar.Get("katamaran_webhook_duration_ms_buckets").(*expvar.Map)
+	count := func() int64 {
+		var total int64
+		buckets.Do(func(kv expvar.KeyValue) {
+			var v int64
+			if json.Unmarshal([]byte(kv.Value.String()), &v) == nil {
+				total += v
+			}
+		})
+		return total
+	}
+	lo := count()
+	postAdmit(t, []byte("this is not json"))
+	if delta := count() - lo; delta < 1 {
+		t.Fatalf("katamaran_webhook_duration_ms_buckets delta = %d, want >= 1", delta)
 	}
 }

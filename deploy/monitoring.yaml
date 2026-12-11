@@ -144,6 +144,24 @@ spec:
       annotations:
         summary: "Reconcile loop erroring repeatedly"
         description: "katamaran_migrations_reconcile_errors_total advanced 5 or more times in 10m. A single list failure is transient; a sustained rate means Migrations are not being observed."
+    - alert: KatamaranWorkerPanics
+      expr: increase(katamaran_migrations_worker_panics_total[10m]) > 0
+      for: 1m
+      labels:
+        severity: critical
+        component: controller
+      annotations:
+        summary: "Migration worker goroutine panicked (recovered)"
+        description: "katamaran_migrations_worker_panics_total increased: a dispatch/recover goroutine panicked and was recovered, so the process stayed up but that migration's dispatch or recovery was abandoned mid-flight. Pivot to katamaran-mgr logs for the panic line (migration_id) and the Migration CR."
+    - alert: KatamaranStatusPatchErrors
+      expr: increase(katamaran_migrations_status_patch_errors_total[10m]) >= 5
+      for: 1m
+      labels:
+        severity: warning
+        component: controller
+      annotations:
+        summary: "Migration status patches failing repeatedly"
+        description: "katamaran_migrations_status_patch_errors_total advanced 5 or more times in 10m: status writes to the Migration CR are failing, so displayed phase/RAM progress is stale and terminal writes are at risk of exhausting their retry budget (see KatamaranTerminalStatusPatchLost). Check apiserver reachability and mgr RBAC."
   - name: katamaran-dashboard
     interval: 30s
     rules:
@@ -174,3 +192,30 @@ spec:
       annotations:
         summary: "Dashboard migrations rejected at submit"
         description: "dashboard_migration_apply_errors_total advanced 3 or more times in 10m: the orchestrator Apply call is rejecting submissions. Dashboard logs carry 'Migration apply failed' with migration_id and request_id."
+    - alert: KatamaranDashboardWorkerPanics
+      expr: increase(dashboard_migration_worker_panics_total[10m]) > 0
+      for: 1m
+      labels:
+        severity: critical
+        component: dashboard
+      annotations:
+        summary: "Dashboard migration worker panicked (recovered)"
+        description: "dashboard_migration_worker_panics_total increased: the dashboard migration goroutine panicked and was recovered, abandoning that migration's watch while the process stayed up. Pivot to dashboard logs for the panic line and the migration's orchestrator_id."
+    - alert: KatamaranDashboardWatchLost
+      expr: increase(dashboard_migration_watch_lost_total[10m]) > 0
+      for: 1m
+      labels:
+        severity: warning
+        component: dashboard
+      annotations:
+        summary: "Dashboard migration watch closed before terminal status"
+        description: "dashboard_migration_watch_lost_total increased: a dashboard-initiated migration's watch stream closed without a terminal phase, so its outcome was recorded as error sight-unseen. Check the orchestrator Jobs for the migration's orchestrator_id in the 'Migration finished' log line."
+    - alert: KatamaranDashboardWatchErrors
+      expr: increase(dashboard_migration_watch_errors_total[10m]) >= 3
+      for: 1m
+      labels:
+        severity: warning
+        component: dashboard
+      annotations:
+        summary: "Dashboard migrations failing to open a watch"
+        description: "dashboard_migration_watch_errors_total advanced 3 or more times in 10m: the dashboard cannot observe orchestrator migrations it submitted. Dashboard logs carry 'Migration watch failed' with orchestrator_id."

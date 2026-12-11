@@ -529,19 +529,19 @@ func (a *App) runOrchestrator(ctx context.Context, cancel context.CancelFunc, or
 	switch terminal {
 	case orchestrator.PhaseSucceeded:
 		a.setMigrationResult("success", "")
-		logger.Info("Migration finished", "outcome", "success", "elapsed", elapsed)
+		logger.Info("Migration finished", "outcome", "success", "orchestrator_id", string(id), "elapsed", elapsed)
 	case orchestrator.PhaseFailed:
 		msg := "migration failed"
 		if terminalErr != nil {
 			msg = terminalErr.Error()
 		}
 		a.setMigrationResult("error", msg)
-		logger.Error("Migration finished", "outcome", "error", "elapsed", elapsed, "error", msg)
+		logger.Error("Migration finished", "outcome", "error", "orchestrator_id", string(id), "elapsed", elapsed, "error", msg)
 	default:
 		msg := "watch closed without terminal status"
 		dashboardMigrationWatchLostTotal.Add(1)
 		a.setMigrationResult("error", msg)
-		logger.Error("Migration finished", "outcome", "error", "elapsed", elapsed, "error", msg)
+		logger.Error("Migration finished", "outcome", "error", "orchestrator_id", string(id), "elapsed", elapsed, "error", msg)
 	}
 }
 
@@ -644,7 +644,7 @@ func (a *App) handleMigrateStop(w http.ResponseWriter, r *http.Request) {
 	}
 	a.migrationMutex.Unlock()
 	if wasRunning {
-		slog.Info("Migration stop requested", "migration_id", migrationID, "remote_addr", r.RemoteAddr, "request_id", requestIDFromContext(r.Context()))
+		slog.Info("Migration stop requested", "migration_id", migrationID, "orchestrator_id", string(orchID), "remote_addr", r.RemoteAddr, "request_id", requestIDFromContext(r.Context()))
 	}
 	if orch != nil && orchID != "" {
 		stopCtx, cancel := context.WithTimeout(context.Background(), migrateStopTimeout)

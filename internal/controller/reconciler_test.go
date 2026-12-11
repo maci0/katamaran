@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"expvar"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -583,6 +584,53 @@ func TestReconciler_AddsFinalizerOnNewCR(t *testing.T) {
 	got, _ := dyn.Resource(MigrationGVR).Namespace("default").Get(context.Background(), "m1", metav1.GetOptions{})
 	if !hasFinalizer(got) {
 		t.Fatalf("finalizer missing: %v", got.GetFinalizers())
+	}
+}
+
+func mapValue(m *expvar.Map, key string) int64 {
+	got := m.Get(key)
+	if got == nil {
+		return 0
+	}
+	var v int64
+	_ = json.Unmarshal([]byte(got.String()), &v)
+	return v
+}
+
+// A watch that closes without a terminal phase is still a completed
+// (error) migration: its duration must land in the duration buckets exactly
+// once, alongside the error outcome patchStatusTerminal counts. Dropping
+// the duration skews the histogram toward the migrations that reported
+// cleanly, hiding watch-loss latency.
+func TestReconciler_DispatchWatchLostRecordsDurationOnce(t *testing.T) {
+	// Not parallel: asserts deltas on process-global expvar counters.
+	cr := newMigrationCR("m-watchlost", []string{finalizerName}, false, nil)
+	updates := make(chan orchestrator.StatusUpdate, 1)
+	updates <- orchestrator.StatusUpdate{ID: "id-watchlost", Phase: orchestrator.PhaseTransferring}
+	close(updates)
+	orch := &fakeOrch{applyID: "id-watchlost", updates: updates}
+	rec, _, _ := newReconcilerWithCR(t, orch, cr)
+	rec.Discoverer = &fakeDiscoverer{podNode: "worker-a", nodeIP: "10.0.0.20"}
+
+	bucketTotal := func() int64 {
+		var total int64
+		mDurationBuckets.Do(func(kv expvar.KeyValue) {
+			var v int64
+			if json.Unmarshal([]byte(kv.Value.String()), &v) == nil {
+				total += v
+			}
+		})
+		return total
+	}
+	errBefore := mapValue(mResultsByOutcome, "error")
+	bucketsBefore := bucketTotal()
+	key := types.NamespacedName{Namespace: "default", Name: "m-watchlost"}
+	rec.dispatch(context.Background(), key, cr)
+	if delta := bucketTotal() - bucketsBefore; delta < 1 {
+		t.Fatalf("duration bucket delta = %d, want >= 1 (parallel tests share the counters)", delta)
+	}
+	if delta := mapValue(mResultsByOutcome, "error") - errBefore; delta < 1 {
+		t.Fatalf("error outcome delta = %d, want >= 1", delta)
 	}
 }
 
