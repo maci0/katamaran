@@ -119,7 +119,6 @@ func (a *App) handleMigrate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Validate boolean form fields if present.
 	for _, key := range migrateBoolFormKeys {
 		if v := r.PostFormValue(key); v != "" && v != "true" && v != "false" {
 			slog.Warn("Rejected invalid boolean form value", "field", key, "request_id", requestIDFromContext(r.Context()))

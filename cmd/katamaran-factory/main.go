@@ -180,7 +180,6 @@ func main() {
 		exitCLI(2)
 	}
 
-	// Ensure the socket directory exists.
 	socketDir := filepath.Dir(*listen)
 	if err := os.MkdirAll(socketDir, 0o755); err != nil {
 		fail(fmt.Errorf("creating socket directory %s: %w", socketDir, err))
@@ -220,7 +219,6 @@ func main() {
 	grpcServer := grpc.NewServer(grpc.UnaryInterceptor(recoverUnaryInterceptor))
 	cachepb.RegisterCacheServiceServer(grpcServer, srv)
 
-	// Start the directory watcher.
 	watcher := factory.NewWatcher(*watchDir, srv)
 	go watcher.Run(ctx)
 

@@ -227,7 +227,6 @@ func (n *native) tailProgress(ctx context.Context, id MigrationID, run *nativeRu
 	}
 }
 
-// parseProgressFields parses key=value pairs separated by spaces.
 func parseProgressFields(s string) map[string]string {
 	out := make(map[string]string, 8)
 	for _, kv := range strings.Fields(s) {

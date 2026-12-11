@@ -129,7 +129,6 @@ func validateDriveID(id string) error {
 	return nil
 }
 
-// validateDriveIDs validates each ID and rejects duplicates.
 func validateDriveIDs(ids []string) error {
 	if len(ids) == 0 {
 		return fmt.Errorf("at least one drive ID is required")

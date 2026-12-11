@@ -1047,7 +1047,6 @@ func TestHandlePingStart_AlreadyRunning(t *testing.T) {
 	t.Parallel()
 	app := &App{}
 	t.Cleanup(app.stopLoadgen)
-	// Start first loadgen.
 	req := httptest.NewRequest(http.MethodPost, "/api/ping?target=192.0.2.1", nil)
 	w := httptest.NewRecorder()
 	app.handlePingStart(w, req)
@@ -1130,7 +1129,6 @@ func TestHandleHTTPStart_AlreadyRunning(t *testing.T) {
 	t.Parallel()
 	app := &App{}
 	t.Cleanup(app.stopLoadgen)
-	// Start first loadgen.
 	req := httptest.NewRequest(http.MethodPost, "/api/httpgen?target=192.0.2.1", nil)
 	w := httptest.NewRecorder()
 	app.handleHTTPStart(w, req)
@@ -1493,7 +1491,6 @@ func TestHandleMigrate_DuplicatePrevented(t *testing.T) {
 		app.migrationMutex.Unlock()
 	})
 
-	// Start first migration.
 	form := validMigrateForm()
 	req := httptest.NewRequest(http.MethodPost, "/api/migrate", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")

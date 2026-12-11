@@ -325,7 +325,6 @@ func cleanupCtx(baseCtx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(baseCtx), cleanupTimeout)
 }
 
-// IPFamily returns a human-readable label for the IP address family.
 func IPFamily(addr netip.Addr) string {
 	if addr.Is4() {
 		return "IPv4"

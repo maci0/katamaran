@@ -65,12 +65,10 @@ const (
 	// headers, and a tight cap mitigates header-bomb DoS.
 	maxHeaderBytes = 64 * 1024
 
-	// Scanner buffer sizes for subprocess output reading.
-	scannerInitBuf = 64 * 1024   // Initial buffer allocation.
-	scannerMaxSize = 1024 * 1024 // Maximum line size.
-	maxLogLineSize = 8 * 1024    // Maximum stored dashboard log line size.
+	scannerInitBuf = 64 * 1024
+	scannerMaxSize = 1024 * 1024
+	maxLogLineSize = 8 * 1024
 
-	// Load generator intervals.
 	httpLoadInterval = 200 * time.Millisecond
 	// pingInterval stays at a whole second. iputils (the ping the dashboard
 	// image ships, see Dockerfile.dashboard) rejects any -i below one second
@@ -496,7 +494,6 @@ func (a *App) requireDiscoverer(w http.ResponseWriter, r *http.Request, subject 
 	return false
 }
 
-// handleListPods returns kata-runtime pods discovered from Kubernetes.
 func (a *App) handleListPods(w http.ResponseWriter, r *http.Request) {
 	if !rejectQueryParams(w, r, formFieldSet(), "List pods request") {
 		return
@@ -513,7 +510,6 @@ func (a *App) handleListPods(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, http.StatusOK, a.namespaces.filterPods(pods))
 }
 
-// handleListNodes returns nodes labeled for the kata runtime.
 func (a *App) handleListNodes(w http.ResponseWriter, r *http.Request) {
 	if !rejectQueryParams(w, r, formFieldSet(), "List nodes request") {
 		return
@@ -535,7 +531,6 @@ func (a *App) handleListNodes(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, http.StatusOK, nodes)
 }
 
-// handleHistory returns completed migrations, newest first.
 func (a *App) handleHistory(w http.ResponseWriter, r *http.Request) {
 	if !rejectQueryParams(w, r, formFieldSet(), "History request") {
 		return

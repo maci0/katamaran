@@ -92,7 +92,7 @@ var (
 // Both are release targets (see .github/workflows/release.yml), so pick by
 // runtime.GOARCH instead of hardcoding one. Any other GOARCH is an error:
 // silently exec'ing the x86_64 binary on it would fail deep inside
-// spawnAndTrack with a misleading exec-format error. Callers with an
+// spawnDetachedProcess with a misleading exec-format error. Callers with an
 // explicit cfg.QEMUBinary override never need the default and must not
 // fail on arch grounds (see spawnReplayedQEMU).
 func destReplayQEMUBinary() (string, error) {
@@ -128,19 +128,15 @@ var nvdimmPathAllowedPrefixes = []string{
 }
 
 // capturedPathAllowedPrefixes constrains every other host path in the
-// captured cmdline (-drive file=, socket chardev path=, mem-path=)
-// to Kata roots or the sandbox root. Without it a captured
+// captured cmdline (-drive file=, socket chardev path=, mem-path=) to the
+// Kata image roots plus the sandbox root. Without it a captured
 // `-drive file=/etc/shadow` or `-chardev socket,path=/tmp/evil.sock`
 // makes the privileged dest QEMU open/write/bind a source-chosen host
-// path. Guest RAM under /dev/shm is the one exception (mem-path only):
-// Kata backs RAM there and dropping it breaks every real replay.
-var capturedPathAllowedPrefixes = []string{
-	"/opt/kata/",
-	"/usr/share/kata-containers/",
-	"/var/lib/kata/",
-	"/run/kata-containers/",
-	"/run/vc/vm/",
-}
+// path. Derived from nvdimmPathAllowedPrefixes so the shared roots have
+// one definition. Guest RAM under /dev/shm is the one exception
+// (mem-path only): Kata backs RAM there and dropping it breaks every
+// real replay.
+var capturedPathAllowedPrefixes = append(append([]string{}, nvdimmPathAllowedPrefixes...), "/run/vc/vm/")
 
 func isAllowedCapturedPath(p string) bool {
 	if p == "" || !filepath.IsAbs(p) || filepath.Clean(p) != p {
@@ -1080,7 +1076,7 @@ func spawnReplayedQEMU(ctx context.Context, cfg *DestConfig) error {
 		"dst_sandbox_dir", dstSandboxDir,
 		"qmp_socket", dstSocket,
 	)
-	qemuPID, err := spawnAndTrack(binary, qemuArgs)
+	qemuPID, err := spawnDetachedProcess(binary, qemuArgs)
 	if err != nil {
 		return fmt.Errorf("spawn dest QEMU: %w", err)
 	}
@@ -1173,7 +1169,7 @@ func startVirtiofsd(ctx context.Context, socketPath, sharedDir string) (int64, e
 		"--sandbox=none",
 		"--migration-on-error=guest-error",
 	}
-	pid, err := spawnAndTrack(destReplayVirtiofsd, args)
+	pid, err := spawnDetachedProcess(destReplayVirtiofsd, args)
 	if err != nil {
 		return 0, err
 	}
@@ -1317,14 +1313,6 @@ var spawnDetachedProcess = func(name string, args []string) (int64, error) {
 		slog.Info("child process exited", "process", name, "pid", cmd.Process.Pid, "elapsed", elapsed)
 	}()
 	return pid, nil
-}
-
-// spawnAndTrack runs spawnDetachedProcess and returns the child PID it
-// recorded, so callers can stamp replay-spawned processes into
-// migration-meta.json instead of re-deriving a PID from a pid file the
-// captured cmdline may never write.
-func spawnAndTrack(name string, args []string) (int64, error) {
-	return spawnDetachedProcess(name, args)
 }
 
 // waitForSocket polls until path exists as a UNIX socket or total elapses.

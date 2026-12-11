@@ -34,7 +34,7 @@ const MaxPersistBytes = 1 << 20
 // of the node-wide runtime path.
 var Root = "/run/vc/sbs"
 
-// ReadPersist reads path bounded by MaxPersistBytes.
+// ReadPersist reads path; see MaxPersistBytes.
 func ReadPersist(path string) ([]byte, error) {
 	f, err := os.Open(path)
 	if err != nil {

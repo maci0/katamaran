@@ -31,7 +31,6 @@ const (
 // (and, once parsed, retain oversized VMConfig blobs in the queue).
 const maxMigrationMetaBytes = 1 << 20
 
-// readMigrationMeta reads metaPath bounded by maxMigrationMetaBytes.
 func readMigrationMeta(metaPath string) ([]byte, error) {
 	f, err := os.Open(metaPath)
 	if err != nil {
