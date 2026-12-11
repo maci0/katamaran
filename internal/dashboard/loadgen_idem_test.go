@@ -80,13 +80,20 @@ func TestLoadgen_ConcurrentDuplicateKeyClaimsOnce(t *testing.T) {
 	if accepted != n {
 		t.Fatalf("accepted=%d of %d duplicate concurrent starts, want all 202 (one claim, rest replay)", accepted, n)
 	}
+	// One claimed generator: the test's own stopLoadgen below is the
+	// only generation bump after the claim. Read the generation before
+	// resetting — but the generator goroutine may exit on its own first
+	// (ping binary missing or exiting instantly under load), in which
+	// case its deferred resetLoadgen bumps the generation too. That is
+	// cleanup, not a second claim: the ping log was reset exactly once
+	// per claim, and a second claim would have reset it again. Count
+	// claims via pingSeq instead: tryStartLoadgen bumps it once per
+	// claim, resetLoadgen never touches it.
 	app.loadgenMutex.Lock()
-	gen := app.loadgenGen
+	seq := app.pingSeq
 	app.loadgenMutex.Unlock()
 	app.stopLoadgen()
-	// One claimed generator: generation advanced exactly once by the
-	// claim (a second claim would bump it again and reset pingSeq).
-	if gen != 1 {
-		t.Fatalf("loadgenGen=%d, want 1 (exactly one claim)", gen)
+	if seq != 1 {
+		t.Fatalf("pingSeq=%d, want 1 (exactly one claim)", seq)
 	}
 }

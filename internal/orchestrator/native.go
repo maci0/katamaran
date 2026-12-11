@@ -418,9 +418,16 @@ func (n *native) startRun(id MigrationID, srcName, destName string, req Request,
 	n.mu.Unlock()
 
 	run.ensureDispatcher()
-	run.updates <- StatusUpdate{ID: id, Phase: PhaseSubmitted, When: n.clockOrReal()}
+	// Go through send, not bare sends on run.updates: sendMu is the
+	// protocol closeUpdates relies on to close run.updates without a
+	// concurrent send panicking on a closed channel. Bare sends here
+	// raced it: a Stop/cancel closing the run between registration and
+	// these lines made closeUpdates take sendMu and close the channel
+	// while this goroutine was blocked on a full buffer or about to
+	// send. send also aborts on finished instead of blocking.
+	run.send(StatusUpdate{ID: id, Phase: PhaseSubmitted, When: n.clockOrReal()})
 	for _, u := range staged {
-		run.updates <- u
+		run.send(u)
 	}
 
 	if stageDestJob != nil && req.ReplayCmdline {
