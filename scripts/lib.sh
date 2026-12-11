@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # scripts/lib.sh: Shared utility functions for katamaran scripts.
 #
 # Source this file after setting SCRIPT_DIR and PROJECT_ROOT.

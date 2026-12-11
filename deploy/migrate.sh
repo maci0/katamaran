@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # deploy/migrate.sh: Orchestration wrapper for katamaran Job-based migration.
 #
 # Usage:

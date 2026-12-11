@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # test.sh: Smoke tests for the katamaran project.
 #
 # Validates:
@@ -441,7 +441,7 @@ if [[ -x "${MIGRATE_SCRIPT}" ]]; then
     # SIGPIPE, which pipefail turns into a false failure before the waits
     # under test are ever reached).
     cat > "${SHIM_DIR}/kubectl" <<'EOF'
-#!/bin/bash
+#!/usr/bin/env bash
 echo "$*" >> "${SHIM_KUBECTL_LOG}"
 case "$*" in
     *"-f -"*)  cat >/dev/null ;;
@@ -455,7 +455,7 @@ esac
 exit 0
 EOF
     cat > "${SHIM_DIR}/envsubst" <<'EOF'
-#!/bin/bash
+#!/usr/bin/env bash
 cat
 EOF
     chmod +x "${SHIM_DIR}/kubectl" "${SHIM_DIR}/envsubst"

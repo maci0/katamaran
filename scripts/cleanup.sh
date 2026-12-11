@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # cleanup.sh: Mass cleanup of Katamaran test environments.
 set -euo pipefail
 
@@ -17,7 +17,7 @@ usage() {
 Usage: ./scripts/cleanup.sh [--keep-logs] [--help]
 
 Options:
-  --keep-logs   Keep /tmp/katamaran-*.log files
+  --keep-logs   Keep ${TMPDIR:-/tmp}/katamaran-*.log files
   --help, -h    Show this help message
 USAGE
 }
@@ -58,9 +58,9 @@ fi
 
 log "Removing temporary files..."
 if [[ "${KEEP_LOGS}" == "false" ]]; then
-    rm -f /tmp/katamaran-*.log 2>/dev/null || true
+    rm -f "${TMPDIR:-/tmp}"/katamaran-*.log 2>/dev/null || true
 fi
-rm -f /tmp/kata-cfg-override.toml 2>/dev/null || true
+rm -f "${TMPDIR:-/tmp}/kata-cfg-override.toml" 2>/dev/null || true
 rm -f "${PROJECT_ROOT}"/katamaran.tar "${PROJECT_ROOT}"/mgr.tar "${PROJECT_ROOT}"/dashboard.tar "${PROJECT_ROOT}"/factory.tar 2>/dev/null || true
 
 log "Cleanup complete."

@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # minikube-test.sh: Smoke tests for katamaran on a minikube cluster with Kata Containers.
 #
 # Validates:

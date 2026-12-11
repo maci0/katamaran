@@ -23,7 +23,7 @@ func TestGenerateWebhookCertWithClockScriptedReplay(t *testing.T) {
 	run := func() (time.Time, time.Time) {
 		cert, _, err := GenerateWebhookCertWithClock("svc", "ns", clock)
 		if err != nil {
-			t.Fatalf("generateWebhookCertWithClock: %v", err)
+			t.Fatalf("mgr.GenerateWebhookCertWithClock: %v", err)
 		}
 		leaf, err := x509.ParseCertificate(cert.Certificate[0])
 		if err != nil {

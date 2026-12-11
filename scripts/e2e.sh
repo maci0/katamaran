@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # e2e.sh: Unified E2E test harness for Katamaran live migration.
 #
 # Usage: ./scripts/e2e.sh [options]

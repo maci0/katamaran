@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # build-minikube-iso.sh: Build a custom minikube ISO with sch_plug kernel module.
 #
 # Clones the minikube repo, patches the kernel defconfig to enable

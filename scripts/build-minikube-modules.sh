@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # build-minikube-modules.sh: Build missing kernel modules for minikube kvm2 VMs.
 #
 # Minikube's kvm2 kernel (Buildroot-based) ships without several modules needed

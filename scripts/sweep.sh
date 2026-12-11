@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # scripts/sweep.sh: Parameter sweep tool for katamaran downtime limit
 #
 # Usage:
