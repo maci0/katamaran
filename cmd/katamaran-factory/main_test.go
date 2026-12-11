@@ -61,8 +61,21 @@ func TestRecoverUnaryInterceptor_PanicBecomesInternal(t *testing.T) {
 	}
 }
 
-// The interceptor must be transparent for healthy handlers: response and
-// error pass through unchanged.
+// TestRecoverUnaryInterceptor_PanicCounted pins the alert contract: a
+// recovered handler panic advances panics_total and the alerted
+// factory_errors_total aggregate, or it pages nobody.
+func TestRecoverUnaryInterceptor_PanicCounted(t *testing.T) {
+	t.Parallel()
+	_, _, _, _, _, _, _, panicsBefore, aggBefore := factory.CountersSnapshot()
+	info := &grpc.UnaryServerInfo{FullMethod: "/cachepb.CacheService/GetBaseVM"}
+	_, _ = recoverUnaryInterceptor(context.Background(), &emptypb.Empty{}, info,
+		func(context.Context, any) (any, error) { panic("synthetic handler panic") })
+	_, _, _, _, _, _, _, panics, agg := factory.CountersSnapshot()
+	if panics-panicsBefore != 1 || agg-aggBefore != 1 {
+		t.Fatalf("panics delta %d agg delta %d, want 1/1", panics-panicsBefore, agg-aggBefore)
+	}
+}
+
 // TestSBSiblingDir pins the watch-dir to sbs-dir derivation: Clean before
 // Dir so a root or separator-terminated watch dir still yields an absolute
 // sibling ("/sbs"), not a working-directory-relative "sbs" that resolves

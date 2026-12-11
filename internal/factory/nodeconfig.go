@@ -43,6 +43,7 @@ func LoadVMConfigFromNode(ctx context.Context, srv *Server, sbsDir string) {
 func tryLoadFromSandboxSafe(srv *Server, sbsDir string) (loaded bool) {
 	defer func() {
 		if rec := recover(); rec != nil {
+			RecordPanic()
 			slog.Error("VMConfig poller panic", "panic", rec, "stack", string(debug.Stack()))
 		}
 	}()
