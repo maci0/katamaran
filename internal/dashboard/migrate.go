@@ -187,13 +187,17 @@ func (a *App) handleMigrate(w http.ResponseWriter, r *http.Request) {
 		resolvedSrcNode, err = disc.LookupPodNode(r.Context(), ns, pod)
 		if err != nil {
 			slog.Warn("Migration request rejected: source pod lookup failed", "source_pod", ns+"/"+pod, "dest_node", dest, "error", err, "request_id", requestIDFromContext(r.Context()))
-			jsonError(w, r, "Source pod lookup failed", http.StatusBadRequest)
+			// 502, not 400: the form was well-formed, the apiserver lookup
+			// behind it failed. Matches List pods/nodes, which answer an
+			// upstream discoverer failure the same way. The same-node check
+			// below stays 400: that one is a client-supplied contradiction.
+			jsonError(w, r, "Source pod lookup failed", http.StatusBadGateway)
 			return
 		}
 		resolvedDestIP, err = disc.LookupNodeInternalIP(r.Context(), dest)
 		if err != nil {
 			slog.Warn("Migration request rejected: destination node lookup failed", "source_pod", ns+"/"+pod, "dest_node", dest, "error", err, "request_id", requestIDFromContext(r.Context()))
-			jsonError(w, r, "Destination node lookup failed", http.StatusBadRequest)
+			jsonError(w, r, "Destination node lookup failed", http.StatusBadGateway)
 			return
 		}
 		if resolvedSrcNode == dest {

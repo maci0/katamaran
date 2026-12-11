@@ -388,7 +388,7 @@ var (
 // handleHealthz is a lightweight health check endpoint for Kubernetes probes.
 // Unlike /api/status, it avoids mutex acquisition and JSON serialization.
 func handleHealthz(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "text/plain")
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(probeOKBody)
@@ -398,7 +398,7 @@ func handleHealthz(w http.ResponseWriter, r *http.Request) {
 // /healthz liveness check, it verifies the dashboard can actually serve
 // migration requests by confirming the orchestrator is wired.
 func (a *App) handleReadyz(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "text/plain")
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	if a.draining.Load() {
 		w.WriteHeader(http.StatusServiceUnavailable)

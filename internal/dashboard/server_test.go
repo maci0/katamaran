@@ -1750,8 +1750,8 @@ func TestHandleHealthz(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %v", w.Code)
 	}
-	if ct := w.Header().Get("Content-Type"); ct != "text/plain" {
-		t.Fatalf("expected Content-Type: text/plain, got %q", ct)
+	if ct := w.Header().Get("Content-Type"); ct != "text/plain; charset=utf-8" {
+		t.Fatalf("expected Content-Type: text/plain; charset=utf-8, got %q", ct)
 	}
 	if body := w.Body.String(); body != "ok\n" {
 		t.Fatalf("expected body %q, got %q", "ok\n", body)
@@ -1769,8 +1769,8 @@ func TestHandleHealthz_HEAD(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200 for HEAD, got %v", w.Code)
 	}
-	if ct := w.Header().Get("Content-Type"); ct != "text/plain" {
-		t.Fatalf("expected Content-Type: text/plain, got %q", ct)
+	if ct := w.Header().Get("Content-Type"); ct != "text/plain; charset=utf-8" {
+		t.Fatalf("expected Content-Type: text/plain; charset=utf-8, got %q", ct)
 	}
 }
 
@@ -2519,8 +2519,8 @@ func TestHandleReadyz_WithScript(t *testing.T) {
 	if body := w.Body.String(); body != "ok\n" {
 		t.Fatalf("expected body %q, got %q", "ok\n", body)
 	}
-	if ct := w.Header().Get("Content-Type"); ct != "text/plain" {
-		t.Fatalf("Content-Type = %q, want %q", ct, "text/plain")
+	if ct := w.Header().Get("Content-Type"); ct != "text/plain; charset=utf-8" {
+		t.Fatalf("Content-Type = %q, want %q", ct, "text/plain; charset=utf-8")
 	}
 	if cc := w.Header().Get("Cache-Control"); cc != "no-store" {
 		t.Errorf("Cache-Control = %q, want %q", cc, "no-store")

@@ -73,20 +73,22 @@ func formFieldSet(keys ...string) map[string]struct{} {
 }
 
 // rejectUnknownPostFormFields applies the allowlist to the request body only.
+// A repeated field is rejected too: FormValue returns the first value, so a
+// client that sends dest_node twice would otherwise be answered as if the
+// second value had never been sent. Same contract as rejectQueryParams on
+// the GET endpoints.
 func rejectUnknownPostFormFields(w http.ResponseWriter, r *http.Request, allowed map[string]struct{}, logCtx string) bool {
-	return rejectUnknownFields(w, r, r.PostForm, allowed, logCtx)
+	return checkFields(w, r, r.PostForm, allowed, true, logCtx)
 }
 
 // rejectUnknownFormFields applies the allowlist to r.Form, the merge of the
 // request body and the query string. Endpoints documented to accept a
 // parameter in either place need this rather than rejectUnknownPostFormFields,
-// so a misspelled name is rejected whichever transport carried it.
+// so a misspelled name is rejected whichever transport carried it. A field
+// sent once in each place merges to two values, so the repeated check also
+// rejects a target supplied in both the query string and the body.
 func rejectUnknownFormFields(w http.ResponseWriter, r *http.Request, allowed map[string]struct{}, logCtx string) bool {
-	return rejectUnknownFields(w, r, r.Form, allowed, logCtx)
-}
-
-func rejectUnknownFields(w http.ResponseWriter, r *http.Request, fields map[string][]string, allowed map[string]struct{}, logCtx string) bool {
-	return checkFields(w, r, fields, allowed, false, logCtx)
+	return checkFields(w, r, r.Form, allowed, true, logCtx)
 }
 
 // rejectQueryParams applies the allowlist to the query string and rejects a
