@@ -39,6 +39,8 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -168,7 +170,15 @@ func runStart(logFn func(format string, args ...any)) error {
 	if err := os.MkdirAll(shimSocketDir, 0o755); err != nil {
 		return fmt.Errorf("mkdir socket dir: %w", err)
 	}
-	socketPath := filepath.Join(shimSocketDir, fmt.Sprintf("katamaran-%d-%d.sock", os.Getpid(), time.Now().UnixNano()))
+	// Random suffix, not the wall clock: a backward NTP step can repeat a
+	// UnixNano value (colliding with a live socket of the same pid after a
+	// pid wrap), and a monotonic-derived value is predictable to any local
+	// process probing for the control socket.
+	var nonce [8]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return fmt.Errorf("socket nonce: %w", err)
+	}
+	socketPath := filepath.Join(shimSocketDir, fmt.Sprintf("katamaran-%d-%s.sock", os.Getpid(), hex.EncodeToString(nonce[:])))
 	addr, err := net.ResolveUnixAddr("unix", socketPath)
 	if err != nil {
 		return fmt.Errorf("resolve unix addr: %w", err)

@@ -1458,19 +1458,24 @@ func (r *Reconciler) patchStatusUpdate(ctx context.Context, key types.Namespaced
 	if u.AutoDowntime {
 		status["autoDowntime"] = true
 	}
+	// Sub-second precision, matching the dashboard history stamps: the
+	// second-precision RFC3339 layout truncates, so a consumer recomputing
+	// the interval from the two stamps gets an answer up to a second away
+	// from the true elapsed time (a 200ms migration straddling a second
+	// boundary reads as 1s).
 	if u.Phase == orchestrator.PhaseSubmitted {
 		startedAt := u.When
 		if startedAt.IsZero() {
 			startedAt = r.clock()
 		}
-		status["startedAt"] = startedAt.UTC().Format(time.RFC3339)
+		status["startedAt"] = startedAt.UTC().Format(time.RFC3339Nano)
 	}
 	if u.Phase == orchestrator.PhaseSucceeded || u.Phase == orchestrator.PhaseFailed {
 		completedAt := u.When
 		if completedAt.IsZero() {
 			completedAt = r.clock()
 		}
-		status["completedAt"] = completedAt.UTC().Format(time.RFC3339)
+		status["completedAt"] = completedAt.UTC().Format(time.RFC3339Nano)
 	}
 	patch := map[string]any{"status": status}
 	patchBytes, err := json.Marshal(patch)

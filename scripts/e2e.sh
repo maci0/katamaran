@@ -820,7 +820,10 @@ EOF
     MIG_LOG=$(mktemp)
     {
         echo ">>> Watching Migration ${MIG_NAME} for terminal phase..."
-        deadline=$(( $(date +%s) + 600 ))
+        # Count elapsed seconds instead of comparing wall-clock epochs: an
+        # NTP step or manual clock change between polls would otherwise
+        # expire (or extend) the 600s budget instantly.
+        elapsed=0
         last=""
         while true; do
             phase=$(kubectl --context "${CTX}" get migration "${MIG_NAME}" -o jsonpath='{.status.phase}' 2>/dev/null || true)
@@ -831,13 +834,14 @@ EOF
             if [[ "${phase}" == "succeeded" || "${phase}" == "failed" ]]; then
                 break
             fi
-            if (( $(date +%s) > deadline )); then
+            if (( elapsed > 600 )); then
                 echo ">>> Migration ${MIG_NAME} did not reach terminal phase within 600s"
                 kubectl --context "${CTX}" get migration "${MIG_NAME}" -o yaml | tail -25
                 kubectl --context "${CTX}" -n kube-system logs deploy/katamaran-mgr --tail=40
                 exit 1
             fi
             sleep 2
+            elapsed=$((elapsed + 2))
         done
         echo ">>> Final Migration status:"
         kubectl --context "${CTX}" get migration "${MIG_NAME}" -o yaml | tail -15

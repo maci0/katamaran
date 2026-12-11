@@ -959,7 +959,7 @@ func TestReconciler_DispatchRetriesFailedStatusWrites(t *testing.T) {
 	phase, _, _ := unstructured.NestedString(got.Object, "status", "phase")
 	downtime, _, _ := unstructured.NestedInt64(got.Object, "status", "actualDowntimeMS")
 	completedAt, _, _ := unstructured.NestedString(got.Object, "status", "completedAt")
-	if phase != string(orchestrator.PhaseSucceeded) || downtime != 12 || completedAt != when.Format(time.RFC3339) {
+	if phase != string(orchestrator.PhaseSucceeded) || downtime != 12 || completedAt != when.Format(time.RFC3339Nano) {
 		t.Fatalf("persisted terminal status = %v", got.Object["status"])
 	}
 }
@@ -1611,6 +1611,47 @@ func TestRecover_DropsProgressEntry(t *testing.T) {
 	}
 }
 
+// Pinned regression: second-precision RFC3339 stamps made a consumer
+// recomputing the interval from startedAt/completedAt land up to a second
+// away from the true elapsed time (a 200ms migration straddling a second
+// boundary read as 1s). The stamps must carry sub-second precision, matching
+// the dashboard history contract.
+func TestPatchStatusUpdate_StampsCarrySubSecondPrecision(t *testing.T) {
+	t.Parallel()
+	cr := newMigrationCR("subsecond", []string{finalizerName}, false, nil)
+	rec, dyn, _ := newReconcilerWithCR(t, &fakeOrch{}, cr)
+	key := types.NamespacedName{Namespace: "default", Name: "subsecond"}
+	started := time.Date(2026, 3, 29, 0, 0, 0, 900000000, time.UTC)
+	completed := started.Add(200 * time.Millisecond)
+	if err := rec.patchStatusUpdate(context.Background(), key, orchestrator.StatusUpdate{
+		ID: "id-subsecond", Phase: orchestrator.PhaseSubmitted, When: started,
+	}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := rec.patchStatusUpdate(context.Background(), key, orchestrator.StatusUpdate{
+		ID: "id-subsecond", Phase: orchestrator.PhaseSucceeded, When: completed,
+	}, ""); err != nil {
+		t.Fatal(err)
+	}
+	got, err := dyn.Resource(MigrationGVR).Namespace(key.Namespace).Get(context.Background(), key.Name, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	startedAt, _, _ := unstructured.NestedString(got.Object, "status", "startedAt")
+	completedAt, _, _ := unstructured.NestedString(got.Object, "status", "completedAt")
+	s, err := time.Parse(time.RFC3339Nano, startedAt)
+	if err != nil {
+		t.Fatalf("startedAt %q is not RFC3339Nano: %v", startedAt, err)
+	}
+	c, err := time.Parse(time.RFC3339Nano, completedAt)
+	if err != nil {
+		t.Fatalf("completedAt %q is not RFC3339Nano: %v", completedAt, err)
+	}
+	if got := c.Sub(s).Milliseconds(); got != 200 {
+		t.Fatalf("completedAt-startedAt = %dms, want 200ms (second-precision stamps lose the sub-second remainder)", got)
+	}
+}
+
 func TestPatchStatusUpdate_PreservesEventTime(t *testing.T) {
 	for _, tc := range []struct {
 		phase orchestrator.StatusPhase
@@ -1668,7 +1709,7 @@ func TestPatchStatusUpdate_MissingEventTime(t *testing.T) {
 				t.Fatal(err)
 			}
 			stamp, _, _ := unstructured.NestedString(got.Object, "status", tc.field)
-			when, err := time.Parse(time.RFC3339, stamp)
+			when, err := time.Parse(time.RFC3339Nano, stamp)
 			if err != nil || when.Before(before) || when.After(after) {
 				t.Fatalf("%s = %q, want current time between %v and %v (parse error: %v)", tc.field, stamp, before, after, err)
 			}
