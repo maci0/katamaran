@@ -41,7 +41,7 @@ Network listeners, all cleartext except the webhook:
 - Dashboard HTTP on `--addr` (default `:8080`), `ReadHeaderTimeout` 5s
   (`httpReadHeaderTimeout` const, wired at
   `internal/dashboard/server.go:53`, `internal/dashboard/server.go:252`) and
-  `MaxHeaderBytes` 64 KiB (`internal/dashboard/server.go:66`).
+  `MaxHeaderBytes` 64 KiB (`internal/dashboard/server.go:66`, wired at `internal/dashboard/server.go:256`). Bodies are capped separately (`internal/dashboard/response.go:52`).
   `deploy/dashboard.yaml` defines no Service, so applying it alone does
   not publish the port. The separate opt-in `deploy/metrics-services.yaml`
   creates the cluster-wide ClusterIP `katamaran-dashboard-metrics` on
@@ -51,10 +51,10 @@ Network listeners, all cleartext except the webhook:
   `/metrics` (and `/healthz`/`/readyz`) are cluster-reachable once it is
   applied; `deploy/monitoring.yaml`'s
   recipe applies that file too. Neither `README.md`'s dashboard install
-  (`kubectl apply -f deploy/dashboard.yaml`, `README.md:736`) nor
+  (`kubectl apply -f deploy/dashboard.yaml`, `README.md:766`) nor
   `scripts/e2e.sh` applies it. Once applied, that port serves the whole
   unauthenticated UI and API, not only `/metrics` — the Deployment's own
-  comment now warns of this (`deploy/dashboard.yaml:194`) instead of
+  comment now warns of this (`deploy/dashboard.yaml:188`) instead of
   describing port-forward as the only admin path. The ServiceMonitors in
   `deploy/monitoring.yaml` are the objects that need a Prometheus
   Operator; the Services themselves apply on any cluster.
@@ -68,22 +68,26 @@ Network listeners, all cleartext except the webhook:
   the `pings` field of `GET /api/status`; there are no separate
   `/api/ping/results` or `/api/httpgen/results` endpoints. `/debug/vars`
   and `/debug/pprof/` are added only with `--enable-debug`
-  (`internal/dashboard/server.go:358`).
+  (`internal/dashboard/server.go:361`).
 - Controller debug HTTP on `--addr` (default `:8081`): `/healthz`, `/readyz`,
   `/metrics` always; `/debug/vars` only with `--enable-debug`
-  (`cmd/katamaran-mgr/debug.go:33`, `cmd/katamaran-mgr/debug.go:72`). The
+  (`cmd/katamaran-mgr/debug.go:33`, `cmd/katamaran-mgr/debug.go:120`). The
   manager has no `/debug/pprof/` route. The route table is `debugMux`
-  (`cmd/katamaran-mgr/debug.go:72`).
+  (`cmd/katamaran-mgr/debug.go:120`).
 - Admission webhook HTTPS on `--webhook-addr` (default `:9443`), self-signed,
-  `failurePolicy: Ignore` (`cmd/katamaran-mgr/webhook.go:172`,
-  `deploy/manager.yaml:281`).
+  `failurePolicy: Ignore` (`deploy/manager.yaml:281`; handler at `cmd/katamaran-mgr/webhook.go:137`, body cap at `cmd/katamaran-mgr/webhook.go:189`).
 - Factory gRPC over a Unix socket, default `/var/run/katamaran/factory.sock`,
-  mode `0600` (`cmd/katamaran-factory/main.go:186`,
-  `cmd/katamaran-factory/main.go:196`). RPCs: `Config`,
-  `GetBaseVM`, `Status`, `Quit` (`internal/factory/server.go:130`,
-  `internal/factory/server.go:178`, `internal/factory/server.go:225`,
-  `internal/factory/server.go:245`). The mode limits peers to the owning
-  UID; it does not authenticate a peer.
+  mode `0600` (`cmd/katamaran-factory/main.go:193`,
+  `cmd/katamaran-factory/main.go:202` (chmod after listen)). RPCs: `Config`,
+  `GetBaseVM`, `Status`, `Quit` (`internal/factory/server.go:155`,
+  `internal/factory/server.go:203`, `internal/factory/server.go:250`,
+  `internal/factory/server.go:270`). The mode limits peers to the owning
+  UID; it does not authenticate a peer. The socket is created by `Listen`
+  and only then chmodded `0600`
+  (`cmd/katamaran-factory/main.go:193`, `cmd/katamaran-factory/main.go:202`),
+  so between bind and chmod it briefly carries the process umask mode; a
+  same-UID peer needs no window, so this is a hardening note, not a
+  same-UID boundary.
 - Migration data plane, opened on the destination node: QEMU incoming
   migration on TCP 4444 and the NBD server on TCP 10809
   (`internal/migration/config.go:22`, `internal/migration/config.go:19`;
@@ -98,48 +102,53 @@ Network listeners, all cleartext except the webhook:
   `internal/migration/config.go:31`). `qmp-hotplug-disk`, the E2E-only tool
   copied to the test node by `scripts/e2e.sh`, takes a QMP socket path and a
   disk image path as positional arguments and hot-plugs the disk
-  (`cmd/qmp-hotplug-disk/main.go:18`, `internal/hotplug/hotplug.go:89`).
+  (`cmd/qmp-hotplug-disk/main.go:18`, `internal/hotplug/hotplug.go:88`).
   It is a local CLI for an operator already on the node, not a listener.
 - Adoption shim ttrpc listener, inherited from containerd over an FD named by
   the environment: `KATAMARAN_SHIM_LISTENER_FD`, `KATAMARAN_SHIM_SOCKET_PATH`
-  (`cmd/containerd-shim-katamaran-adopted-v2/main.go:275`).
+  (`cmd/containerd-shim-katamaran-adopted-v2/main.go:284`).
   Experimental, not a user CLI. Its `Create` also reads the pod-controlled
   OCI bundle `config.json` and extracts the `katamaran.io/adopted-sandbox-id`
   annotation from the decoded annotations map — `readAdoptedSandboxID`
-  (`cmd/containerd-shim-katamaran-adopted-v2/main.go:925`) and
-  `decodeAdoptedSandboxID` (`cmd/containerd-shim-katamaran-adopted-v2/main.go:945`);
+  (`cmd/containerd-shim-katamaran-adopted-v2/main.go:991`) and
+  `decodeAdoptedSandboxID` (`cmd/containerd-shim-katamaran-adopted-v2/main.go:1011`,
+  `internal/adopt/adopt.go:50`);
   the value is validated as a single safe path component before it is
-  joined into a cgroup path (`cmd/containerd-shim-katamaran-adopted-v2/main.go:469`).
+  joined into a cgroup path (`cmd/containerd-shim-katamaran-adopted-v2/main.go:515`).
   Anyone who can create a pod with `runtimeClassName=katamaran-adopted`
   controls that file, so the shim is a B5-adjacent trust boundary even
   though B3's webhook is meant to keep such pods to migrated VMs only.
 - Directory watcher over `/run/vc/vm/` reading `migration-meta.json`
-  (`cmd/katamaran-factory/main.go:142`, `internal/factory/watcher.go:67`).
+  (`cmd/katamaran-factory/main.go:141`, `internal/factory/watcher.go:67`).
   `Run` polls every 2s and `scan` (panic-recovered) walks sandbox
   subdirectories for a not-yet-processed `migration-meta.json`
   (`internal/factory/watcher.go:118`). A malformed entry advances the scan-
   error counter instead of killing the goroutine
-  (`internal/factory/watcher.go:86`).
+  (`internal/factory/watcher.go:89`).
   The file contents become the VM config the factory serves, so anything
-  that can write that directory on the node feeds the factory.
+  that can write that directory on the node feeds the factory. The watcher
+  reads the whole meta file with no size bound before parsing
+  (`internal/factory/watcher.go:153`), so a huge file there costs memory
+  every 2 s poll until it is fixed or removed. The contract type is
+  `internal/migrationmeta` (`internal/migrationmeta/migrationmeta.go:19`).
 
 Files and objects the processes read or write:
 
 - `migration-meta.json` plus `VMConfig` payloads, polled from `--watch-dir`
   (default `/run/vc/vm/`) by the factory watcher
-  (`cmd/katamaran-factory/main.go:214`).
+  (`cmd/katamaran-factory/main.go:142`).
 - The source pod log, scraped for the `KATAMARAN_CMDLINE_B64` marker and
-  replayed as QEMU arguments (`internal/migration/cmdlinefetch.go:156`).
+  replayed as QEMU arguments (`internal/migration/cmdlinefetch.go:177`).
 - The `Migration` CRD, `migrations.katamaran.io`, namespaced
   (`config/crd/migration.yaml:13`).
 - Host paths mounted by the migration Jobs: `/run/vc`, `/sys`,
   `/lib/modules`, `/tmp/katamaran-cmdlines`, and on the destination also
   `/dev/shm`, `/run/kata-containers/shared/sandboxes`, and `/opt/kata`
-  (`internal/orchestrator/templates/job-source.yaml:99`,
-  `internal/orchestrator/templates/job-dest.yaml:102`).
+  (`internal/orchestrator/templates/job-source.yaml:104`,
+  `internal/orchestrator/templates/job-dest.yaml:107`).
 - Host paths the DaemonSet writes: `/usr/local/bin` for three binaries,
   the Kata `configuration-qemu.toml`, and containerd's `config.toml` plus
-  `config.d` (`deploy/daemonset.yaml:74`, `deploy/daemonset.yaml:160`).
+  `config.d` (`deploy/daemonset.yaml:64`, `deploy/daemonset.yaml:196`).
 
 Secrets flow (where credentials enter, live, and leave):
 
@@ -161,7 +170,7 @@ Secrets flow (where credentials enter, live, and leave):
 - The webhook's TLS private key is generated in-process per leader
   start, never persisted, and leaves the process only as the
   `caBundle` the leader patches onto the `ValidatingWebhookConfiguration`
-  (`cmd/katamaran-mgr/webhook.go:46`, `cmd/katamaran-mgr/webhook.go:94`).
+  (`cmd/katamaran-mgr/webhook.go:47`, `cmd/katamaran-mgr/webhook.go:94`).
   There is no rotation except leader churn, and no other pod can
   present the leader's cert (T6).
 - `qmp-hotplug-disk` and the E2E scripts (`scripts/e2e.sh`,
@@ -181,10 +190,10 @@ Configuration and environment:
   (`internal/dashboard/server.go:162`). There is no `--kubeconfig` flag:
   in-cluster service-account credentials are tried first, then the
   default kubeconfig loading rules / `KUBECONFIG`
-  (`internal/dashboard/server.go:226`, `internal/orchestrator/native.go:111`).
+  (`internal/dashboard/server.go:226`, `internal/orchestrator/native.go:125`).
   `KATAMARAN_MIGRATION_IMAGE` (required), `KATAMARAN_ALLOWED_NAMESPACES`
   (`internal/dashboard/server.go:200`, `internal/dashboard/server.go:211`).
-  The shared `schema` / `-o` output-mode gate (`internal/clispec/clispec.go:184`)
+  The shared `schema` / `-o` output-mode gate (`internal/clispec/clispec.go:196`)
   only shapes CLI help/version output; it adds no listener and grants
   no authority.
 - Controller: `--kubeconfig`, `--addr`, `--webhook-addr`, `--enable-debug`,
@@ -193,12 +202,12 @@ Configuration and environment:
   `--disable-webhook`, `--log-format`, `--log-level`
   (`cmd/katamaran-mgr/main.go:134`); `KATAMARAN_MIGRATION_IMAGE`
   (required), `KATAMARAN_POD_WAIT_TIMEOUT`
-  (`cmd/katamaran-mgr/main.go:217`, `cmd/katamaran-mgr/main.go:368`).
+  (`cmd/katamaran-mgr/main.go:225`, `cmd/katamaran-mgr/main.go:395`).
   `--disable-webhook` skips the admission listener entirely (development
-  only, `cmd/katamaran-mgr/main.go:144`); with `failurePolicy: Ignore`
+  only, `cmd/katamaran-mgr/main.go:145`); with `failurePolicy: Ignore`
   that is indistinguishable at the apiserver from a dead webhook (T6).
   `--webhook-service` / `--webhook-namespace` only name the TLS SANs the
-  per-leader self-signed cert is minted for (`cmd/katamaran-mgr/webhook.go:46`).
+  per-leader self-signed cert is minted for (`cmd/katamaran-mgr/webhook.go:47`).
 - `katamaran` CLI: `--mode`, `--dest-ip`, `--vm-ip`, `--qmp`,
   `--replay-cmdline-from-pod`, `--tunnel-mode`, and the rest of the migration
   flags (`internal/katamaran/cli.go`). `KATAMARAN_MIGRATION_ID` overrides the
@@ -208,27 +217,27 @@ Configuration and environment:
 - In-cluster: `KUBERNETES_SERVICE_HOST` and `KUBERNETES_SERVICE_PORT` select
   the apiserver (`internal/migration/podresolve.go:426`); the port is
   range-checked before it is concatenated into a request URL
-  (`internal/migration/podresolve.go:438`).
+  (`internal/migration/podresolve.go:437`).
 - Shim: `KATAMARAN_SHIM_LISTENER_FD`, `KATAMARAN_SHIM_SOCKET_PATH`
-  (`cmd/containerd-shim-katamaran-adopted-v2/main.go:275`). The shim
+  (`cmd/containerd-shim-katamaran-adopted-v2/main.go:284`). The shim
   refuses to run without the listener-FD variable
-  (`cmd/containerd-shim-katamaran-adopted-v2/main.go:275`), so a bare
+  (`cmd/containerd-shim-katamaran-adopted-v2/main.go:284`), so a bare
   invocation is not a listener.
 
 Untrusted input:
 
 - HTTP request bodies, headers (`X-Request-Id`, `Origin`, `Referer`,
   `Sec-Fetch-Site`) and form fields on the dashboard
-  (`internal/dashboard/middleware.go:104`,
-  `internal/dashboard/middleware.go:169`,
-  `internal/dashboard/migrate.go:86`). Bodies are capped at 1 MiB
+  (`internal/dashboard/middleware.go:106`,
+  `internal/dashboard/middleware.go:195`,
+  `internal/dashboard/migrate.go:94`). Bodies are capped at 1 MiB
   (`internal/dashboard/response.go:52`).
 - `AdmissionReview` JSON from the apiserver, capped at 3 MiB
-  (`cmd/katamaran-mgr/webhook.go:174`).
-- QEMU JSON responses over the QMP socket (`internal/qmp/client.go:226`).
+  (`cmd/katamaran-mgr/webhook.go:173`).
+- QEMU JSON responses over the QMP socket (`internal/qmp/client.go:171`).
 - Source pod logs and `/proc/<pid>/cmdline` captured from another pod
-  (`internal/migration/cmdlinefetch.go:156`,
-  `internal/migration/destspawn.go:427`).
+  (`internal/migration/cmdlinefetch.go:177`,
+  `internal/migration/destspawn.go:417`).
 - `katamaran-orchestrator` reads one JSON `orchestrator.Request` from stdin
   and submits it (`cmd/katamaran-orchestrator/main.go:162`). It checks
   `orchestrator.Validate` and nothing else: no image allowlist, no
@@ -274,7 +283,7 @@ through `kubectl port-forward` narrows the caller set to whoever holds
 `pods/portforward` in `kube-system`; that narrowing is the
 `dashboard.yaml`-only install, not an extra step on top of a default
 Service. The earlier revision's "default install" wording inverted this:
-`README.md:732` and `scripts/e2e.sh` apply `dashboard.yaml` without the
+`README.md:766` and `scripts/e2e.sh` apply `dashboard.yaml` without the
 metrics Services, so T1's Critical rating is conditional on the opt-in
 Service, not on every install.
 
@@ -290,19 +299,19 @@ authorization review.
 **B3, apiserver to webhook.** The webhook is the only TLS listener, but it
 fails open (`deploy/manager.yaml:281`) and its certificate is generated in
 process and replaced on every leader election
-(`cmd/katamaran-mgr/webhook.go:46`). A caller who can port-forward the webhook
+(`cmd/katamaran-mgr/webhook.go:47`). A caller who can port-forward the webhook
 port presents an `AdmissionReview` the handler accepts, because the handler
 checks the body shape, not the peer
-(`cmd/katamaran-mgr/webhook.go:172`).
+(`cmd/katamaran-mgr/webhook.go:173`).
 
 **B4, orchestrator to Job.** Elevation is the boundary's purpose: the Job
 template hardcodes `privileged`, `hostPID`, and `hostNetwork`, and the image
 comes from the request subject to the single allowlist entry (T10). Tampering
 of the rendered manifest is constrained by `Validate`
-(`internal/orchestrator/validation.go:28`) and by the template being embedded
+(`internal/orchestrator/validation.go:91`) and by the template being embedded
 rather than fetched. Repudiation: Job creation is attributable only through
 apiserver audit logs; the dashboard attributes requests by `remote_addr`
-only, with no user identity (`internal/dashboard/middleware.go:104`).
+only, with no user identity (request-ID handling at `internal/dashboard/middleware.go:106`).
 
 **B9, Kubernetes user to the Migration CRD.** The CRD is namespaced
 (`config/crd/migration.yaml:13`), so RBAC can grant `create` on it to a
@@ -310,30 +319,26 @@ tenant in a single namespace, but the resulting action is cluster-wide.
 Elevation: the author does not choose a pod spec, only spec fields, but the
 controller renders the same `privileged: true`, `hostNetwork: true`,
 `hostPID: true` Job into `kube-system`
-(`internal/orchestrator/orchestrator.go:100`,
-`internal/orchestrator/templates/job-source.yaml:60`) using its own
+(`internal/orchestrator/orchestrator.go:106`, `internal/orchestrator/templates/job-source.yaml:47`) using its own
 cluster-wide ServiceAccount, and the Job mounts hostPaths `/run/vc`, `/sys`
-and `/lib/modules` (`internal/orchestrator/templates/job-source.yaml:106`,
-`internal/orchestrator/templates/job-source.yaml:110`,
-`internal/orchestrator/templates/job-source.yaml:114`).
+and `/lib/modules` (`internal/orchestrator/templates/job-source.yaml:104`, `internal/orchestrator/templates/job-source.yaml:106`, `internal/orchestrator/templates/job-dest.yaml:79`).
 Reaching a privileged, hostPID, host-network pod that mounts `/sys` and
 `/lib/modules` is equivalent to node compromise, so a CR author in namespace
 `team-a` gets node-root through a namespace-scoped grant. The repo narrows the
 blast radius in two places: pod references are pinned to the CR's own namespace
-(`internal/controller/reconciler.go:1130`,
-`internal/controller/reconciler.go:1138`) so the author cannot name a
+(`internal/controller/reconciler.go:1216`, `internal/controller/reconciler.go:1224`) so the author cannot name a
 pod in someone else's namespace, and `spec.image` must equal the operator's
-configured image (`internal/controller/reconciler.go:563`). Both leave the
+configured image (`internal/controller/reconciler.go:1180`, enforced at `internal/controller/reconciler.go:582`). Both leave the
 privileged Job itself in reach.
 
 Tampering within that grant: `spec.destNode` and `spec.destNodeSelector` place
 the privileged Job on a node the author picks, so an author can steer a
 hostPID pod onto a chosen node. `spec.tunnelMode` selects the encapsulation
-from a closed set (`internal/orchestrator/validation.go:89`) and
+from a closed set (`internal/orchestrator/validation.go:91`) and
 `spec.sourceCleanup` selects `none`, `delete` or `orphan`
-(`internal/orchestrator/validation.go:136`); `delete` removes the source pod
+(`internal/orchestrator/validation.go:137`); `delete` removes the source pod
 through the controller's cluster-wide `pods: delete`
-(`internal/controller/reconciler.go:732`), which is a workload-disruption
+(`internal/controller/reconciler.go:762`), which is a workload-disruption
 primitive for anyone holding only the CR grant. Denial of service: nothing
 limits how many Migrations a namespace may hold, so a CR author can queue
 privileged Jobs until the nodes are saturated.
@@ -350,7 +355,7 @@ operator intended, can run an image of its choosing as `privileged` with
 **B11, DaemonSet to host.** The init container rewrites
 `configuration-qemu.toml`, writes a containerd drop-in, appends to
 `config.toml`'s `imports`, and runs `systemctl restart containerd`
-(`deploy/daemonset.yaml:74`, `deploy/daemonset.yaml:188`). A tampered image
+(`deploy/daemonset.yaml:64`, `deploy/daemonset.yaml:196`). A tampered image
 gets host root without exploiting anything else (T11). The containerd drop-in
 is not removed on DaemonSet deletion (`deploy/daemonset.yaml:172`), so a
 removed install leaves containerd loading a shim that no longer exists.
@@ -359,9 +364,9 @@ removed install leaves containerd loading a shim that no longer exists.
 for any local process that can open the socket (mode `0600` still limits
 peers to the owning UID). `Quit` is the denial-of-service path (T12),
 `GetBaseVM` is the live-VM handover path, and `Config`
-(`internal/factory/server.go:130`) discloses the stored VM/agent config
+(`internal/factory/server.go:155`) discloses the stored VM/agent config
 without consuming the queue (T9). `Status`
-(`internal/factory/server.go:225`) discloses queued VM PIDs/CPU/memory.
+(`internal/factory/server.go:250`) discloses queued VM PIDs/CPU/memory.
 The same holds for the QMP socket: any process on the node that can open
 it controls the guest; the 4 MiB line cap and 1000-event buffer bound
 memory, not authority (`internal/qmp/client.go:51`,
@@ -369,27 +374,27 @@ memory, not authority (`internal/qmp/client.go:51`,
 `config.json` (see §1) is a second input at this boundary: a crafted
 sandbox-id that passed validation could make a root-running shim adopt
 and later signal an arbitrary QEMU on the node, which is why the
-single-component check at `cmd/containerd-shim-katamaran-adopted-v2/main.go:469`
+single-component check at `cmd/containerd-shim-katamaran-adopted-v2/main.go:515`
 is load-bearing.
 
 **B6, pod log to QEMU.** Tampering: a writer of the source pod log controls
 much of the argument vector the destination execs, but `transformCmdline`
-now sanitizes it (`internal/migration/destspawn.go:293`). The binary path is
+now sanitizes it (`internal/migration/destspawn.go:320`). The binary path is
 pinned to the configured absolute override or the bundled Kata QEMU, never
 the captured argv[0]
-(`internal/migration/destspawn.go:868`,
-`internal/migration/destspawn.go:872`); the nvdimm copy refuses symlinks
+(`internal/migration/destspawn.go:969`,
+`internal/migration/destspawn.go:840`); the nvdimm copy refuses symlinks
 (`O_NOFOLLOW`) and non-regular files
-(`internal/migration/destspawn.go:918`); and `sanitizeCapturedOptValue`
+(`internal/migration/destspawn.go:920`); and `sanitizeCapturedOptValue`
 drops `file=`/`path=`/`socket=`/`mem-path=` pairs whose host path is outside
 the Kata roots or dest sandbox dir (RAM under `/dev/shm` excepted for
 `mem-path=` only) and forces tap `script=`/`downscript=` to `no` — QEMU would
 otherwise exec them as shell on the dest host
-(`internal/migration/destspawn.go:128`,
-`internal/migration/destspawn.go:165`). Captured `-chardev file` backends,
+(`internal/migration/destspawn.go:99`,
+`internal/migration/destspawn.go:124`). Captured `-chardev file` backends,
 `-monitor`, `-pidfile`, non-Unix `-qmp` transports, and host-file options
 (`-kernel`/`-initrd`/`-bios`/…) outside the Kata roots are dropped
-(`internal/migration/destspawn.go:312`). This closes the arbitrary-exec,
+(`internal/migration/destspawn.go:317`). This closes the arbitrary-exec,
 arbitrary-host-file-open/write, tap-script-exec, and symlink-read variants
 of T7; what remains is attacker choice among QEMU flags that take no host
 path (device/model selection, guest-visible configuration), which still
@@ -411,7 +416,7 @@ with. This is tracked as a known gap in `docs/ROADMAP.md:43`.
 both workloads under `--enable-debug`; pprof (CPU profiling, goroutine
 and heap dumps) exists only on the dashboard, which registers it on the
 default mux (`internal/dashboard/server.go:361`). The controller's
-`debugMux` has no pprof route (`cmd/katamaran-mgr/debug.go:72`). Without
+`debugMux` has no pprof route (`cmd/katamaran-mgr/debug.go:120`). Without
 the flag both serve `/metrics` only, still unauthenticated (T8).
 
 Recurring classes: the repository's own history shows repeated hardening at
@@ -426,9 +431,9 @@ equivalent validation depth.
   reader on the node network path gets the guest's RAM and the blocks being
   mirrored (T4).
 - **Node root.** The migration Job is `privileged` with `hostPID` and
-  `hostNetwork` (`internal/orchestrator/templates/job-source.yaml:46`),
+  `hostNetwork` (`internal/orchestrator/templates/job-source.yaml:47`, `internal/orchestrator/templates/job-source.yaml:65`),
   and the DaemonSet init container is `privileged` with the host root mounted
-  (`deploy/daemonset.yaml:37`, `deploy/daemonset.yaml:296`). Either one is
+  (`deploy/daemonset.yaml:44`, `deploy/daemonset.yaml:215`). Either one is
   host compromise.
 - **Cluster credentials.** The controller's ClusterRole can create and delete
   Jobs and pods cluster-wide (`deploy/manager.yaml:38`). The dashboard's
@@ -436,18 +441,18 @@ equivalent validation depth.
   The Job's own ServiceAccount can read any pod and any pod log
   (`deploy/job-rbac.yaml:37`, `deploy/job-rbac.yaml:43`).
 - **Pod logs.** The destination Job reads the source pod's logs to recover
-  the QEMU command line (`internal/migration/cmdlinefetch.go:156`). Pod
+  the QEMU command line (`internal/migration/cmdlinefetch.go:177`). Pod
   logs commonly contain credentials, tokens and startup arguments, and the
   dest Job reads them.
 - **Workload placement.** `POST /api/migrate` and `spec.destNode` schedule
   privileged work on a caller-chosen node.
 - **Workload disruption.** `spec.sourceCleanup: delete` lets a caller tear
   down a running pod as the tail of a migration the caller started
-  (`internal/controller/reconciler.go:732`), and the dashboard's stop
+  (`internal/controller/reconciler.go:582`), and the dashboard's stop
   endpoints cancel the migration itself.
 - **VM adoption.** `Config` hands a caller the stored VM/agent config
-  (`internal/factory/server.go:130`); `GetBaseVM` hands a caller the
-  identity of a live migrated VM (`internal/factory/server.go:178`).
+  (`internal/factory/server.go:155`); `GetBaseVM` hands a caller the
+  identity of a live migrated VM (`internal/factory/server.go:203`).
 - **Cluster credentials in Jobs.** The `katamaran-source` token lives
   inside every privileged migration Job for its lifetime (see §1 secrets
   flow); a guest or Job-image compromise can steal a cluster-wide
@@ -464,39 +469,39 @@ or cluster-wide secret disclosure through pod logs.
 
 | Control | Covers | Where |
 |---|---|---|
-| `KATAMARAN_ALLOWED_NAMESPACES` allowlist, defaulting to all namespaces | Narrows T1's read and migrate scope when set | `internal/dashboard/authorization.go:34` |
-| Exact-match image allowlist from `KATAMARAN_MIGRATION_IMAGE` | T10, partially: one image, operator-chosen | `internal/dashboard/migrate.go:104`, `cmd/katamaran-mgr/main.go:198` |
-| Form field allowlist, boolean literal check, shell-metacharacter rejection, 1 MiB body cap | Stops injection into the rendered Job command | `internal/dashboard/migrate.go:86`, `internal/orchestrator/validation.go:206` |
-| Target screening: loopback, unspecified, link-local, multicast, and three pinned metadata addresses, re-checked in the dialer, redirects refused | The screened part of T3 only | `internal/dashboard/validation.go:55`, `internal/dashboard/loadgen.go:37`, `internal/dashboard/loadgen.go:308` |
-| CSRF check on `Origin`, `Referer`, and `Sec-Fetch-Site` | Browser cross-site requests; not non-browser callers | `internal/dashboard/middleware.go:168` |
+| `KATAMARAN_ALLOWED_NAMESPACES` allowlist, defaulting to all namespaces | Narrows T1's read and migrate scope when set | `internal/dashboard/authorization.go:60` |
+| Exact-match image allowlist from `KATAMARAN_MIGRATION_IMAGE` | T10, partially: one image, operator-chosen | `internal/dashboard/migrate.go:140`, `cmd/katamaran-mgr/main.go:225`, `internal/dashboard/server.go:206` (required at startup on both paths) |
+| Form field allowlist, boolean literal check, shell-metacharacter rejection, 1 MiB body cap | Stops injection into the rendered Job command | `internal/dashboard/migrate.go:94`, `internal/orchestrator/validation.go:31` |
+| Target screening: loopback, unspecified, link-local, multicast, and three pinned metadata addresses, re-checked in the dialer, redirects refused | The screened part of T3 only | `internal/dashboard/validation.go:50`, `internal/dashboard/loadgen.go:69`, `internal/dashboard/loadgen.go:308` |
+| CSRF check on `Origin`, `Referer`, and `Sec-Fetch-Site` | Browser cross-site requests; not non-browser callers | `internal/dashboard/middleware.go:195` |
 | Security headers and a same-origin CSP, with `'unsafe-inline'` because the page uses inline scripts | Browser confinement of the dashboard UI | `internal/dashboard/middleware.go:221` |
-| Cross-namespace pod reference rejection | Keeps B9 inside the CR's namespace | `internal/controller/reconciler.go:1130`, `internal/controller/reconciler.go:1138` |
+| Cross-namespace pod reference rejection | Keeps B9 inside the CR's namespace | `internal/controller/reconciler.go:1216`, `internal/controller/reconciler.go:1224` |
 | One-migration-per-source-pod guard, fail-closed when the Job list fails | Stops a second destructive copy of a live VM | `internal/orchestrator/inflight.go:57`, `internal/orchestrator/inflight.go:115` |
-| QEMU binary pinned (never captured argv[0]); nvdimm copy uses `O_NOFOLLOW` and requires a regular file; captured host paths allowlisted to Kata roots/dest sandbox dir (`/dev/shm` RAM exception for `mem-path=` only), tap `script=`/`downscript=` forced off, `-chardev file`/`-monitor`/`-pidfile`/non-Unix `-qmp` dropped | The arbitrary-exec, arbitrary-host-file, tap-script-exec, and symlink-read variants of T7; residual attacker choice among path-free QEMU flags remains | `internal/migration/destspawn.go:868`, `internal/migration/destspawn.go:918`, `internal/migration/destspawn.go:128`, `internal/migration/destspawn.go:165`, `internal/migration/destspawn.go:293` |
+| QEMU binary pinned (never captured argv[0]); nvdimm copy uses `O_NOFOLLOW` and requires a regular file; captured host paths allowlisted to Kata roots/dest sandbox dir (`/dev/shm` RAM exception for `mem-path=` only), tap `script=`/`downscript=` forced off, `-chardev file`/`-monitor`/`-pidfile`/non-Unix `-qmp` dropped | The arbitrary-exec, arbitrary-host-file, tap-script-exec, and symlink-read variants of T7; residual attacker choice among path-free QEMU flags remains | `internal/migration/destspawn.go:969`, `internal/migration/destspawn.go:920`, `internal/migration/destspawn.go:99`, `internal/migration/destspawn.go:124`, `internal/migration/destspawn.go:320` |
 | Pod-log scan caps: 8 MiB lines, 16 MiB total, 60 s stream | Bounds B6's read | `internal/migration/cmdlinefetch.go:22`, `internal/migration/cmdlinefetch.go:28`, `internal/migration/cmdlinefetch.go:43` |
-| Webhook body capped at 3 MiB | Bounds B3's read | `cmd/katamaran-mgr/webhook.go:174` |
-| Factory socket mode `0600` | Local-user separation for B5, nothing more | `cmd/katamaran-factory/main.go:196` |
+| Webhook body capped at 3 MiB | Bounds B3's read | `cmd/katamaran-mgr/webhook.go:189` |
+| Factory socket mode `0600` | Local-user separation for B5, nothing more | `cmd/katamaran-factory/main.go:202` (chmod after listen) |
 | QMP inbound caps: 4 MiB line, 1000 buffered async events, desync latch on oversize | Bounds a hostile/buggy QEMU's memory growth at B5; grants no authority | `internal/qmp/client.go:51`, `internal/qmp/client.go:45`, `internal/qmp/client.go:113` |
-| Adoption-shim sandbox-id validation: decoded annotations map only, single safe path component | Stops a pod-controlled OCI `config.json` from traversing out of the cgroup root and adopting/signalling an arbitrary QEMU (B5-adjacent) | `cmd/containerd-shim-katamaran-adopted-v2/main.go:945`, `cmd/containerd-shim-katamaran-adopted-v2/main.go:469` |
-| Leader election, 15 s lease | One reconciler, one webhook certificate publisher | `cmd/katamaran-mgr/main.go:326` |
+| Adoption-shim sandbox-id validation: decoded annotations map only, single safe path component | Stops a pod-controlled OCI `config.json` from traversing out of the cgroup root and adopting/signalling an arbitrary QEMU (B5-adjacent) | `cmd/containerd-shim-katamaran-adopted-v2/main.go:1011`, `cmd/containerd-shim-katamaran-adopted-v2/main.go:515` |
+| Leader election, 15 s lease | One reconciler, one webhook certificate publisher | `cmd/katamaran-mgr/main.go:336` |
 | Non-root, read-only root filesystem, dropped capabilities and `RuntimeDefault` seccomp on the manager and dashboard workloads | Containment of the control-plane processes, not of the Jobs | `deploy/manager.yaml:223`, `deploy/dashboard.yaml:151` |
-| Manifest hardening floor pinned by tests: every container carries resource requests/limits, `allowPrivilegeEscalation: false`, and a seccomp profile; long-running workloads carry liveness+readiness (or startup) probes; privileged and root-by-design containers are allowlisted by file+name; the DaemonSet factory runs as uid 1000 (node-setup chowns the socket dir) | Stops a manifest silently scheduling zero-resource, root-by-default, or probe-less; keeps the privileged set explicit. Pause containers (`scripts/manifests/pod-src.yaml`, `pod-dest.yaml`) are probe-exempt — no shell, no port, any probe always fails — keyed by file+name so a new unprobed container cannot hide | `internal/manifests/hardening_test.go:16`, `internal/manifests/hardening_test.go:124`, `deploy/daemonset.yaml:274` |
-| Panic recovery and per-request logging with a validated request ID | Bounds a handler crash to one request; attributes by address only | `internal/dashboard/middleware.go:146`, `internal/dashboard/middleware.go:83` |
+| Manifest hardening floor pinned by tests: every container carries resource requests/limits, `allowPrivilegeEscalation: false`, and a seccomp profile; long-running workloads carry liveness+readiness (or startup) probes; privileged and root-by-design containers are allowlisted by file+name; the DaemonSet factory runs as uid 1000 (node-setup chowns the socket dir) | Stops a manifest silently scheduling zero-resource, root-by-default, or probe-less; keeps the privileged set explicit. Pause containers (`scripts/manifests/pod-src.yaml`, `pod-dest.yaml`) are probe-exempt — no shell, no port, any probe always fails — keyed by file+name so a new unprobed container cannot hide | `internal/manifests/hardening_test.go:58`, `internal/manifests/hardening_test.go:165`, `deploy/daemonset.yaml:280` |
+| Panic recovery and per-request logging with a validated request ID | Bounds a handler crash to one request; attributes by address only | `internal/dashboard/middleware.go:173`, `internal/dashboard/middleware.go:106` |
 | Load-generator singleton: at most one run at a time, second start gets 409 | Bounds concurrent loadgen processes to one (T12); no duration bound | `internal/dashboard/loadgen.go:69` |
-| Fuzz targets on QMP parsing, cmdline and pod-ref parsing, orchestrator argument validation, dashboard form and target validation, the admission webhook handler, the orchestrator stdin parser, and the adoption shim's sandbox-id check | Regression net for the parsers at these boundaries; each has a `fuzz-long` entry (`Makefile:181`) | `internal/qmp/fuzz_test.go:17`, `internal/migration/parsers_fuzz_test.go:13`, `internal/orchestrator/fuzz_test.go:13`, `internal/dashboard/validation_fuzz_test.go:15`, `cmd/katamaran-mgr/webhook_test.go:129`, `cmd/katamaran-orchestrator/main_test.go:94`, `cmd/containerd-shim-katamaran-adopted-v2/main_test.go:50` |
+| Fuzz targets on QMP parsing, cmdline and pod-ref parsing, orchestrator argument validation, dashboard form and target validation, the admission webhook handler, the orchestrator stdin parser, and the adoption shim's sandbox-id check | Regression net for the parsers at these boundaries; each has a `fuzz-long` entry (`Makefile:181`) | `internal/qmp/fuzz_test.go:17`, `internal/migration/parsers_fuzz_test.go:13`, `internal/orchestrator/fuzz_test.go:13`, `internal/dashboard/validation_fuzz_test.go:15`, `cmd/katamaran-mgr/webhook_test.go:138`, `cmd/katamaran-orchestrator/main_test.go:94`, `cmd/containerd-shim-katamaran-adopted-v2/main_test.go:50` |
 
 The CSRF row is not authentication: requests with no Origin, Referer or
-`Sec-Fetch-Site` pass (`internal/dashboard/middleware.go:176`), which is every
+`Sec-Fetch-Site` pass (`internal/dashboard/middleware.go:202`), which is every
 non-browser client. The namespace row is opt-in and empty by default
 (`deploy/dashboard.yaml:129`), and it does nothing for the CRD path (T2).
 The cross-namespace row keeps a CR author inside their own namespace; it does
 not constrain which node the privileged Job lands on. The image row on the
 CRD path is a second copy, `authorizeImage`
-(`internal/controller/reconciler.go:978`), and the orchestrator and
+(`internal/controller/reconciler.go:1043` (resume path; dispatch at `internal/controller/reconciler.go:582`)), and the orchestrator and
 `deploy/migrate.sh` routes consult neither copy. CR fields that pick node
 placement, encapsulation and source teardown are closed enums
-(`internal/orchestrator/validation.go:89`,
-`internal/orchestrator/validation.go:136`).
+(`internal/orchestrator/validation.go:91`,
+`internal/orchestrator/validation.go:137`).
 
 Not mitigated, in the order the summary ranks them:
 
@@ -513,7 +518,7 @@ Not mitigated, in the order the summary ranks them:
 - **T7.** Path-free QEMU flag choice in the captured cmdline (see B6):
   host-path, tap-script, and arbitrary-binary variants are sanitized in
   `transformCmdline`, but device/model flags with no host path are not
-  allowlisted (`internal/migration/destspawn.go:291`).
+  allowlisted (`internal/migration/destspawn.go:320`).
 - **T8.** No authentication on the metrics listener and, under
   `--enable-debug`, the debug listeners. Debug is off by default; neither
   shipped Deployment sets the flag (`deploy/dashboard.yaml`,
@@ -542,26 +547,25 @@ environment variable (`deploy/dashboard.yaml:127`, `deploy/manager.yaml:175`).
   `internal/dashboard/loadgen.go:311`); `tryStartLoadgen` rejects a second
   concurrent run with 409 (`internal/dashboard/loadgen.go:69`), but the
   run's context is `context.WithCancel` with no deadline
-  (`internal/dashboard/loadgen.go:85`) and nothing authenticates the stop
+  (`internal/dashboard/loadgen.go:69`) and nothing authenticates the stop
   caller. One unauthenticated caller can therefore occupy the generator
   indefinitely, aimed at an in-cluster address the SSRF screening permits
   (T3 plus T12).
 - **A2, destructive actions through the dashboard.** `POST /api/migrate` with
   `source_cleanup=delete` or `orphan` ends in the controller deleting the
-  source pod (`internal/controller/reconciler.go:732`). Nothing in the
+  source pod (`internal/controller/reconciler.go:762`). Nothing in the
   dashboard confirms the pod identity beyond the namespace allowlist, so a
   caller who can reach the port can delete pods they could not otherwise
   touch.
 - **A3, workflow gaming of the dedup guard.** The one-migration-per-pod guard
   keys on labels that are dropped when the pod name exceeds 63 characters
-  (`internal/orchestrator/orchestrator.go:134`,
-  `internal/orchestrator/orchestrator.go:145`). A Migration whose source pod
+  (`internal/orchestrator/orchestrator.go:134`, `internal/orchestrator/orchestrator.go:145`). A Migration whose source pod
   name is longer than that gets no duplicate protection, so two Migrations
   for it both run to completion against one live VM. The CRD schema allows
   pod names up to 253 characters (`config/crd/migration.yaml:44`).
 - **A4, tenant quota bypass.** Migration Jobs land in `kube-system`
   regardless of the requesting namespace
-  (`internal/orchestrator/orchestrator.go:100`), so a namespace's resource
+  (`internal/orchestrator/orchestrator.go:106`), so a namespace's resource
   quota never sees them. The only bound is the controller's own admission,
   which fails open (T6).
 
@@ -571,24 +575,24 @@ The controls in section 4 hold only as far as their references say, and each
 one has a boundary it does not cross:
 
 - The CSRF checks do not authenticate. A request carrying none of `Origin`,
-  `Referer` or `Sec-Fetch-Site` is served (`internal/dashboard/middleware.go:176`),
+  `Referer` or `Sec-Fetch-Site` is served (`internal/dashboard/middleware.go:202`),
   so every non-browser caller is trusted once it can reach the port.
 - The namespace allowlist is empty unless an operator sets it
   (`deploy/dashboard.yaml:129`). Empty means every namespace
-  (`internal/dashboard/authorization.go:22`).
+  (`internal/dashboard/authorization.go:36`).
 - The image allowlist is an environment variable on two Deployments
-  (`deploy/dashboard.yaml:124`, `deploy/manager.yaml:164`). It is not a
+  (`deploy/dashboard.yaml:124`, `deploy/manager.yaml:171`). It is not a
   signature check, and the two CLI routes do not consult it at all.
 - Namespace containment on the CRD path is enforced by the controller
-  (`internal/controller/reconciler.go:1013`), not by RBAC. The repository
+  (`internal/controller/reconciler.go:1216`), not by RBAC. The repository
   ships no Role granting `create` on `migrations`, so who holds that grant
   in a real cluster is a cluster-admin decision this repository does not
   record.
 - Node routing and pod selection are validated only for syntax and
-  distinctness (`internal/orchestrator/validation.go:28`); whether the caller
+  distinctness (`internal/orchestrator/validation.go:31`); whether the caller
   is entitled to move a given pod is not decided anywhere in this repository.
 - The factory socket mode keeps other UIDs out
-  (`cmd/katamaran-factory/main.go:196`) and says nothing about a process
+  (`cmd/katamaran-factory/main.go:202` (chmod after listen)) and says nothing about a process
   running as the factory's own UID.
 - `failurePolicy: Ignore` (`deploy/manager.yaml:281`) means every
   admission-time control is best-effort.
@@ -599,7 +603,7 @@ This document drifts. An earlier revision cited mitigations and line
 numbers the code has since outgrown, and described the destination as
 executing an attacker-chosen binary with an unsanitized argument vector,
 which `internal/migration/destspawn.go` no longer does (see B6). The
-2026-12-11 pass re-verified every `file:line` reference against the
+2026-12-11 passes re-verified every `file:line` reference against the
 tree and corrected those that had drifted (webhook `failurePolicy`,
 CRD namespace pin, pod-log scan caps, load-generator and dedup-guard
 locations, image-pull-policy lines); re-verify rather than trusting them.
@@ -621,7 +625,7 @@ own stdout — none is tamper-evident.
 
 Audit trail: the dashboard logs each request with method, path, status, and a
 client-supplied `X-Request-Id` that is validated before use
-(`internal/dashboard/middleware.go:104`, `internal/dashboard/middleware.go:83`).
+(`internal/dashboard/middleware.go:106`, `internal/dashboard/middleware.go:83`).
 The controller logs admission decisions and migration phase changes. Neither
 is a tamper-evident audit log, and neither attributes a dashboard action to a
 person, because the dashboard has no user identity.
