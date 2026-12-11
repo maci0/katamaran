@@ -75,8 +75,7 @@ cat /sys/module/kvm_amd/parameters/nested            # 1 (AMD)
 ```bash
 git clone https://github.com/maci0/katamaran.git
 cd katamaran
-GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=https://proxy.golang.org,direct GOSUMDB=sum.golang.org GOPRIVATE=off GOTOOLCHAIN=local go mod download   # populate the module cache once: builds are GOPROXY=off and never fetch (pinned env mirrors the Makefile/CI fetch pins; the bare form can edit go.mod/go.sum)
-make doctor       # optional preflight: lists every missing/mismatched pinned tool at once
+make setup        # warm module cache once (pinned fetch env; builds are GOPROXY=off and never fetch), then doctor
 make              # builds all binaries into bin/ (pinned Go: see GO_PIN in the Makefile)
 ./bin/katamaran --help
 ```

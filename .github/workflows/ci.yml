@@ -256,7 +256,7 @@ jobs:
   # scheduled event only: on push/PR this job would add ~15 min of serial
   # fuzz wall time to the critical chain for a fault class the seeds already
   # cover per-push. `make -j4 fuzz-long` runs four targets at a time, so the
-  # 37 x 30s budget finishes in ~5 min wall instead of ~18. A failure here
+  # 40 x 30s budget finishes in ~5 min wall instead of ~18. A failure here
   # saves the crasher to testdata/fuzz/ in the job workspace; the run log
   # names the target and the saved input path, and the daily failure is the
   # notification (GitHub emails the workflow owner on scheduled failures).

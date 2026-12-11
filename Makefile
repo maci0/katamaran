@@ -1,4 +1,4 @@
-.PHONY: all build $(BUILD_TARGETS) check check-node check-race check-go doctor test test-pkg smoke fuzz fuzz-long repro-check image dashboard mgr factory clean vet fmt cross-check vuln lint-shell lint-js lint-yaml check-shellcheck check-yamllint check-biome help
+.PHONY: all build $(BUILD_TARGETS) check check-node check-race check-go doctor setup test test-pkg smoke fuzz fuzz-long repro-check image dashboard mgr factory clean vet fmt cross-check vuln lint-shell lint-js lint-yaml check-shellcheck check-yamllint check-biome help
 
 # GOTOOLCHAIN=local pins local builds to the installed compiler (go.mod's
 # `go` directive fails loud below the required version), matching the
@@ -30,8 +30,10 @@ export GOFIPS140 :=
 # `go mod verify` (check) or a future unpinned recipe would otherwise
 # fetch modules from an ambient GOPROXY/GOPRIVATE (GOPRIVATE also
 # bypasses sumdb) instead of failing offline from the warm cache.
-# Exporting off matches build-%; `go mod download` (the documented
-# cache warmer) runs by hand outside make, where defaults apply.
+# Exporting off matches build-%; `make setup` (the documented cache
+# warmer) pins the fetch literals per-command instead of inheriting
+# ambient GOPROXY/GOPRIVATE, so a fresh clone warms the cache exactly
+# as CI's verify step fetches it.
 export GOPROXY := off
 export GOSUMDB := off
 export GOPRIVATE := off
@@ -128,7 +130,7 @@ build: build-katamaran
 build-%: check-go
 	@LC_ALL=C TZ=UTC GOFLAGS= GOTOOLCHAIN=local GOENV=off GOWORK=off GOPROXY=off GOSUMDB=off GOEXPERIMENT= GOROOT= GO111MODULE= GOFIPS140= GOOS= GOARCH=$(GOARCH) GOAMD64=v1 GOARM64=v8.0 CGO_ENABLED=0 go build -trimpath -buildvcs=false -mod=readonly -ldflags "$(LDFLAGS) -B none -buildid=" -o "bin/$*" "./cmd/$*/" || { \
 		printf 'build failed; on a fresh clone the module cache may be empty (GOPROXY=off above never fetches):\n' >&2; \
-		printf '  go mod download   # populate the cache, then re-run make\n' >&2; \
+		printf '  make setup        # populate the cache (pinned fetch env), then re-run make\n' >&2; \
 		printf '  make doctor       # check every pinned tool/toolchain version at once\n' >&2; \
 		exit 1; }
 
@@ -137,7 +139,7 @@ build-%: check-go
 # even when packages live outside cmd/ and internal/.
 # -stdversion=true is default-on but pinned explicitly so a future vet
 # default change cannot silently narrow the gate; verified clean.
-vet:
+vet: check-go
 	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go vet -composites.whitelist=false -stdversion=true ./...
 	@set -e; files=$$(git ls-files '*.go'); \
 	if [ -z "$$files" ]; then \
@@ -149,7 +151,7 @@ vet:
 # in place with the same gofmt -s vet enforces. `make vet` still only
 # reports; this target is the documented way to apply the fix instead of
 # re-deriving the file list by hand.
-fmt:
+fmt: check-go
 	@set -e; files=$$(git ls-files '*.go'); \
 	if [ -z "$$files" ]; then \
 		printf 'git ls-files returned no .go files; run from a git checkout\n' >&2; exit 1; fi; \
@@ -293,13 +295,23 @@ doctor:
 	if [ -n "$$modcache" ] && [ -d "$$modcache/k8s.io" ]; then \
 		printf 'ok      module cache populated (%s)\n' "$$modcache"; \
 	else \
-		printf 'note    cold module cache (%s): run `go mod download` once (builds are GOPROXY=off and never fetch)\n' "$$modcache"; \
+		printf 'note    cold module cache (%s): run `make setup` once (builds are GOPROXY=off and never fetch)\n' "$$modcache"; \
 	fi; \
 	if [ $$status -ne 0 ]; then \
 		printf 'doctor: missing prerequisite(s) above; fix them, then re-run `make doctor` (see docs/TESTING.md)\n' >&2; \
 		exit 1; \
 	fi; \
 	printf 'doctor: all prerequisites present\n'
+
+# One-command bootstrap for a fresh clone: warm the module cache with
+# the pinned fetch env (mirrors CI verify / Dockerfile `go mod download`),
+# then `make check` works offline (builds/tests are GOPROXY=off). Wraps
+# the fetch only: installs no pinned tools (node/biome/yamllint/shellcheck
+# stay on PATH; `make doctor` names each missing one). `make check` does
+# not call this: the gate must fail loud on a cold cache, not fetch.
+setup: check-go
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=https://proxy.golang.org,direct GOSUMDB=sum.golang.org GOPRIVATE=off GOTOOLCHAIN=local go mod download
+	@$(MAKE) -s doctor
 
 # Build every binary twice from the same tree and diff the results. Two
 # builds of the same source must be byte-identical; a diff means the build
@@ -363,7 +375,7 @@ repro-check:
 # The Node harness glob must match at least one file: an unmatched
 # literal glob runs zero tests and node exits 0, so a renamed harness
 # would pass green having run nothing (same rationale as fuzz seeds).
-test: check-node check-race
+test: check-go check-node check-race
 	@set -e; \
 	if GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./... -count=1 -timeout 120s -race -v > .gate-test.log 2>&1; then rc=0; else rc=1; fi; \
 	cat .gate-test.log; \
@@ -389,7 +401,7 @@ test: check-node check-race
 # count): capture to a log, grep for a RUN line, and fail naming TEST=
 # when the count is zero. PKG= without ./ (e.g. internal/qmp) also fails
 # go's own resolution loudly today; the usage line shows the ./ form.
-test-pkg: check-race
+test-pkg: check-go check-race
 	@test -n "$(PKG)" || { printf 'usage: make test-pkg PKG=./internal/<pkg>/ [TEST=<regex>]\n' >&2; exit 1; }
 	@set -e; \
 	if GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test $(PKG) $(if $(TEST),-run '$(TEST)') -race -count=1 -timeout 120s -v > .gate-test-pkg.log 2>&1; then rc=0; else rc=1; fi; \
@@ -465,20 +477,22 @@ vuln:
 # output hid a broken rebuild behind a green smoke run): show output and
 # say so, but stay best-effort so a rebuild hiccup a passing smoke run
 # already proved impossible to attribute to the tree does not fail it.
-smoke:
+smoke: check-go
 	./scripts/test.sh
 	@$(MAKE) -s build-katamaran || printf 'smoke: warning: rebuilding bin/katamaran after smoke failed (bin/katamaran may be stale; `make build-katamaran` shows the error)\n' >&2
 
 # Cross-build + vet the dev-host targets CI checks (darwin/windows): the
 # runtime is Linux-only, but a unix syscall leaking into shared code would
 # break the darwin dev loop in silence. Mirrors the cross-build job in
-# .github/workflows/ci.yml exactly; build output goes to the build cache,
-# never bin/, so it cannot clobber the Linux binaries.
+# .github/workflows/ci.yml exactly (fetch literals and GOROOT=/GO111MODULE=/
+# GOFIPS140= included, so an ambient GO111MODULE=off or other-Go GOROOT
+# cannot make local cross-check pass where CI fails); build output goes
+# to the build cache, never bin/, so it cannot clobber the Linux binaries.
 cross-check: check-go
 	@set -e; \
 	for target in darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do \
 		printf 'cross-check: %s build\n' "$$target"; \
-		GOOS="$${target%%/*}" GOARCH="$${target##*/}" CGO_ENABLED=0 GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local GOROOT= GO111MODULE= GOFIPS140= go build ./cmd/... ./internal/...; \
+		GOOS="$${target%%/*}" GOARCH="$${target##*/}" CGO_ENABLED=0 GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local GOROOT= GO111MODULE= GOFIPS140= go build -mod=readonly ./cmd/... ./internal/...; \
 		printf 'cross-check: %s vet\n' "$$target"; \
 		GOOS="$${target%%/*}" GOARCH="$${target##*/}" CGO_ENABLED=0 GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local GOROOT= GO111MODULE= GOFIPS140= go vet -composites.whitelist=false -stdversion=true ./...; \
 	done
@@ -490,7 +504,7 @@ cross-check: check-go
 # per-push corpus (TestFuzzLongRunsOnSchedule pins the count in CI).
 # The count greps every seed line (--- PASS: Fuzz.../seed#N), not only
 # targets, so it grows with the corpus; zero means nothing ran.
-fuzz:
+fuzz: check-go
 	@set -e; \
 	if GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./... -run "^Fuzz" -count=1 -v > .gate-fuzz.log 2>&1; then rc=0; else rc=1; fi; \
 	cat .gate-fuzz.log; \
@@ -677,6 +691,7 @@ help:
 	@echo "  build-<name>        Build bin/<name> from cmd/<name> (one of: $(BINARIES))"
 	@echo "  check               Verify modules, run local checks, build all binaries"
 	@echo "  doctor              Preflight: report every missing/mismatched pinned tool at once (fresh clones)"
+	@echo "  setup               Warm module cache (pinned fetch env), then doctor (fresh clones)"
 	@echo "  repro-check         Build everything twice and diff the binaries"
 	@echo "  test                Run unit tests with race detector"
 	@echo "  test-pkg            Run one package: make test-pkg PKG=./internal/qmp/ [TEST=<regex>]"

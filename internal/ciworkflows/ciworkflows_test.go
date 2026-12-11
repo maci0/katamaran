@@ -1155,7 +1155,8 @@ func TestCrossCheckMirrorsCI(t *testing.T) {
 	for _, want := range []string{
 		"for target in " + targets,
 		"CGO_ENABLED=0",
-		"go build ./cmd/... ./internal/...",
+		"go build -mod=readonly ./cmd/... ./internal/...",
+		"GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local GOROOT= GO111MODULE= GOFIPS140=",
 		"go vet -composites.whitelist=false -stdversion=true ./...",
 		"GOROOT= GO111MODULE= GOFIPS140=",
 		"gofmt -s -w",
@@ -1163,6 +1164,41 @@ func TestCrossCheckMirrorsCI(t *testing.T) {
 	} {
 		if !strings.Contains(makefile, want) {
 			t.Errorf("Makefile local loop must contain %q (cross-check/fmt/doctor must mirror CI)", want)
+		}
+	}
+}
+
+// TestContributorLoopPinsCompiler pins the fresh-clone loop: every
+// Go-running local target must depend on check-go, or `make test-pkg`
+// passes green on go.mod's floor while `make check` and CI require
+// GO_PIN exactly. `make setup` must warm the cache with the pinned
+// fetch env (bare `go mod download` inherits ambient GOPROXY) and must
+// not be folded into `make check`. Smoke's rebuild must not swallow
+// failure (`|| true` left a missing bin/katamaran silent).
+func TestContributorLoopPinsCompiler(t *testing.T) {
+	makefile := readRepoFile(t, "Makefile")
+	for _, want := range []string{
+		"vet: check-go",
+		"fmt: check-go",
+		"test: check-go check-node check-race",
+		"test-pkg: check-go check-race",
+		"smoke: check-go",
+		"fuzz: check-go",
+		"setup: check-go",
+		"GOPROXY=https://proxy.golang.org,direct GOSUMDB=sum.golang.org GOPRIVATE=off GOTOOLCHAIN=local go mod download",
+		"make setup",
+	} {
+		if !strings.Contains(makefile, want) {
+			t.Errorf("Makefile contributor loop must contain %q", want)
+		}
+	}
+	if strings.Contains(makefile, "build-katamaran >/dev/null 2>&1 || true") {
+		t.Error("Makefile smoke: post-test rebuild failure must fail loud, not silent")
+	}
+	for _, rel := range []string{"README.md", "CONTRIBUTING.md", "docs/TESTING.md"} {
+		body := readRepoFile(t, rel)
+		if !strings.Contains(body, "make setup") {
+			t.Errorf("%s: fresh-clone docs must name `make setup`", rel)
 		}
 	}
 }

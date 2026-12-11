@@ -83,8 +83,7 @@ From a fresh clone, run:
 ```bash
 git clone https://github.com/maci0/katamaran.git
 cd katamaran
-GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=https://proxy.golang.org,direct GOSUMDB=sum.golang.org GOPRIVATE=off GOTOOLCHAIN=local go mod download   # populate the module cache once: builds are GOPROXY=off and never fetch; pinned literals mirror the Makefile/CI fetch env
-make doctor       # optional preflight: lists every missing/mismatched pinned tool at once
+make setup       # warm module cache (pinned fetch env, mirrors Makefile/CI), then doctor: every missing/mismatched pinned tool at once
 make check
 ```
 
