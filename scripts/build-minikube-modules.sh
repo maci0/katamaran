@@ -215,7 +215,9 @@ RUN make defconfig && \\
     ./utils/config --set-str BR2_PACKAGE_BUSYBOX "" && \\
     make olddefconfig
 
-RUN make toolchain -j\$(nproc) > /tmp/toolchain-build.log 2>&1 && tail -5 /tmp/toolchain-build.log && \\
+RUN make toolchain -j\$(nproc) > /tmp/toolchain-build.log 2>&1; \\
+    rc=\$?; tail -5 /tmp/toolchain-build.log; \\
+    test \$rc -eq 0 && \\
     ls output/host/bin/${TUPLE}-gcc && \\
     output/host/bin/${TUPLE}-gcc --version | head -1
 
@@ -281,9 +283,13 @@ ENV ARCH=${KERNEL_ARCH}
 RUN make ARCH=${KERNEL_ARCH} CROSS_COMPILE=\${CROSS_COMPILE} olddefconfig
 RUN make ARCH=${KERNEL_ARCH} CROSS_COMPILE=\${CROSS_COMPILE} -j\$(nproc) modules_prepare
 
-# Build requested modules in-tree.
+# Build requested modules in-tree. Log to a file and check the exit
+# code explicitly: Docker RUN uses /bin/sh without pipefail, so
+# piping make into tail would pass on tail's exit status and hide a
+# failed module build behind a green layer.
 RUN make ARCH=${KERNEL_ARCH} CROSS_COMPILE=\${CROSS_COMPILE} KBUILD_MODPOST_WARN=1 \\
-    -j\$(nproc) ${MAKE_TARGETS} > /tmp/module-build.log 2>&1 && tail -20 /tmp/module-build.log
+        -j\$(nproc) ${MAKE_TARGETS} > /tmp/modules-build.log 2>&1; \\
+    rc=\$?; tail -20 /tmp/modules-build.log; test \$rc -eq 0
 
 # Collect built modules into /out for easy extraction.
 RUN mkdir -p /out && \\
