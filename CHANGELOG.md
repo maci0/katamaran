@@ -42,6 +42,10 @@ workflow refuses to publish a tag that has no section below.
   to the source/dest binaries). The Migration CRD has no `logLevel` field
   (`config/crd/migration.yaml` predates it), so `spec.logLevel: warning`
   was never a supported CRD spelling.
+- The Migration CR `status` gains `sourcePodUID` (metadata.uid of the
+  source pod as observed at dispatch). Recovery replays source cleanup
+  against exactly that pod incarnation; a same-named replacement pod is
+  left alone. It is controller-written, like the rest of `status`.
 
 ### Breaking changes
 
@@ -53,6 +57,14 @@ workflow refuses to publish a tag that has no section below.
   `spec.multifdChannels: 0`) for the previous single-connection behavior.
   Existing Jobs render the new default on their next migration; no stored data
   needs migration.
+- An omitted downtime limit now defaults to 25ms on the entry points that
+  previously forwarded 0: dashboard `POST /api/migrate` with no `downtime`
+  field, and direct `RunSource` callers with `DowntimeLimitMS: 0`. Both now
+  share `migcontract.DefaultDowntimeMS` (25) with the `katamaran --downtime`
+  CLI default and the Migration CRD's `spec.downtimeMS` default, which did
+  not change. QEMU treats downtime-limit 0 as unbounded, so an omitted
+  value previously paused the guest with no cutover trigger on those paths;
+  explicitly configured values are unaffected.
 - The dashboard fails fast on a misconfigured `KATAMARAN_ALLOWED_NAMESPACES`:
   a value that names no namespace (e.g. only commas/spaces) or contains a
   malformed namespace now exits with an error at startup instead of silently

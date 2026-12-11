@@ -146,9 +146,9 @@ func TestUnreleasedBreakingChangesPresent(t *testing.T) {
 	if breaking == "" {
 		t.Fatal("CHANGELOG.md [Unreleased] has no Breaking changes subsection; pre-1.0 contract requires listing breaking changes there")
 	}
-	for _, want := range []string{"multifd", "KATAMARAN_ALLOWED_NAMESPACES"} {
+	for _, want := range []string{"multifd", "KATAMARAN_ALLOWED_NAMESPACES", "DefaultDowntimeMS"} {
 		if !strings.Contains(breaking, want) {
-			t.Errorf("[Unreleased] Breaking changes does not mention %q; see migcontract.DefaultMultifdChannels and newNamespaceScope", want)
+			t.Errorf("[Unreleased] Breaking changes does not mention %q; see migcontract.DefaultMultifdChannels, newNamespaceScope, and migcontract.DefaultDowntimeMS", want)
 		}
 	}
 }
@@ -174,5 +174,31 @@ func TestUnreleasedLogKeysMatchSetupLogger(t *testing.T) {
 	}
 	if strings.Contains(unreleased, "text mode keeps") {
 		t.Error("CHANGELOG.md claims text mode keeps old keys; SetupLogger canonicalAttrs renames both handlers")
+	}
+}
+
+// TestUnreleasedAnnouncesCurrentReleaseSurfaces pins two more entries a
+// consumer needs before the next minor: the new status.sourcePodUID field
+// the closed status schema now declares, and the PrometheusRule the
+// monitoring install gains. The pins keep both discoverable until
+// released under a numbered heading.
+func TestUnreleasedAnnouncesCurrentReleaseSurfaces(t *testing.T) {
+	t.Parallel()
+	root := repoRoot(t)
+	changelog, err := os.ReadFile(filepath.Join(root, "CHANGELOG.md"))
+	if err != nil {
+		t.Fatalf("read CHANGELOG.md: %v", err)
+	}
+	released := regexp.MustCompile(`(?m)^## \[(\d+\.\d+\.\d+)\]`).FindStringSubmatch(string(changelog))
+	section := sectionAfter(string(changelog), "## [Unreleased]")
+	if released != nil {
+		if rel := sectionAfter(string(changelog), "## ["+released[1]+"]"); strings.Contains(rel, "sourcePodUID") && strings.Contains(rel, "PrometheusRule") {
+			return
+		}
+	}
+	for _, want := range []string{"sourcePodUID", "PrometheusRule"} {
+		if !strings.Contains(section, want) {
+			t.Errorf("[Unreleased] does not mention %q; see config/crd/migration.yaml status and deploy/monitoring.yaml", want)
+		}
 	}
 }
