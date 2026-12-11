@@ -211,6 +211,47 @@ func TestUnreleasedDocumentsStagedValidations(t *testing.T) {
 	}
 }
 
+// TestUnreleasedDepVersionsMatchGoMod pins Unreleased dep claims to go.mod.
+func TestUnreleasedDepVersionsMatchGoMod(t *testing.T) {
+	t.Parallel()
+	root := repoRoot(t)
+	changelog, err := os.ReadFile(filepath.Join(root, "CHANGELOG.md"))
+	if err != nil {
+		t.Fatalf("read CHANGELOG.md: %v", err)
+	}
+	gomod, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	if err != nil {
+		t.Fatalf("read go.mod: %v", err)
+	}
+	released := regexp.MustCompile(`(?m)^## \[(\d+\.\d+\.\d+)\]`).FindStringSubmatch(string(changelog))
+	section := sectionAfter(string(changelog), "## [Unreleased]")
+	if released != nil && strings.Contains(sectionAfter(string(changelog), "## ["+released[1]+"]"), "golang.org/x/net") {
+		return
+	}
+	for _, mod := range []string{"golang.org/x/net", "golang.org/x/term", "golang.org/x/sys", "golang.org/x/text", "k8s.io/api", "k8s.io/client-go"} {
+		m := regexp.MustCompile(regexp.QuoteMeta(mod) + `\s+(v[0-9][^\s)]*)`).FindSubmatch(gomod)
+		if m == nil {
+			continue
+		}
+		want := string(m[1])
+		found := false
+		for _, line := range strings.Split(section, "\n") {
+			if strings.Contains(line, mod) && strings.Contains(line, want) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("[Unreleased] does not name %s %s from go.mod on a line with the module", mod, want)
+		}
+	}
+	if breaking := sectionAfter(section, "### Breaking changes"); breaking != "" {
+		if strings.Contains(breaking, "apiserver unavailable:") {
+			t.Error("Unreleased documents per-cause readyz messages as wire messages; code sends generic not ready")
+		}
+	}
+}
+
 // TestUnreleasedAnnouncesCurrentReleaseSurfaces pins two more entries a
 // consumer needs before the next minor: the new status.sourcePodUID field
 // the closed status schema now declares, and the PrometheusRule the

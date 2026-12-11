@@ -129,12 +129,13 @@ workflow refuses to publish a tag that has no section below.
   clients parsing the plain-text body must switch to the envelope.
   Likewise the factory gRPC `Status`/`Config` report `Unavailable` after
   shutdown instead of a live-looking queue/config.
-- Dashboard `/readyz` failures now return the same JSON
-  `{"error": ...}` envelope (`application/json`, `no-store`) as the mgr
-  debug listener's `/readyz` and every other dashboard error, instead of
-  a `text/plain` body; the per-cause message (`orchestrator not wired` /
-  `apiserver unavailable`) also drops the raw
-  apiserver error text from the wire (it stays in the log). Status codes
+- Dashboard `/readyz` failures now return one generic JSON
+  `{"error":"not ready"}` envelope (`application/json`, `no-store`)
+  as the mgr debug listener's `/readyz` and every other dashboard
+  error, instead of a `text/plain` body; the per-cause messages
+  (`orchestrator not wired` / `apiserver unavailable: <err>`) stay
+  in the server log only, so raw apiserver error text never
+  reaches the wire. Status codes
   and the plain `200 ok` body are unchanged. Load-generator
   `Idempotency-Key` reuse now answers one `422` message
   (`...different load generator request`) on every path, instead of the
@@ -199,7 +200,7 @@ workflow refuses to publish a tag that has no section below.
   silently using the first value, matching `GET /api/status` cursors.
 - Require Go 1.26.12 (`go.mod`, up from 1.26.9), build release images with
   Go 1.27.5 (`golang:1.27.5-alpine`, up from floating `golang:1.27-alpine`),
-  and update `golang.org/x/net` to v0.64.0 (from v0.62.0) for security fixes.
+  and update `golang.org/x/net` to v0.65.0 (from v0.62.0) for security fixes.
   Hosts building from source now need Go >= 1.26.12.
 - `deploy/migrate.sh` accepts `--cni-convergence-delay <seconds>` (0-600), matching
   the `katamaran` binary, the Migration CRD, and the Native orchestrator; it was
@@ -214,10 +215,11 @@ workflow refuses to publish a tag that has no section below.
   a whitespace-only `KATAMARAN_MIGRATION_ID` are trimmed at startup instead
   of passing validation then failing in the listener, or stamping a blank
   correlation id on every log line.
-- Dependency bumps since 0.9.0: `golang.org/x/net` v0.62.0 -> v0.64.0,
-  `golang.org/x/term` v0.47.0 -> v0.48.0, `golang.org/x/sys` v0.49.0 ->
-  v0.50.0 (indirect), `k8s.io/api`/`apimachinery`/`client-go` v0.37.2 ->
-  v0.37.3; GitHub Actions and Docker base-image pins updated.
+- Dependency bumps since 0.9.0: `golang.org/x/net` v0.62.0 -> v0.65.0,
+  `golang.org/x/term` v0.47.0 -> v0.49.0, `golang.org/x/sys` v0.49.0 ->
+  v0.51.0 (indirect), `golang.org/x/text` v0.43.0 -> v0.45.0 (indirect),
+  `k8s.io/api`/`apimachinery`/`client-go` v0.37.2 -> v0.37.4; GitHub
+  Actions and Docker base-image pins updated.
 - Identity text is canonicalized at the boundaries that compare it: a
   leading BOM and surrounding whitespace are stripped and the value is
   NFC-normalized, so an NFD-spelled (macOS) or BOM/space-padded namespace,
