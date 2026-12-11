@@ -313,6 +313,8 @@ cmd/
   katamaran-factory/
     main.go                     # Kata VM cache gRPC server entrypoint
     main_test.go                # Factory CLI tests
+    umask_unix.go               # Restrictive-umask socket setup (unix)
+    umask_other.go              # Restrictive-umask socket setup (non-unix stub)
 internal/
   adopt/
     adopt.go                    # Sandbox-adoption contract constants (cgroup root, annotation, default id)
@@ -377,6 +379,9 @@ internal/
   hotplug/
     hotplug.go                  # QMP disk-attach logic behind cmd/qmp-hotplug-disk
     hotplug_test.go             # Disk-attach unit tests
+  httpserve/
+    httpserve.go                # Leaf HTTP helpers shared by dashboard and mgr servers
+    httpserve_test.go           # HTTP helper tests
   images/
     images_test.go              # Shipped-image invariants (pins, labels, USER, ENTRYPOINT)
     packaging_test.go           # Healthcheck, numeric USER, apk pin, and license packaging tests
@@ -388,6 +393,8 @@ internal/
     logging.go                  # Logging setup helpers (SetupLogger)
     logging_test.go             # Logging tests
     ascii_lower_test.go         # ASCII-only level lowercasing tests
+    utf8truncate.go             # Grapheme-safe UTF-8 prefix truncation for log text
+    utf8truncate_test.go        # UTF-8 truncation tests
   manifests/
     hardening_test.go           # Privileged-container allowlist keyed by manifest file
     images_test.go              # Third-party image pinning and version floors
@@ -417,6 +424,10 @@ internal/
     cmdline_fuzz_test.go        # Fuzz tests for captured-QEMU-cmdline rewriting
     nofollow_unix.go            # O_NOFOLLOW open helper (unix)
     nofollow_other.go           # O_NOFOLLOW open helper (non-unix fallback)
+    procgroup_unix.go           # Process-group spawn/kill for QEMU and virtiofsd (unix)
+    procgroup_other.go          # Process-group spawn/kill fallback (non-unix)
+    prochelper_unix.go            # Helper process-group spawn/kill (unix)
+    prochelper_other.go           # Helper process-group fallback (non-unix)
     utf8sanitize.go             # Invalid UTF-8 sanitization shared by CLI output paths
     utf8sanitize_test.go        # UTF-8 sanitization tests
     vmconfigwrite_test.go       # VMConfig write failure handling tests
