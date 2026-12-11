@@ -205,6 +205,12 @@ func valueFlagAt(arg string, valueFlags []string) bool {
 	return false
 }
 
+// TakeOutput removes -o / --output from args with no value-flag skipping.
+// It is the exported form used by callers without a FlagSet to consult.
+func TakeOutput(args []string) (mode string, rest []string, bad string) {
+	return takeOutput(args, nil)
+}
+
 // takeOutput removes -o / --output from args. mode is auto when the flag is
 // absent. bad is set when the value is missing or not auto, text, or json.
 // On a bad value the mode from an earlier valid flag is preserved, so a

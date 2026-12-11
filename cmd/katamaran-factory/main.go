@@ -42,6 +42,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -166,20 +167,45 @@ func exitCLI(code int) {
 // runProbeCLI parses `probe [--listen PATH]`; exit 0 healthy, 1 unhealthy,
 // 2 usage error. Kept separate from runProbe so tests can drive the CLI.
 func runProbeCLI(args []string) int {
+	return runProbeCLIOut(args, io.Discard, io.Discard)
+}
+
+func runProbeCLIOut(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("katamaran-factory probe", flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
+	fs.SetOutput(stderr)
 	listen := fs.String("listen", defaultListen, "Unix socket path for the gRPC server")
+	helpFlag := fs.Bool("help", false, "")
+	helpShort := fs.Bool("h", false, "")
+	fs.Usage = func() { printUsage(stderr) }
 	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			printUsage(stdout)
+			return 0
+		}
 		return 2
 	}
+	if *helpFlag || *helpShort {
+		if fs.NArg() > 0 {
+			fmt.Fprintf(stderr, "Error: unexpected arguments: %s\n\n", strings.Join(fs.Args(), " "))
+			printUsage(stderr)
+			return 2
+		}
+		printUsage(stdout)
+		return 0
+	}
 	if fs.NArg() != 0 {
+		fmt.Fprintf(stderr, "Error: unexpected arguments: %s\n\n", strings.Join(fs.Args(), " "))
+		printUsage(stderr)
 		return 2
 	}
 	socket := strings.TrimSpace(*listen)
 	if socket == "" {
+		fmt.Fprintf(stderr, "Error: --listen must not be empty\n\n")
+		printUsage(stderr)
 		return 2
 	}
 	if err := runProbe(socket); err != nil {
+		fmt.Fprintf(stderr, "Error: factory probe failed: %v\n", err)
 		return 1
 	}
 	return 0
@@ -218,7 +244,7 @@ func main() {
 	// command, so it must not accept -o/schema plumbing or emit markers.
 	// Everything after `probe` is parsed by the probe FlagSet below.
 	if len(os.Args) > 1 && os.Args[1] == "probe" {
-		os.Exit(runProbeCLI(os.Args[2:]))
+		os.Exit(runProbeCLIOut(os.Args[2:], os.Stdout, os.Stderr))
 	}
 	mode, args, code, handled := clispec.Gate(os.Args[1:], os.Stdout, os.Stderr, "katamaran-factory", buildinfo.Version, gateDoc(), printUsage)
 	cliOutputMode = mode
