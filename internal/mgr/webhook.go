@@ -93,6 +93,13 @@ func GenerateWebhookCert(serviceName, namespace string) (tls.Certificate, []byte
 	return GenerateWebhookCertWithClock(serviceName, namespace, webhookNow)
 }
 
+// GenerateWebhookCertWithClock is GenerateWebhookCert with an injected
+// clock, for scripted replays that pin the cert validity window.
+// Production passes time.Now (see GenerateWebhookCert).
+func GenerateWebhookCertWithClock(serviceName, namespace string, clock func() time.Time) (tls.Certificate, []byte, error) {
+	return generateWebhookCertWithClock(serviceName, namespace, clock)
+}
+
 // webhookClock stamps the cert validity window. Production is time.Now;
 // a replay substitutes a scripted reading so NotBefore/NotAfter are
 // byte-identical instead of depending on when the binary happened to

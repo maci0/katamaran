@@ -81,7 +81,7 @@ func runCmdInNetns(ctx context.Context, netnsPath string, name string, args ...s
 // (context.Canceled or context.DeadlineExceeded) for caller detection.
 func runCmd(ctx context.Context, name string, args ...string) error {
 	slog.Debug("Executing command", "command", name, "args", args)
-	start := time.Now()
+	start := migrationNow()
 	cmd := exec.CommandContext(ctx, name, args...)
 	var out cappedCommandOutput
 	cmd.Stdout = &out
@@ -104,6 +104,6 @@ func runCmd(ctx context.Context, name string, args ...string) error {
 		}
 		return fmt.Errorf("executing %s %v: %w", name, args, err)
 	}
-	slog.Debug("Command completed", "command", name, "elapsed", time.Since(start).Round(time.Millisecond))
+	slog.Debug("Command completed", "command", name, "elapsed", migrationNow().Sub(start).Round(time.Millisecond))
 	return nil
 }

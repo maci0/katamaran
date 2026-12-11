@@ -96,7 +96,7 @@ func validateTunnelAddrs(dest, vm netip.Addr) error {
 // On partial failure (e.g., route add fails after tunnel is created), the
 // tunnel is cleaned up before returning the error to prevent resource leaks.
 func setupTunnel(ctx context.Context, dest, vm netip.Addr, tunnelMode TunnelMode, tunnelName string) error {
-	tunnelStart := time.Now()
+	tunnelStart := migrationNow()
 	if err := validateTunnelAddrs(dest, vm); err != nil {
 		return err
 	}
@@ -157,7 +157,7 @@ func setupTunnel(ctx context.Context, dest, vm netip.Addr, tunnelMode TunnelMode
 	if err != nil {
 		return errors.Join(fmt.Errorf("adding route for %s through tunnel: %w", vmStr, err), rollbackTunnel(ctx, tunnelName))
 	}
-	slog.Info("Tunnel setup complete", "tunnel", tunnelName, "mode", mode, "dest", destStr, "vm", vmStr, "elapsed", time.Since(tunnelStart).Round(time.Millisecond))
+	slog.Info("Tunnel setup complete", "tunnel", tunnelName, "mode", mode, "dest", destStr, "vm", vmStr, "elapsed", migrationNow().Sub(tunnelStart).Round(time.Millisecond))
 	return nil
 }
 

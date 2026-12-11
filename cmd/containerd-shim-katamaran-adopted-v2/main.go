@@ -499,7 +499,12 @@ func removeShimSocket(socketPath string, logFn func(format string, args ...any))
 // adoptedTaskService implements TTRPCTaskService for an adoption pod.
 // All interesting state is the QEMU pid we located on Create.
 type adoptedTaskService struct {
-	logFn        func(format string, args ...any)
+	logFn func(format string, args ...any)
+	// now stamps startedAt/exitedAt. Production is time.Now; a replay
+	// substitutes a scripted clock so the same RPC sequence emits
+	// byte-identical State/Wait/Delete ExitedAt values. Nil means
+	// time.Now (zero-value services in tests keep working).
+	now          func() time.Time
 	mu           sync.Mutex
 	id           string
 	qemuPid      int
@@ -516,8 +521,18 @@ type adoptedTaskService struct {
 func newAdoptedTaskService(logFn func(format string, args ...any)) *adoptedTaskService {
 	return &adoptedTaskService{
 		logFn:      logFn,
+		now:        time.Now,
 		shutdownCh: make(chan struct{}),
 	}
+}
+
+// clockOrReal returns the service clock reading (time.Now unless a
+// replay script substituted one).
+func (s *adoptedTaskService) clockOrReal() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now()
 }
 
 // Create looks up the surviving QEMU and answers with its pid. The
@@ -568,7 +583,7 @@ func (s *adoptedTaskService) Create(_ context.Context, req *taskAPI.CreateTaskRe
 		return nil, fmt.Errorf("no surviving migrated QEMU at %s/%s: %w", adoptedCgroupRoot, sandboxID, err)
 	}
 	s.qemuPid = pid
-	s.startedAt = time.Now()
+	s.startedAt = s.clockOrReal()
 	s.logFn("Create: id=%s sandbox=%s adopted_qemu_pid=%d", req.ID, sandboxID, pid)
 	return &taskAPI.CreateTaskResponse{Pid: uint32(pid)}, nil
 }
@@ -681,7 +696,7 @@ func (s *adoptedTaskService) Delete(_ context.Context, _ *taskAPI.DeleteRequest)
 	pid := s.qemuPid
 	if !s.exited {
 		s.exited = true
-		s.exitedAt = time.Now()
+		s.exitedAt = s.clockOrReal()
 	}
 	exitedAt := s.exitedAt
 	exitCode := s.exitCode
@@ -760,7 +775,7 @@ func (s *adoptedTaskService) watchExit() {
 			// of rewriting history containerd already consumed.
 			if !s.exited {
 				s.exited = true
-				s.exitedAt = time.Now()
+				s.exitedAt = s.clockOrReal()
 				s.exitCode = 0 // we can't know the actual exit code of an adopted process
 			}
 			waiters := s.waiters

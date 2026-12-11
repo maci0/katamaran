@@ -71,6 +71,21 @@ type Client struct {
 	socket   string     // Socket path for diagnostic logging.
 	desynced bool       // Stream framing is lost; see ErrDesynced.
 	dropped  int        // Consecutive event-buffer overflows, for log escalation.
+	// now readings stamp elapsed/slow-command logs and timeout
+	// deadlines. Production is time.Now (NewClient); a replay script
+	// substitutes a fixed clock so a scripted QMP run replays its
+	// elapsed fields byte-for-byte instead of flipping on scheduler
+	// stalls. Nil means time.Now, for struct-literal clients in tests.
+	now func() time.Time
+}
+
+// clockOrReal returns the client clock reading (time.Now unless a
+// replay script substituted one).
+func (c *Client) clockOrReal() time.Time {
+	if c.now != nil {
+		return c.now()
+	}
+	return time.Now()
 }
 
 // bufferEvent adds an asynchronous event to the internal queue.
@@ -181,6 +196,7 @@ func NewClient(ctx context.Context, socketPath string) (*Client, error) {
 		conn:   conn,
 		r:      bufio.NewReader(conn),
 		socket: socketPath,
+		now:    time.Now,
 	}
 
 	// If the context is cancelled during the handshake, close the connection
@@ -197,7 +213,7 @@ func NewClient(ctx context.Context, socketPath string) (*Client, error) {
 		return nil, err
 	}
 
-	if err := conn.SetReadDeadline(time.Now().Add(greetingTimeout)); err != nil {
+	if err := conn.SetReadDeadline(c.clockOrReal().Add(greetingTimeout)); err != nil {
 		return fail(fmt.Errorf("setting greeting deadline: %w", err))
 	}
 
@@ -207,7 +223,7 @@ func NewClient(ctx context.Context, socketPath string) (*Client, error) {
 		return fail(fmt.Errorf("reading QMP greeting: %w", err))
 	}
 
-	if err := conn.SetReadDeadline(time.Now().Add(dialTimeout)); err != nil {
+	if err := conn.SetReadDeadline(c.clockOrReal().Add(dialTimeout)); err != nil {
 		return fail(fmt.Errorf("setting capabilities deadline: %w", err))
 	}
 
@@ -321,7 +337,7 @@ func (c *Client) execute(ctx context.Context, cmd string, args Args) (json.RawMe
 		return nil, fmt.Errorf("marshaling QMP request %q: %w", cmd, err)
 	}
 
-	deadline := time.Now().Add(executeTimeout)
+	deadline := c.clockOrReal().Add(executeTimeout)
 	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
 		deadline = d
 	}
@@ -334,7 +350,7 @@ func (c *Client) execute(ctx context.Context, cmd string, args Args) (json.RawMe
 	release := interruptOnCancel(ctx, conn.SetDeadline)
 	defer release()
 
-	cmdStart := time.Now()
+	cmdStart := c.clockOrReal()
 	slog.Debug("QMP execute", "cmd", cmd, "socket", c.socket)
 	if _, err = conn.Write(append(b, '\n')); err != nil {
 		if ctx.Err() != nil {
@@ -352,7 +368,7 @@ func (c *Client) execute(ctx context.Context, cmd string, args Args) (json.RawMe
 			if isTimeout(err) {
 				// Report actual elapsed time, not executeTimeout: the effective
 				// deadline may have come from the context instead.
-				return nil, fmt.Errorf("timed out waiting for QMP response to %q after %v: %w", cmd, time.Since(cmdStart).Round(time.Millisecond), err)
+				return nil, fmt.Errorf("timed out waiting for QMP response to %q after %v: %w", cmd, c.clockOrReal().Sub(cmdStart).Round(time.Millisecond), err)
 			}
 			if errors.Is(err, io.EOF) {
 				return nil, fmt.Errorf("QEMU closed the QMP connection unexpectedly during %q (did QEMU crash?): %w", cmd, err)
@@ -377,7 +393,7 @@ func (c *Client) execute(ctx context.Context, cmd string, args Args) (json.RawMe
 			return nil, fmt.Errorf("QMP command %q failed: %w", cmd, resp.Error)
 		}
 
-		elapsed := time.Since(cmdStart)
+		elapsed := c.clockOrReal().Sub(cmdStart)
 		if elapsed >= slowCommandThreshold {
 			slog.Warn("Slow QMP command", "cmd", cmd, "socket", c.socket, "elapsed", elapsed.Round(time.Millisecond))
 		} else {
@@ -426,7 +442,7 @@ func (c *Client) waitForEvent(ctx context.Context, eventName string, timeout tim
 		return fmt.Errorf("waiting for QMP event %q: connection is closed", eventName)
 	}
 
-	eventDeadline := time.Now().Add(timeout)
+	eventDeadline := c.clockOrReal().Add(timeout)
 	if d, ok := ctx.Deadline(); ok && d.Before(eventDeadline) {
 		eventDeadline = d
 	}
@@ -438,7 +454,7 @@ func (c *Client) waitForEvent(ctx context.Context, eventName string, timeout tim
 	release := interruptOnCancel(ctx, conn.SetReadDeadline)
 	defer release()
 
-	eventWaitStart := time.Now()
+	eventWaitStart := c.clockOrReal()
 	for {
 		line, err := c.readLine()
 		if err != nil {
@@ -448,7 +464,7 @@ func (c *Client) waitForEvent(ctx context.Context, eventName string, timeout tim
 			if isTimeout(err) {
 				// Report actual elapsed time, not the timeout argument: the
 				// effective deadline may have come from the context instead.
-				return fmt.Errorf("timed out waiting for QMP event %q after %v: %w", eventName, time.Since(eventWaitStart).Round(time.Millisecond), err)
+				return fmt.Errorf("timed out waiting for QMP event %q after %v: %w", eventName, c.clockOrReal().Sub(eventWaitStart).Round(time.Millisecond), err)
 			}
 			if errors.Is(err, io.EOF) {
 				return fmt.Errorf("QEMU closed the QMP connection unexpectedly while waiting for %q (did QEMU crash?): %w", eventName, err)
@@ -464,7 +480,7 @@ func (c *Client) waitForEvent(ctx context.Context, eventName string, timeout tim
 		if resp.Event == eventName {
 			slog.Info("QMP event matched", "event", resp.Event,
 				"socket", c.socket,
-				"waited", time.Since(eventWaitStart).Round(time.Millisecond))
+				"waited", c.clockOrReal().Sub(eventWaitStart).Round(time.Millisecond))
 			return nil
 		}
 

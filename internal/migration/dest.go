@@ -113,10 +113,10 @@ func RunDestination(ctx context.Context, cfg DestConfig) (retErr error) {
 		}
 	}
 
-	destStart := time.Now()
+	destStart := migrationNow()
 	defer func() {
 		if retErr != nil {
-			slog.Error("Destination setup failed", "error", retErr, "elapsed", time.Since(destStart).Round(time.Millisecond))
+			slog.Error("Destination setup failed", "error", retErr, "elapsed", migrationNow().Sub(destStart).Round(time.Millisecond))
 		}
 	}()
 
@@ -343,7 +343,7 @@ func RunDestination(ctx context.Context, cfg DestConfig) (retErr error) {
 		slog.Info("GARP announce-self scheduled", "rounds", garpRounds)
 	}
 
-	slog.Info("Destination setup complete", "elapsed", time.Since(destStart).Round(time.Millisecond))
+	slog.Info("Destination setup complete", "elapsed", migrationNow().Sub(destStart).Round(time.Millisecond))
 
 	// Best-effort: write migration-meta.json so the factory server can
 	// adopt this VM. Failures are logged but never fail the migration.

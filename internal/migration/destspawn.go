@@ -1280,7 +1280,7 @@ var spawnDetachedProcess = func(name string, args []string) (int64, error) {
 	stderr := &logWriter{process: name, stream: "stderr"}
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
-	start := time.Now()
+	start := migrationNow()
 	if err := cmd.Start(); err != nil {
 		return 0, fmt.Errorf("start %s: %w", name, err)
 	}
@@ -1297,7 +1297,7 @@ var spawnDetachedProcess = func(name string, args []string) (int64, error) {
 		// the child wrote without a trailing newline.
 		stdout.flush()
 		stderr.flush()
-		elapsed := time.Since(start).Round(time.Millisecond)
+		elapsed := migrationNow().Sub(start).Round(time.Millisecond)
 		if err != nil {
 			slog.Warn("child process exited with error", "process", name, "pid", cmd.Process.Pid, "elapsed", elapsed, "error", err)
 			return
