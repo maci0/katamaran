@@ -71,11 +71,6 @@ type Discoverer interface {
 	// LookupNodeInternalIP returns the InternalIP address for the named node.
 	LookupNodeInternalIP(ctx context.Context, name string) (string, error)
 
-	// LookupPodScheduling returns the nodeSelector and tolerations from the
-	// named pod's spec. Used to copy scheduling constraints from the source
-	// pod to the destination Job when destNode is omitted.
-	LookupPodScheduling(ctx context.Context, namespace, name string) (PodScheduling, error)
-
 	// LookupSourcePod returns the named pod's node and scheduling constraints
 	// together. Callers that need both should prefer this over calling
 	// LookupPodNode and LookupPodScheduling in sequence, which reads the same

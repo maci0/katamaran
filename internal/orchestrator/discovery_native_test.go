@@ -182,12 +182,12 @@ func TestNativeDiscoverer_DeletePod_RerunSameState(t *testing.T) {
 	}
 }
 
-// TestNativeDiscoverer_LookupPodScheduling covers the constraint copy the
+// TestNativeDiscoverer_LookupSourcePodScheduling covers the constraint copy the
 // auto-selected-dest path relies on (reconciler dispatch → native.Apply):
 // the source pod's nodeSelector and tolerations must be surfaced so the
 // dest Job lands on the same kind of node. An empty result here would
 // silently schedule migrations onto non-kata nodes.
-func TestNativeDiscoverer_LookupPodScheduling(t *testing.T) {
+func TestNativeDiscoverer_LookupSourcePodScheduling(t *testing.T) {
 	t.Parallel()
 	cs := fake.NewSimpleClientset(&corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: "src"},
@@ -202,10 +202,11 @@ func TestNativeDiscoverer_LookupPodScheduling(t *testing.T) {
 	})
 	d := &nativeDiscoverer{client: cs}
 
-	sched, err := d.LookupPodScheduling(context.Background(), "default", "src")
+	src, err := d.LookupSourcePod(context.Background(), "default", "src")
 	if err != nil {
-		t.Fatalf("LookupPodScheduling: %v", err)
+		t.Fatalf("LookupSourcePod: %v", err)
 	}
+	sched := src.PodScheduling
 	if len(sched.NodeSelector) != 1 || sched.NodeSelector["katamaran.io/enabled"] != "true" {
 		t.Fatalf("NodeSelector = %v, want katamaran.io/enabled=true", sched.NodeSelector)
 	}
@@ -213,7 +214,7 @@ func TestNativeDiscoverer_LookupPodScheduling(t *testing.T) {
 		t.Fatalf("Tolerations = %+v, want source toleration copied", sched.Tolerations)
 	}
 
-	if _, err := d.LookupPodScheduling(context.Background(), "default", "missing"); err == nil {
+	if _, err := d.LookupSourcePod(context.Background(), "default", "missing"); err == nil {
 		t.Fatal("expected error for missing pod")
 	}
 }

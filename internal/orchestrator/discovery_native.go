@@ -116,17 +116,6 @@ func (d *nativeDiscoverer) LookupNodeInternalIP(ctx context.Context, name string
 	return ip, nil
 }
 
-func (d *nativeDiscoverer) LookupPodScheduling(ctx context.Context, namespace, name string) (PodScheduling, error) {
-	p, err := d.client.CoreV1().Pods(namespace).Get(ctx, name, metav1.GetOptions{})
-	if err != nil {
-		return PodScheduling{}, fmt.Errorf("get pod %s/%s: %w", namespace, name, err)
-	}
-	return PodScheduling{
-		NodeSelector: p.Spec.NodeSelector,
-		Tolerations:  p.Spec.Tolerations,
-	}, nil
-}
-
 // LookupSourcePod reads the pod once and returns both the node and the
 // scheduling constraints, so the auto-select dispatch path does not issue two
 // sequential Gets for the same object.

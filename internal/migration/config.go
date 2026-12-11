@@ -121,10 +121,6 @@ const (
 	// rttDialTimeout is the maximum time to wait for each ICMP echo reply
 	// when measuring round-trip time to the destination.
 	rttDialTimeout = 5 * time.Second
-
-	// nsenterTimeout bounds one `nsenter -t <pid> -n ip addr` lookup so a hung
-	// child cannot pin resolveSandbox (and its caller) forever.
-	nsenterTimeout = 5 * time.Second
 )
 
 // SourceConfig holds all parameters for RunSource.

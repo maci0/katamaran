@@ -45,7 +45,6 @@ type Arg struct {
 type ErrorKind struct {
 	Kind        string `json:"kind"`
 	ExitCode    int    `json:"exit_code"`
-	Retryable   bool   `json:"retryable"`
 	Description string `json:"description"`
 }
 

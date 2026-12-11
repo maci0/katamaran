@@ -42,16 +42,6 @@ var (
 	destReplayVirtiofsd = "/opt/kata/libexec/virtiofsd"
 )
 
-// replayedPIDs carries the PIDs of the processes spawnReplayedQEMU
-// detached, so writeMigrationMeta can stamp them into migration-meta.json
-// (see MigrationMeta). Zero when the process was not spawned here. It lives
-// on DestConfig (replayQEMUPID/replayVirtiofsdPID), not a package global:
-// the globals it replaced were unsynchronized shared mutable state.
-type replayedPIDs struct {
-	virtiofsd int64
-	qemu      int64
-}
-
 var (
 	// nvdimmTempDir is where the replayed nvdimm image copy is staged before
 	// it is handed to QEMU. The dest container must reach it, so it is not

@@ -337,10 +337,6 @@ func (f *fakeDiscoverer) LookupNodeInternalIP(_ context.Context, name string) (s
 	return f.nodeIP, f.nodeIPErr
 }
 
-func (f *fakeDiscoverer) LookupPodScheduling(_ context.Context, namespace, name string) (orchestrator.PodScheduling, error) {
-	return f.podScheduling, f.schedErr
-}
-
 func (f *fakeDiscoverer) LookupSourcePod(_ context.Context, namespace, name string) (orchestrator.SourcePodInfo, error) {
 	f.podNS = namespace
 	f.podName = name
