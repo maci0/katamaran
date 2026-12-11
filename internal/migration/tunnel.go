@@ -130,7 +130,7 @@ func setupTunnel(ctx context.Context, dest, vm netip.Addr, tunnelMode TunnelMode
 	case dest.Is6():
 		mode = "ip6ip6"
 	default:
-		mode = "ipip"
+		mode = string(TunnelModeIPIP)
 	}
 
 	slog.Debug("Selected tunnel encapsulation", "mode", mode, "tunnel", tunnelName, "dest", destStr, "vm", vmStr)

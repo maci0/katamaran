@@ -188,6 +188,7 @@ func (n *native) inflightForSourcePod(ctx context.Context, req Request) (Migrati
 	// page size is new. Fake clientsets ignore Limit/Continue.
 	now := n.clockOrReal()
 	opts := metav1.ListOptions{LabelSelector: selector, Limit: inflightPageSize}
+	seenContinue := map[string]struct{}{}
 	for {
 		jobs, err := n.client.BatchV1().Jobs(n.namespace).List(ctx, opts)
 		if err != nil {
@@ -223,7 +224,11 @@ func (n *native) inflightForSourcePod(ctx context.Context, req Request) (Migrati
 				return id, true, nil
 			}
 		}
-		opts.Continue = jobs.GetContinue()
+		next, err := advanceContinueToken(seenContinue, jobs.GetContinue())
+		if err != nil {
+			return "", false, fmt.Errorf("list jobs for source pod %s/%s: %w", podNamespace, podName, err)
+		}
+		opts.Continue = next
 		if opts.Continue == "" {
 			break
 		}

@@ -24,6 +24,28 @@ const maxPodWaitTimeoutSeconds = 3600
 // bound is required.
 const maxCNIConvergenceDelaySeconds = 600
 
+// validTunnelMode, validLogLevel, and validLogFormat are the one definition
+// of each enum. Validate (full request) and validateRequestShellArgs
+// (Resume path, which skips Validate) both gate on them: two copies with
+// string literals on one side drifted already (typed migcontract constants
+// vs "ipip"/"gre"/"none" literals), so a renamed tunnel mode would be
+// accepted by one path and rejected by the other.
+func validTunnelMode(m migcontract.TunnelMode) bool {
+	return m == "" || m == migcontract.TunnelModeIPIP || m == migcontract.TunnelModeGRE || m == migcontract.TunnelModeNone
+}
+
+func validLogLevel(level string) bool {
+	switch level {
+	case "", "debug", "info", "warn", "warning", "error":
+		return true
+	}
+	return false
+}
+
+func validLogFormat(format string) bool {
+	return format == "" || format == "text" || format == "json"
+}
+
 // SameNode reports whether source and dest name the same node under NFC
 // equality: an NFD spelling of a node name (e.g. from a macOS client or a
 // manual dashboard entry) must match its NFC form from the apiserver, or
@@ -108,7 +130,7 @@ func Validate(req Request) error {
 	// enum flag case before validating, so this is deliberately stricter
 	// than the runtime requires: case variants are rejected at request time
 	// instead of being silently accepted in a running migration Job.
-	if req.TunnelMode != "" && req.TunnelMode != migcontract.TunnelModeIPIP && req.TunnelMode != migcontract.TunnelModeGRE && req.TunnelMode != migcontract.TunnelModeNone {
+	if !validTunnelMode(req.TunnelMode) {
 		return fmt.Errorf("tunnelMode must be one of ipip, gre, or none, got %q", req.TunnelMode)
 	}
 	if req.DowntimeMS < 0 || req.DowntimeMS > migcontract.MaxDowntimeMS {
@@ -141,10 +163,10 @@ func Validate(req Request) error {
 	if req.CNIConvergenceDelaySeconds < 0 || req.CNIConvergenceDelaySeconds > maxCNIConvergenceDelaySeconds {
 		return fmt.Errorf("cniConvergenceDelaySeconds must be between 0 and %d, got %d", maxCNIConvergenceDelaySeconds, req.CNIConvergenceDelaySeconds)
 	}
-	if req.LogLevel != "" && req.LogLevel != "debug" && req.LogLevel != "info" && req.LogLevel != "warn" && req.LogLevel != "warning" && req.LogLevel != "error" {
+	if !validLogLevel(req.LogLevel) {
 		return fmt.Errorf("logLevel must be one of debug, info, warn, warning, or error, got %q", req.LogLevel)
 	}
-	if req.LogFormat != "" && req.LogFormat != "text" && req.LogFormat != "json" {
+	if !validLogFormat(req.LogFormat) {
 		return fmt.Errorf("logFormat must be one of text or json, got %q", req.LogFormat)
 	}
 	// PodWaitTimeoutSeconds is multiplied by time.Second when building the
@@ -176,13 +198,13 @@ func Validate(req Request) error {
 // is built from the same untrusted CR fields — the CRD schema is a
 // defense-in-depth layer, not the only gate on a privileged Job.
 func validateRequestShellArgs(req Request) error {
-	if req.TunnelMode != "" && req.TunnelMode != "ipip" && req.TunnelMode != "gre" && req.TunnelMode != "none" {
+	if !validTunnelMode(req.TunnelMode) {
 		return fmt.Errorf("tunnelMode must be one of ipip, gre, or none, got %q", req.TunnelMode)
 	}
-	if req.LogLevel != "" && req.LogLevel != "debug" && req.LogLevel != "info" && req.LogLevel != "warn" && req.LogLevel != "warning" && req.LogLevel != "error" {
+	if !validLogLevel(req.LogLevel) {
 		return fmt.Errorf("logLevel must be one of debug, info, warn, warning, or error, got %q", req.LogLevel)
 	}
-	if req.LogFormat != "" && req.LogFormat != "text" && req.LogFormat != "json" {
+	if !validLogFormat(req.LogFormat) {
 		return fmt.Errorf("logFormat must be one of text or json, got %q", req.LogFormat)
 	}
 	if err := validateRequestArgValues(req); err != nil {

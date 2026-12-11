@@ -287,6 +287,29 @@ func sanitizeCapturedOptValue(v string, rw cmdlineRewrite) string {
 // during migration so QEMU can apply the transferred nvdimm pages.
 var readonlyRegex = regexp.MustCompile(`(?:^readonly=(?:on|true)|,readonly=(?:on|true))`)
 
+// substituteCapturedPaths rewrites a token's sandbox/nvdimm paths from
+// source to destination spellings plus the sandbox-id key, then strips a
+// readonly= key. It is the one substitution sequence every cmdline case
+// shares (chardev, drive/object, pflash/blockdev, the fallthrough belt,
+// and the belt's value token): hand copies drifted in exactly which
+// substitutions each applied, so this helper is now the single definition.
+// Empty source spellings are skipped (the guards the copies carried).
+func substituteCapturedPaths(v string, rw cmdlineRewrite, srcSandboxKey, dstSandboxKey string) string {
+	if rw.srcSandboxDir != "" && rw.dstSandboxDir != "" {
+		v = strings.ReplaceAll(v, rw.srcSandboxDir, rw.dstSandboxDir)
+	}
+	if srcSandboxKey != "" && strings.Contains(v, srcSandboxKey) {
+		v = strings.ReplaceAll(v, srcSandboxKey, dstSandboxKey)
+	}
+	if rw.srcNvdimmPath != "" && rw.dstNvdimmPath != "" {
+		v = strings.ReplaceAll(v, rw.srcNvdimmPath, rw.dstNvdimmPath)
+	}
+	if strings.Contains(v, "readonly=") {
+		v = readonlyRegex.ReplaceAllString(v, "")
+	}
+	return v
+}
+
 // extractNvdimmPath finds the nvdimm image path in the captured cmdline.
 // It returns the first mem-path= value that is not under /dev/shm and that
 // lives under a known Kata image root (see nvdimmPathAllowedPrefixes).
@@ -770,9 +793,7 @@ func transformCmdline(args []string, rw cmdlineRewrite) (binary string, qemuArgs
 			}
 			if i+1 < len(args) {
 				v := args[i+1]
-				if rw.srcSandboxDir != "" && rw.dstSandboxDir != "" {
-					v = strings.ReplaceAll(v, rw.srcSandboxDir, rw.dstSandboxDir)
-				}
+				v = substituteCapturedPaths(v, rw, srcSandboxKey, dstSandboxKey)
 				v = sanitizeCapturedOptValue(stripFDKeys(v), rw)
 				if strings.Contains(v, "readonly=") {
 					v = readonlyRegex.ReplaceAllString(v, "")
@@ -804,15 +825,7 @@ func transformCmdline(args []string, rw cmdlineRewrite) (binary string, qemuArgs
 			}
 			if i+1 < len(args) {
 				v := args[i+1]
-				if rw.srcSandboxDir != "" && rw.dstSandboxDir != "" {
-					v = strings.ReplaceAll(v, rw.srcSandboxDir, rw.dstSandboxDir)
-				}
-				if rw.srcNvdimmPath != "" && rw.dstNvdimmPath != "" {
-					v = strings.ReplaceAll(v, rw.srcNvdimmPath, rw.dstNvdimmPath)
-				}
-				if strings.Contains(v, "readonly=") {
-					v = readonlyRegex.ReplaceAllString(v, "")
-				}
+				v = substituteCapturedPaths(v, rw, srcSandboxKey, dstSandboxKey)
 				out = append(out, a, sanitizeCapturedOptValue(v, rw))
 				i++
 			}
@@ -889,12 +902,7 @@ func transformCmdline(args []string, rw cmdlineRewrite) (binary string, qemuArgs
 			// the allowlist, like -drive.
 			if i+1 < len(args) {
 				v := args[i+1]
-				if rw.srcSandboxDir != "" && rw.dstSandboxDir != "" {
-					v = strings.ReplaceAll(v, rw.srcSandboxDir, rw.dstSandboxDir)
-				}
-				if strings.Contains(v, "readonly=") {
-					v = readonlyRegex.ReplaceAllString(v, "")
-				}
+				v = substituteCapturedPaths(v, rw, srcSandboxKey, dstSandboxKey)
 				out = append(out, a, sanitizeCapturedOptValue(v, rw))
 				i++
 			}
@@ -922,27 +930,23 @@ func transformCmdline(args []string, rw cmdlineRewrite) (binary string, qemuArgs
 		// cover, and kata-shim emits none of them. They must never survive
 		// verbatim: QEMU would open the capture-chosen path on this host.
 		switch a {
-		case "-tpmdev", "-option-rom", "-rom", "-openfirmware", "-prom-env", "-fw_cfg", "-ia64-firmware", "-kernel", "-initrd", "-append", "-dtb", "-bios", "-pflash", "-drive", "-hda", "-hdb", "-hdc", "-hdd", "-cdrom", "-fda", "-fdb", "-parallel", "-monitor", "-audiodev", "-tftp", "-ftp", "-smb", "-semihosting", "-semihosting-config", "-loadvm", "-pidfile", "-D", "-d", "-plugin", "-trace", "-trace-file", "-debugcon", "-osk":
+		// Only options the switch above does not already handle belong here:
+		// -fw_cfg/-kernel/-initrd/-append/-dtb/-bios/-pflash/-drive/-hda..-hdd/
+		// -cdrom/-fda/-fdb/-parallel/-monitor/-pidfile/-D/-plugin/-trace/
+		// -semihosting-config are consumed (kept sanitized or dropped) by
+		// their named cases and never reach this belt; listing them again
+		// was dead weight that had to be kept in sync by hand.
+		case "-tpmdev", "-option-rom", "-rom", "-openfirmware", "-prom-env", "-ia64-firmware", "-audiodev", "-tftp", "-ftp", "-smb", "-semihosting", "-loadvm", "-d", "-trace-file", "-debugcon", "-osk":
 			slog.Warn("Dropped captured host-endpoint option from cmdline", "option", a)
 			i++ // consume the value; the loop increment consumes the option
 			continue
-		case "-S", "-nographic", "-snapshot", "-daemonize", "-qmp-pretty", "-display", "-vnc", "-audio", "-net":
+		// -daemonize/-display/-vnc are consumed by named cases above and
+		// never reach this belt (same dead entries as the case above).
+		case "-S", "-nographic", "-snapshot", "-qmp-pretty", "-audio", "-net":
 			slog.Warn("Dropped captured host-endpoint option from cmdline", "option", a)
 			continue
 		}
-		if rw.srcSandboxDir != "" && rw.dstSandboxDir != "" && strings.Contains(a, rw.srcSandboxDir) {
-			// Sandbox-dir substitution for the token below.
-			a = strings.ReplaceAll(a, rw.srcSandboxDir, rw.dstSandboxDir)
-		}
-		if srcSandboxKey != "" && strings.Contains(a, srcSandboxKey) {
-			a = strings.ReplaceAll(a, srcSandboxKey, dstSandboxKey)
-		}
-		if rw.srcNvdimmPath != "" && rw.dstNvdimmPath != "" && strings.Contains(a, rw.srcNvdimmPath) {
-			a = strings.ReplaceAll(a, rw.srcNvdimmPath, rw.dstNvdimmPath)
-		}
-		if strings.Contains(a, "readonly=") {
-			a = readonlyRegex.ReplaceAllString(a, "")
-		}
+		a = substituteCapturedPaths(a, rw, srcSandboxKey, dstSandboxKey)
 		// Belt for options this switch does not name (a future QEMU
 		// path-bearing flag, or -machine/-cpu style key=value): any
 		// fallthrough value carrying a host-path key gets the same
@@ -971,18 +975,7 @@ func transformCmdline(args []string, rw cmdlineRewrite) (binary string, qemuArgs
 		// case already spliced the value in as args[i+1].
 		if valueTakingCapturedOption(a) && i+1 < len(args) {
 			v := args[i+1]
-			if rw.srcSandboxDir != "" && rw.dstSandboxDir != "" && strings.Contains(v, rw.srcSandboxDir) {
-				v = strings.ReplaceAll(v, rw.srcSandboxDir, rw.dstSandboxDir)
-			}
-			if srcSandboxKey != "" && strings.Contains(v, srcSandboxKey) {
-				v = strings.ReplaceAll(v, srcSandboxKey, dstSandboxKey)
-			}
-			if rw.srcNvdimmPath != "" && rw.dstNvdimmPath != "" && strings.Contains(v, rw.srcNvdimmPath) {
-				v = strings.ReplaceAll(v, rw.srcNvdimmPath, rw.dstNvdimmPath)
-			}
-			if strings.Contains(v, "readonly=") {
-				v = readonlyRegex.ReplaceAllString(v, "")
-			}
+			v = substituteCapturedPaths(v, rw, srcSandboxKey, dstSandboxKey)
 			v = sanitizeCapturedOptValue(v, rw)
 			out = append(out, v)
 			i++

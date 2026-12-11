@@ -374,6 +374,7 @@ func (r *Reconciler) reconcileAll(ctx context.Context) error {
 	// are gone: the same failure repeats on every tick, so the counter must
 	// not outlive the object it belongs to.
 	seen := map[types.NamespacedName]bool{}
+	seenContinue := map[string]struct{}{}
 	for {
 		if err := ctx.Err(); err != nil {
 			return fmt.Errorf("list Migrations: %w", err)
@@ -442,7 +443,14 @@ func (r *Reconciler) reconcileAll(ctx context.Context) error {
 				}()
 			}
 		}
-		opts.Continue = list.GetContinue()
+		next := list.GetContinue()
+		if next != "" {
+			if _, dup := seenContinue[next]; dup {
+				return fmt.Errorf("list Migrations: pagination made no progress: continue token %q repeated", next)
+			}
+			seenContinue[next] = struct{}{}
+		}
+		opts.Continue = next
 		if opts.Continue == "" {
 			r.pruneFinalizerErrors(seen)
 			return nil
