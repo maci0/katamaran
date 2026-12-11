@@ -881,6 +881,54 @@ func (a *App) setMigrationResult(result, errMsg string) {
 	}
 }
 
+// stripTerminalEscapes removes ANSI/OSC escape sequences and C0 controls
+// (except tab) from text scraped out of pod logs and error strings. The
+// dashboard renders lines as textContent, but the CLI prints migration
+// output to a terminal, so a source pod writing OSC 8 hyperlinks or CR
+// overwrites gets terminal injection into the operator console.
+func stripTerminalEscapes(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); {
+		c := s[i]
+		if c == 0x1b {
+			i++
+			if i < len(s) {
+				switch s[i] {
+				case '[':
+					i++
+					for i < len(s) && (s[i] < 0x40 || s[i] > 0x7e) {
+						i++
+					}
+					if i < len(s) {
+						i++
+					}
+				case ']':
+					i++
+					for i < len(s) && s[i] != 0x07 && s[i] != 0x1b {
+						i++
+					}
+					if i < len(s) && s[i] == 0x07 {
+						i++
+					} else if i+1 < len(s) && s[i] == 0x1b && s[i+1] == '\\' {
+						i += 2
+					}
+				default:
+					i++
+				}
+			}
+			continue
+		}
+		if (c < 0x20 && c != '\t') || c == 0x7f {
+			i++
+			continue
+		}
+		b.WriteByte(c)
+		i++
+	}
+	return b.String()
+}
+
 // appendLog adds a new log line to the migration output buffer, discarding the oldest if full.
 func (a *App) appendLog(msg string) {
 	// Log lines are built partly from external text (pod-log markers, API
@@ -897,6 +945,7 @@ func (a *App) appendLog(msg string) {
 	if !utf8.ValidString(msg) {
 		msg = strings.ToValidUTF8(msg, "�")
 	}
+	msg = stripTerminalEscapes(msg)
 	if len(msg) > maxLogLineSize {
 		cut := maxLogLineSize
 		for cut > 0 && !utf8.RuneStart(msg[cut]) {

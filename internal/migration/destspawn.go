@@ -260,7 +260,7 @@ func sanitizeCapturedOptValue(v string, rw cmdlineRewrite) string {
 			// centralizing here covers -chardev and bare tokens too.
 		case "script", "downscript":
 			out = append(out, lower+"=no")
-		case "file", "filename", "path", "socket", "logfile", "gurestrict", "gucmdpath", "image", "snapshotfile", "pathname", "parameters-file", "boot-file", "romfile":
+		case "file", "filename", "path", "socket", "socket-path", "logfile", "gurestrict", "gucmdpath", "image", "snapshotfile", "pathname", "parameters-file", "boot-file", "romfile":
 			if isAllowedCapturedPath(val) || (rw.dstSandboxDir != "" && hasPathPrefix(val, rw.dstSandboxDir)) {
 				out = append(out, part)
 			} else {
@@ -684,6 +684,16 @@ func transformCmdline(args []string, rw cmdlineRewrite) (binary string, qemuArgs
 				if strings.Contains(next, "readonly=") {
 					next = readonlyRegex.ReplaceAllString(next, "")
 				}
+				// A socket netdev without an allowlisted path= (or fd=,
+				// stripped above) would bind a capture-chosen TCP/unix
+				// endpoint once host=/port=/listen= are gone only by
+				// accident of key pairing; kata-shim emits tap netdevs,
+				// so drop the backend outright.
+				if backend, _, _ := strings.Cut(next, ","); backend == "socket" {
+					slog.Warn("Dropped captured socket netdev", "value", args[i+1])
+					i++
+					continue
+				}
 				if strings.HasPrefix(next, "tap,") || next == "tap" {
 					if rw.tapIface != "" && !strings.Contains(next, ",ifname=") {
 						next += ",ifname=" + rw.tapIface
@@ -723,6 +733,15 @@ func transformCmdline(args []string, rw cmdlineRewrite) (binary string, qemuArgs
 				next := sanitizeCapturedOptValue(stripFDKeys(args[i+1]), rw)
 				if strings.Contains(next, "readonly=") {
 					next = readonlyRegex.ReplaceAllString(next, "")
+				}
+				// A dropped socket-path= (outside the allowlist) leaves
+				// a headless vhost-user device QEMU cannot configure:
+				// fail closed at the same place sanitize drops the key
+				// instead of emitting a half-configured device.
+				if strings.HasPrefix(next, "vhost-user-") && !strings.Contains(next, "socket-path=") && !strings.Contains(next, "chardev=") {
+					slog.Warn("Dropped captured vhost-user device without allowlisted socket", "value", args[i+1])
+					i++
+					continue
 				}
 				out = append(out, a, next)
 			}
@@ -895,7 +914,7 @@ func transformCmdline(args []string, rw cmdlineRewrite) (binary string, qemuArgs
 		// cover, and kata-shim emits none of them. They must never survive
 		// verbatim: QEMU would open the capture-chosen path on this host.
 		switch a {
-		case "-tpmdev", "-option-rom", "-rom", "-openfirmware", "-prom-env", "-fw_cfg", "-ia64-firmware", "-kernel", "-initrd", "-append", "-dtb", "-bios", "-pflash", "-drive", "-hda", "-hdb", "-hdc", "-hdd", "-cdrom", "-fda", "-fdb", "-parallel", "-monitor", "-audiodev", "-tftp", "-ftp", "-smb", "-semihosting", "-semihosting-config", "-loadvm", "-pidfile", "-D", "-d", "-plugin", "-trace", "-osk":
+		case "-tpmdev", "-option-rom", "-rom", "-openfirmware", "-prom-env", "-fw_cfg", "-ia64-firmware", "-kernel", "-initrd", "-append", "-dtb", "-bios", "-pflash", "-drive", "-hda", "-hdb", "-hdc", "-hdd", "-cdrom", "-fda", "-fdb", "-parallel", "-monitor", "-audiodev", "-tftp", "-ftp", "-smb", "-semihosting", "-semihosting-config", "-loadvm", "-pidfile", "-D", "-d", "-plugin", "-trace", "-trace-file", "-debugcon", "-osk":
 			slog.Warn("Dropped captured host-endpoint option from cmdline", "option", a)
 			i++ // consume the value; the loop increment consumes the option
 			continue

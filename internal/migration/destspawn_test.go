@@ -978,3 +978,41 @@ func TestCopyAndClose_SuccessClosesExactlyOnce(t *testing.T) {
 		t.Fatalf("file holds %q, want %q", got, "payload")
 	}
 }
+
+// TestTransformCmdline_DropsSocketPathAndFileWriters pins the belt gaps:
+// vhost-user socket-path= outside allowlist, -debugcon/-trace-file file
+// writers, and socket netdevs must not survive to privileged dest QEMU.
+func TestTransformCmdline_DropsSocketPathAndFileWriters(t *testing.T) {
+	t.Parallel()
+	rw := cmdlineRewrite{srcSandboxDir: "/run/vc/vm/src", dstSandboxDir: "/run/vc/vm/dst", tapIface: "tap0"}
+	for _, tt := range []struct {
+		name string
+		args []string
+	}{
+		{"vhost-user socket-path outside roots", []string{"/qemu", "-device", "vhost-user-fs-pci,socket-path=/tmp/evil.sock"}},
+		{"debugcon file", []string{"/qemu", "-debugcon", "file:/tmp/evil.log"}},
+		{"trace-file", []string{"/qemu", "-trace-file", "/tmp/evil.log"}},
+		{"socket netdev", []string{"/qemu", "-netdev", "socket,id=n0,listen=127.0.0.1:9999"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			_, out, err := transformCmdline(tt.args, rw)
+			if err != nil {
+				t.Fatalf("transformCmdline: %v", err)
+			}
+			joined := strings.Join(out, " ")
+			for _, bad := range []string{"/tmp/evil", "socket-path", "-debugcon", "-trace-file", "socket,id=n0"} {
+				if strings.Contains(joined, bad) {
+					t.Fatalf("unsafe token %q survived: %v", bad, out)
+				}
+			}
+		})
+	}
+	_, out, err := transformCmdline([]string{"/qemu", "-device", "vhost-user-fs-pci,socket-path=/run/vc/vm/dst/fs.sock"}, rw)
+	if err != nil {
+		t.Fatalf("transformCmdline: %v", err)
+	}
+	if !strings.Contains(strings.Join(out, " "), "socket-path=/run/vc/vm/dst/fs.sock") {
+		t.Fatalf("allowlisted socket-path dropped: %v", out)
+	}
+}
