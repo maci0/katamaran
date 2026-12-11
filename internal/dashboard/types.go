@@ -173,4 +173,13 @@ type App struct {
 	// through resetLoadgen).
 	loadgenTarget  string
 	loadgenIdemKey string
+	// loadgenIdemKeys/loadgenIdemReqs/loadgenIdemOrder are the completed-
+	// start ledger: a retry carrying a spent key after the generator
+	// stopped replays the accepted start instead of spawning a fresh
+	// generator and resetting the ping log. FIFO-bounded by
+	// maxMigrateIdempotencyKeys. resetLoadgen must not clear this map:
+	// the ledger outlives the running slot it describes.
+	loadgenIdemKeys  map[string]string
+	loadgenIdemReqs  map[string]string
+	loadgenIdemOrder []string
 }
