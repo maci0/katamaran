@@ -83,13 +83,23 @@ var trimFormKeys = formFieldSet(
 // cleanFormValues applies stripBOM to every parsed form value and
 // TrimSpace to the identity fields in trimFormKeys. Percent-decoding
 // already happened, so a BOM here is a decoded U+FEFF at a value head.
+// Order is load-bearing: stripBOM, TrimSpace, stripBOM, TrimSpace. A
+// value pasted as BOM+tab+value ("\ufeff\tkube-system") or tab+BOM+value
+// ("\ufeffkube-system" after a leading tab) hides the BOM behind
+// whitespace Go's TrimSpace does it not fold (U+FEFF is not a Go space,
+// though JS trim folds it), so BOM-first-only left "\tkube-system" or
+// "\ufeffkube-system" for the validator to reject while the browser,
+// which trims both, showed a clean value. Trimming first exposes the
+// BOM; stripping it then re-trims any whitespace it sheltered. The
+// second strip also covers BOM+whitespace+BOM+value. Interior BOMs
+// stay untouched and still fail validation.
 func cleanFormValues(r *http.Request) {
 	clean := func(key, v string) string {
-		v = stripBOM(v)
 		if _, ok := trimFormKeys[key]; ok {
-			v = strings.TrimSpace(v)
+			v = strings.TrimSpace(stripBOM(strings.TrimSpace(stripBOM(v))))
+			return v
 		}
-		return v
+		return stripBOM(v)
 	}
 	for key, vals := range r.PostForm {
 		for i, v := range vals {

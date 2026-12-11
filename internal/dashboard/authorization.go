@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"golang.org/x/text/unicode/norm"
 	"k8s.io/apimachinery/pkg/util/validation"
 
 	"github.com/maci0/katamaran/internal/orchestrator"
@@ -36,10 +37,20 @@ type namespaceScope struct {
 // whether the variable was present at all (os.LookupEnv): unset is the
 // documented cluster-wide default, while set-but-blank (including "") is
 // a startup error, so callers must not collapse the two via Getenv.
+//
+// Entries are canonicalized at ingestion — one leading BOM stripped
+// (an env value saved from an editor with a UTF-8 BOM, like the
+// dashboard form values), surrounding whitespace trimmed, then NFC —
+// and stored in that canonical form. allows applies the same
+// canonicalization to the candidate, mirroring orchestrator.SameNode /
+// samePod: an NFD spelling (macOS client) of the same namespace must
+// match, not silently authorize nothing. DNS-1123 labels are ASCII, so
+// the normalizer is a no-op on the common path; the BOM/trim steps are
+// what an operator-pasted allowlist actually trips on.
 func newNamespaceScope(csv string, set bool) (namespaceScope, error) {
 	scope := namespaceScope{allowed: map[string]struct{}{}}
 	for _, ns := range strings.Split(csv, ",") {
-		ns = strings.TrimSpace(ns)
+		ns = canonicalNamespace(ns)
 		if ns == "" {
 			continue
 		}
@@ -58,13 +69,23 @@ func newNamespaceScope(csv string, set bool) (namespaceScope, error) {
 	return scope, nil
 }
 
+// canonicalNamespace is the one canonical form for an allowlist entry
+// or a candidate namespace: one leading BOM stripped, surrounding
+// whitespace trimmed, NFC-normalized. Stored entries and lookups must
+// both pass through it or byte equality splits NFC/NFD twins.
+func canonicalNamespace(ns string) string {
+	return norm.NFC.String(strings.TrimSpace(stripBOM(strings.TrimSpace(ns))))
+}
+
 // allows reports whether the dashboard may act on an object in ns. The
-// zero namespaceScope (no allowlist configured) allows everything.
+// zero namespaceScope (no allowlist configured) allows everything. The
+// candidate is canonicalized like the stored entries, so an NFD or
+// BOM/space-padded spelling of an allowed namespace matches.
 func (s namespaceScope) allows(ns string) bool {
 	if len(s.allowed) == 0 {
 		return true
 	}
-	_, ok := s.allowed[ns]
+	_, ok := s.allowed[canonicalNamespace(ns)]
 	return ok
 }
 

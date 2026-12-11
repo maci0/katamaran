@@ -218,6 +218,17 @@ func (s *Server) OfferVMFrom(state MigrationState, sourcePath string) {
 	s.offerVM(state, sourcePath)
 }
 
+// sameVMID reports whether two migration IDs name the same queued VM
+// under NFC equality. The watcher already keys seen/current on the
+// NFC-normalized directory, but the meta file ID field is authored
+// independently by the dest writer (sandbox basename) and can arrive
+// NFD while a re-offer arrives NFC: byte equality would queue the
+// same VM twice for two shims to adopt. Mirrors the watcher's
+// metaSeenKey policy and orchestrator.SameNode.
+func sameVMID(a, b string) bool {
+	return a != "" && norm.NFC.String(a) == norm.NFC.String(b)
+}
+
 func (s *Server) offerVM(state MigrationState, sourcePath string) {
 	droppedID := ""
 	s.mu.Lock()
@@ -231,7 +242,7 @@ func (s *Server) offerVM(state MigrationState, sourcePath string) {
 	// replaces with the same content.
 	if state.ID != "" {
 		for i := range s.queue {
-			if s.queue[i].state.ID == state.ID {
+			if sameVMID(s.queue[i].state.ID, state.ID) {
 				// Keep the path tag: a re-offer from the same path (or an
 				// untagged retry of a tagged entry) must stay retractable
 				// by that path.
@@ -297,8 +308,8 @@ func (s *Server) RetractVM(byID, byPath string) []string {
 	var dropped []string
 	keep := s.queue[:0]
 	for _, q := range s.queue {
-		match := (byPath != "" && norm.NFC.String(q.sourcePath) == nfcPath && (byID == "" || q.state.ID == byID)) ||
-			(byPath == "" && byID != "" && q.state.ID == byID)
+		match := (byPath != "" && norm.NFC.String(q.sourcePath) == nfcPath && (byID == "" || sameVMID(q.state.ID, byID))) ||
+			(byPath == "" && byID != "" && sameVMID(q.state.ID, byID))
 		if match {
 			dropped = append(dropped, q.state.ID)
 			continue
