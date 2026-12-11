@@ -487,10 +487,10 @@ fuzz:
 
 # Run actual fuzzing for 30s per target. Each target is its own
 # prerequisite so `make -j4 fuzz-long` runs four targets at a time instead
-# of 40 serial 30s runs (~20 min wall). Targets write only their own
+# of 42 serial 30s runs (~21 min wall). Targets write only their own
 # testdata/fuzz/<name>/ corpus on a crasher, so parallel targets never
 # share an output path. Serial `make fuzz-long` still runs every target
-# exactly once; -j only overlaps them. (40 targets)
+# exactly once; -j only overlaps them. (42 targets)
 FUZZ_LONG_TARGETS := fuzz-qmp-ResponseUnmarshal fuzz-qmp-ClientProtocol \
 	fuzz-qmp-BlockJobInfoUnmarshal fuzz-qmp-MigrateInfoUnmarshal \
 	fuzz-qmp-ErrorFormat fuzz-qmp-ArgsSerialization \
@@ -501,13 +501,13 @@ FUZZ_LONG_TARGETS := fuzz-qmp-ResponseUnmarshal fuzz-qmp-ClientProtocol \
 	fuzz-migration-DecodePodLogVMConfigMarkers fuzz-hotplug-HasBlockdev \
 	fuzz-factory-WatcherScanMeta \
 	fuzz-orchestrator-ValidateSafeArgValue fuzz-orchestrator-ParseProgressFields \
-	fuzz-orchestrator-ParseInt64 fuzz-orchestrator-PhaseFromMarker \
+	fuzz-orchestrator-ParseInt64 fuzz-orchestrator-PhaseFromMarker fuzz-orchestrator-RenderJobs \
 	fuzz-controller-SpecToRequest fuzz-controller-ShouldDenyPodCreate \
 	fuzz-dashboard-SplitTarget \
 	fuzz-dashboard-ValidTargetPort fuzz-dashboard-ValidFormValue \
 	fuzz-dashboard-HandleMigrate fuzz-dashboard-HandleStatus \
 	fuzz-dashboard-HandleLoadgenStart fuzz-dashboard-HandleLoadgenStartTarget \
-	fuzz-dashboard-BlockedTargetIP fuzz-dashboard-CSRFAndRequestID \
+	fuzz-dashboard-BlockedTargetIP fuzz-dashboard-CSRFAndRequestID fuzz-dashboard-HandleStopsAndLists \
 	fuzz-sandboxpersist-FindSandboxPersist fuzz-orchestratorcmd-ReadRequest \
 	fuzz-mgr-HandleAdmit fuzz-shim-ValidAdoptedSandboxID \
 	fuzz-shim-DecodeAdoptedSandboxID fuzz-clispec-TakeOutputAndGate \
@@ -558,6 +558,8 @@ fuzz-orchestrator-ParseInt64:
 	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/orchestrator/ -fuzz=FuzzParseInt64 -fuzztime=30s
 fuzz-orchestrator-PhaseFromMarker:
 	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/orchestrator/ -fuzz=FuzzPhaseFromMarker -fuzztime=30s
+fuzz-orchestrator-RenderJobs:
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/orchestrator/ -fuzz=FuzzRenderJobs -fuzztime=30s
 fuzz-controller-SpecToRequest:
 	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/controller/ -fuzz=FuzzSpecToRequest -fuzztime=30s
 fuzz-controller-ShouldDenyPodCreate:
@@ -590,6 +592,8 @@ fuzz-shim-DecodeAdoptedSandboxID:
 	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./cmd/containerd-shim-katamaran-adopted-v2/ -fuzz=FuzzDecodeAdoptedSandboxID -fuzztime=30s
 fuzz-dashboard-CSRFAndRequestID:
 	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/dashboard/ -fuzz=FuzzCSRFAndRequestID -fuzztime=30s
+fuzz-dashboard-HandleStopsAndLists:
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/dashboard/ -fuzz=FuzzHandleStopsAndLists -fuzztime=30s
 fuzz-clispec-TakeOutputAndGate:
 	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/clispec/ -fuzz=FuzzTakeOutputAndGate -fuzztime=30s
 fuzz-logging-TruncateUTF8Prefix:

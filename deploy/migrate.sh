@@ -619,7 +619,7 @@ metadata:
     app.kubernetes.io/part-of: katamaran
     app.kubernetes.io/managed-by: kubectl
 spec:
-  nodeName: ${DEST_NODE}
+  nodeName: "${DEST_NODE}"
   restartPolicy: Never
   automountServiceAccountToken: false
   # Image ships no USER (root by design); pin the floor so kubelet runs

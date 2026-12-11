@@ -36,7 +36,7 @@ spec:
     spec:
       serviceAccountName: katamaran-source
       automountServiceAccountToken: true
-      nodeName: ${NODE_NAME}
+      nodeName: "${NODE_NAME}"
       # hostNetwork: true so the dest QEMU's migrate-incoming listener on
       # tcp:[::]:4444 binds the node's IP (which the source sees as
       # `--dest-ip`). With pod-network IPs the source would need separate

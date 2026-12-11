@@ -225,6 +225,7 @@ go test ./internal/mgr/ -fuzz=FuzzHandleAdmit -fuzztime=30s
 | `FuzzParseProgressFields` | `internal/orchestrator` | KATAMARAN_* marker payload parser |
 | `FuzzParseInt64` | `internal/orchestrator` | Marker integer field decoder (no clamping) |
 | `FuzzPhaseFromMarker` | `internal/orchestrator` | Marker phase value validation |
+| `FuzzRenderJobs` | `internal/orchestrator` | Fuzzed node/image/dest-IP/QMP/extra-args through the Job-template renderers: forbidden YAML/shell bytes always refused, accepted values land verbatim (NFC) in the privileged Job spec and its `sh -c` command |
 | `FuzzSplitTarget` | `internal/dashboard` | host:port target splitter used by ping/HTTP loadgen validation |
 | `FuzzValidTargetPort` | `internal/dashboard` | Port validator accepts only canonical decimal ports 1-65535 |
 | `FuzzValidFormValue` | `internal/dashboard` | Form value validation on arbitrary input |
@@ -232,6 +233,7 @@ go test ./internal/mgr/ -fuzz=FuzzHandleAdmit -fuzztime=30s
 | `FuzzHandleStatus` | `internal/dashboard` | `GET /api/status` query string through cursor parsing and windowing: decodable JSON with arrays never null, malformed cursor is a 400 |
 | `FuzzBlockedTargetIP` | `internal/dashboard` | SSRF screen per-address gate: empty/unparseable input stays blocked, blocked verdicts stick under IPv4-mapped IPv6 wrapping |
 | `FuzzCSRFAndRequestID` | `internal/dashboard` | Method/origin/referer/sec-fetch-site/request-id inputs through the production middleware chain: rejected requests never reach the handler, invalid request IDs are replaced |
+| `FuzzHandleStopsAndLists` | `internal/dashboard` | `/api/migrate/stop`, `/api/ping/stop`, `/api/pods`, `/api/nodes`, `/api/history` with fuzzed body/query/content-type: rejected stops fire no cancel/Stop, lists/history arrays never null, pods never disclose out-of-scope namespaces |
 | `FuzzFindSandboxPersist` | `internal/sandboxpersist` | Kata `persist.json` bytes through the node sandbox scanner; a returned record must re-decode to the same fields |
 | `FuzzReadRequest` | `cmd/katamaran-orchestrator` | JSON request decoding + validation on stdin bytes |
 | `FuzzHandleAdmit` | `internal/mgr` | Admission webhook HTTP handler with arbitrary request bodies (must never panic or wedge pod creation) |

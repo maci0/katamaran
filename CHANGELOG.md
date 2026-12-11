@@ -29,6 +29,9 @@ workflow refuses to publish a tag that has no section below.
   migration-meta watcher; the cmdline harness found and fixed bare-token
   sanitization bypasses, `readonly=` surviving on non-drive flags, and
   inherited-fd keys surviving outside `-netdev`/`-device`.
+- Fuzz coverage for the orchestrator Job-template renderers (privileged
+  YAML/`sh -c` sink) and the dashboard stop/list endpoints (rejected-stop
+  side-effect freedom, scope-filtered pods, non-null arrays).
 - Controller and factory observability: `katamaran-mgr` `/metrics` gains
   `katamaran_migrations_results_total{outcome}`,
   `katamaran_migrations_duration_ms_total` and

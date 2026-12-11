@@ -42,7 +42,7 @@ spec:
     spec:
       serviceAccountName: katamaran-source
       automountServiceAccountToken: true
-      nodeName: ${NODE_NAME}
+      nodeName: "${NODE_NAME}"
       hostNetwork: true
       hostPID: true
       restartPolicy: Never
