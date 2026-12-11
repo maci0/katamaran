@@ -220,9 +220,8 @@ func runProbeCLI(args []string, stdout, stderr io.Writer, reportFailure bool) in
 		return 2
 	}
 	if err := runProbe(socket); err != nil {
-		// Bare `probe` (pre-Gate) reports the failure itself; the
-		// post-Gate dispatch stays silent here and exitCLI adds the
-		// structured envelope.
+		// Text/auto probe reports the failure itself; the json dispatch
+		// stays silent here and exitCLI adds the structured envelope.
 		if reportFailure {
 			fmt.Fprintf(stderr, "Error: factory probe failed: %v\n", err)
 		}
@@ -285,12 +284,6 @@ func runProbe(socket string) error {
 }
 
 func main() {
-	// probe is intercepted before Gate: it is a healthcheck, not a user
-	// command, so it must not accept -o/schema plumbing or emit markers.
-	// Everything after `probe` is parsed by the probe FlagSet below.
-	if len(os.Args) > 1 && os.Args[1] == "probe" {
-		os.Exit(runProbeCLI(os.Args[2:], os.Stdout, os.Stderr, true))
-	}
 	mode, args, code, handled := clispec.Gate(os.Args[1:], os.Stdout, os.Stderr, "katamaran-factory", buildinfo.Version, gateDoc(), printUsage)
 	cliOutputMode = mode
 	if handled {
@@ -298,11 +291,16 @@ func main() {
 	}
 	// probe is a real subcommand, not the word-less main command: Gate
 	// leaves it in args (only the Bare serve word is stripped), so it is
-	// dispatched here after -o/schema handling — `-o json probe` probes;
-	// it must never fall through and start the server. A usage error
-	// here still gets the structured error envelope via exitCLI.
+	// dispatched here after -o/schema handling — `-o json probe` and
+	// `probe -o json` probe identically (Gate strips -o wherever it
+	// appears); it must never fall through and start the server. A usage
+	// or health error here still gets the structured error envelope via
+	// exitCLI in json mode; in text/auto mode runProbeCLI reports the
+	// failure itself. The bare HEALTHCHECK form (`probe --listen …`)
+	// therefore stays exit-code-only on success (silent) and one
+	// human-readable line on failure.
 	if len(args) > 0 && args[0] == "probe" {
-		code := runProbeCLI(args[1:], os.Stdout, os.Stderr, false)
+		code := runProbeCLI(args[1:], os.Stdout, os.Stderr, mode != "json")
 		if code == 0 {
 			os.Exit(0)
 		}

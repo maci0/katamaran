@@ -34,6 +34,13 @@ func TestValidListenAddr(t *testing.T) {
 		{"localhost", false},
 		{":65536", false},
 		{"", false},
+		// A misspelled IPv4 literal is a usage error, not a DNS name:
+		// it must fail validation (exit 2) instead of reaching listen
+		// as a runtime lookup failure (exit 1).
+		{"256.0.0.1:8081", false},
+		{"127.0.0.999:8081", false},
+		{"1.2.3:8081", true},
+		{"example.com:8081", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.addr, func(t *testing.T) {

@@ -23,12 +23,39 @@ import (
 // stored form does instead of failing startup with no hint it was padded.
 func ValidListenAddr(addr string) bool {
 	addr = strings.TrimSpace(addr)
-	_, port, err := net.SplitHostPort(addr)
+	host, port, err := net.SplitHostPort(addr)
 	if err != nil || port == "" {
+		return false
+	}
+	// A dotted-quad spelling that is not a valid IPv4 literal (e.g.
+	// 256.0.0.1) must fail as a usage error (exit 2), not fall through
+	// to DNS at listen time where it surfaces as a runtime exit 1.
+	// Hostnames and valid IP literals (v4 or v6) keep passing.
+	if ip := net.ParseIP(host); host != "" && ip == nil && looksLikeIPv4(host) {
 		return false
 	}
 	_, err = net.LookupPort("tcp", port)
 	return err == nil
+}
+
+// looksLikeIPv4 reports whether host is four dot-separated numeric
+// labels: the shape of an IPv4 literal, valid or not.
+func looksLikeIPv4(host string) bool {
+	parts := strings.Split(host, ".")
+	if len(parts) != 4 {
+		return false
+	}
+	for _, p := range parts {
+		if p == "" {
+			return false
+		}
+		for _, r := range p {
+			if r < '0' || r > '9' {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // DefaultShutdownTimeout bounds graceful shutdown when a caller passes
