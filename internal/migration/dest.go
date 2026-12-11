@@ -63,6 +63,17 @@ func RunDestination(ctx context.Context, cfg DestConfig) (retErr error) {
 		// since the orchestrator can't know the real sandbox UUID up front
 		// and bakes the well-known placeholder into the dest Job spec.
 		cfg.QMPSocket = overrideQMPSocket(cfg.QMPSocket, migcontract.DestDefaultQMPSocket, res.Sandbox)
+		// Pod mode resolves QMP from the pod; derive the tap/netns the
+		// same way so the documented zero-drop sch_plug buffering runs
+		// instead of silently skipping ("No TAP interface specified").
+		// Explicit --tap/--tap-netns win; the sandbox tap is tap0_kata
+		// inside the QEMU PID's netns.
+		if cfg.TapIface == "" {
+			cfg.TapIface = DefaultTapIface
+		}
+		if cfg.TapNetns == "" && res.PID > 0 {
+			cfg.TapNetns = filepath.Join("/proc", strconv.Itoa(res.PID), "ns", "net")
+		}
 	}
 
 	// Validate all cheap config invariants before any side effects. In

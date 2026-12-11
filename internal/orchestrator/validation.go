@@ -33,6 +33,16 @@ func SameNode(source, dest string) bool {
 	return norm.NFC.String(source) == norm.NFC.String(dest)
 }
 
+// samePod reports whether two pod refs name the same pod under NFC equality
+// in both namespace and name, mirroring SameNode.
+func samePod(a, b *PodRef) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	return norm.NFC.String(a.Namespace) == norm.NFC.String(b.Namespace) &&
+		norm.NFC.String(a.Name) == norm.NFC.String(b.Name)
+}
+
 // Validate checks a Request for required fields and mode consistency. Exposed
 // so callers (e.g. the dashboard's HTTP handler) can pre-validate before
 // calling Apply.
@@ -89,6 +99,9 @@ func Validate(req Request) error {
 	}
 	if req.DestPod != nil && (req.DestPod.Name == "" || req.DestPod.Namespace == "") {
 		return errors.New("destPod requires both Name and Namespace")
+	}
+	if samePod(req.SourcePod, req.DestPod) {
+		return errors.New("sourcePod and destPod must differ")
 	}
 	// Enum checks are case-sensitive and accept only the canonical
 	// lowercase values rendered into Job args. The katamaran CLI normalizes
