@@ -98,6 +98,18 @@ const (
 	MigrateStatusCancelled           MigrateStatus = "cancelled"
 )
 
+// IsTerminal reports whether the migration reached a finished state:
+// completed, failed, and cancelled never transition again. Every other
+// status (the eight in-progress values, and any unknown/future spelling
+// QEMU may add) is non-terminal, so pollers keep waiting on it.
+func (s MigrateStatus) IsTerminal() bool {
+	switch s {
+	case MigrateStatusCompleted, MigrateStatusFailed, MigrateStatusCancelled:
+		return true
+	}
+	return false
+}
+
 // MigrateInfo represents the response from query-migrate.
 type MigrateInfo struct {
 	Status    MigrateStatus `json:"status"`

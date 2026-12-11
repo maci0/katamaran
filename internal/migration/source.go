@@ -784,6 +784,9 @@ func clampPct(pct float64) float64 {
 // state. Returns (true, nil) for completed, (true, err) for failed/cancelled,
 // and (false, nil) for in-progress states.
 func migrationTerminalError(status qmp.MigrateStatus, errorDesc string) (bool, error) {
+	if !status.IsTerminal() {
+		return false, nil
+	}
 	switch status {
 	case qmp.MigrateStatusCompleted:
 		return true, nil
@@ -792,10 +795,8 @@ func migrationTerminalError(status qmp.MigrateStatus, errorDesc string) (bool, e
 			return true, fmt.Errorf("%w: %s", errMigrationFailed, errorDesc)
 		}
 		return true, errMigrationFailed
-	case qmp.MigrateStatusCancelled:
-		return true, errMigrationCancelled
 	}
-	return false, nil
+	return true, errMigrationCancelled
 }
 
 // cancelMirrorJobs force-cancels every drive-mirror block job. Best-effort:

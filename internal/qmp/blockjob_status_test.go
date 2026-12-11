@@ -27,6 +27,28 @@ func TestBlockJobStatusTerminal(t *testing.T) {
 	}
 }
 
+// TestMigrateStatusIsTerminal pins the terminal classification of every
+// query-migrate status against the closed upstream set: completed,
+// failed, and cancelled never transition again; the eight in-progress
+// statuses (and any unknown/future spelling) do not count as terminal,
+// so a poller keeps waiting on them exactly as the pre-method switch in
+// migrationTerminalError did.
+func TestMigrateStatusIsTerminal(t *testing.T) {
+	t.Parallel()
+	for _, s := range []MigrateStatus{MigrateStatusCompleted, MigrateStatusFailed, MigrateStatusCancelled} {
+		if !s.IsTerminal() {
+			t.Errorf("status %q: IsTerminal = false, want true", s)
+		}
+	}
+	for _, s := range []MigrateStatus{MigrateStatusNone, MigrateStatusSetup, MigrateStatusActive,
+		MigrateStatusPreSwitchover, MigrateStatusDeviceAndContention, MigrateStatusPostSwitchover,
+		MigrateStatusPaused, MigrateStatusCancelling, "", "bogus"} {
+		if s.IsTerminal() {
+			t.Errorf("status %q: IsTerminal = true, want false", s)
+		}
+	}
+}
+
 func TestMigrateStatusNoneUnmarshal(t *testing.T) {
 	t.Parallel()
 	var info MigrateInfo

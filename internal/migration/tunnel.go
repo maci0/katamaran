@@ -126,7 +126,7 @@ func setupTunnel(ctx context.Context, dest, vm netip.Addr, tunnelMode TunnelMode
 	case tunnelMode == TunnelModeGRE && dest.Is6():
 		mode = "ip6gre"
 	case tunnelMode == TunnelModeGRE:
-		mode = "gre"
+		mode = string(TunnelModeGRE)
 	case dest.Is6():
 		mode = "ip6ip6"
 	default:
