@@ -21,8 +21,10 @@ spec:
         app.kubernetes.io/component: node-agent
         app.kubernetes.io/part-of: katamaran
         app.kubernetes.io/managed-by: kubectl
+      annotations:
         # Two containers (keepalive, factory). Without this, `kubectl logs`
-        # and `kubectl exec` on the DaemonSet pod require -c.
+        # and `kubectl exec` on the DaemonSet pod require -c. kubectl reads
+        # this as a pod annotation, so it must not live under labels:.
         kubectl.kubernetes.io/default-container: factory
     spec:
       automountServiceAccountToken: false

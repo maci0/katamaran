@@ -170,6 +170,59 @@ func TestMgrLeaderLabelRBACMatchesWebhookSelector(t *testing.T) {
 	}
 }
 
+// TestMultiContainerPodsNameADefaultContainer pins
+// kubectl.kubernetes.io/default-container as a pod-template annotation
+// (where kubectl reads it) on every multi-container workload, and
+// rejects it under labels: a label with that key is inert, so
+// `kubectl logs`/`exec` silently still require -c on the node-agent pod.
+func TestMultiContainerPodsNameADefaultContainer(t *testing.T) {
+	const key = "kubectl.kubernetes.io/default-container"
+	checked := 0
+	for _, path := range manifestFiles(t) {
+		rel, _ := filepath.Rel(repoRoot(t), path)
+		for _, obj := range decodeAll(t, path) {
+			var containers []any
+			var labels, annotations map[string]string
+			switch obj.GetKind() {
+			case "Pod":
+				labels = obj.GetLabels()
+				annotations = obj.GetAnnotations()
+				containers, _, _ = unstructured.NestedSlice(obj.Object, "spec", "containers")
+			case "Deployment", "DaemonSet", "StatefulSet", "Job":
+				labels, _, _ = unstructured.NestedStringMap(obj.Object, "spec", "template", "metadata", "labels")
+				annotations, _, _ = unstructured.NestedStringMap(obj.Object, "spec", "template", "metadata", "annotations")
+				containers, _, _ = unstructured.NestedSlice(obj.Object, "spec", "template", "spec", "containers")
+			default:
+				continue
+			}
+			if _, bad := labels[key]; bad {
+				t.Errorf("%s: %s %s carries %s as a label; kubectl reads it from pod annotations only",
+					rel, obj.GetKind(), obj.GetName(), key)
+			}
+			if len(containers) < 2 {
+				continue
+			}
+			checked++
+			want := annotations[key]
+			found := false
+			for _, c := range containers {
+				if m, ok := c.(map[string]any); ok {
+					if name, _ := m["name"].(string); name == want {
+						found = true
+					}
+				}
+			}
+			if !found {
+				t.Errorf("%s: %s %s has %d containers but annotation %s=%q names none of them; kubectl logs/exec require -c",
+					rel, obj.GetKind(), obj.GetName(), len(containers), key, want)
+			}
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no multi-container workload found; the default-container check passed vacuously")
+	}
+}
+
 // TestMgrLeaseGrantIsNamespaced pins the leader-election grant to
 // kube-system: a cluster-wide grant would let the mgr SA acquire a
 // Lease (named anything) in every namespace. The Role carries
