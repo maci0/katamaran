@@ -1,0 +1,16 @@
+# Installs the Node version pinned in .node-version, the single source of
+# truth `make test` needs for `node --test internal/dashboard/*.test.cjs`.
+# Without this step CI ran the dashboard tests (and the biome lint, which
+# shells out to npx) on whatever Node the runner image happened to ship,
+# so a runner bump could change the test runtime without any commit
+# saying so. Callers must check out the tree first: the version file is
+# read from the workspace.
+name: Setup Node
+description: Install Node at the version pinned in .node-version
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version-file: .node-version

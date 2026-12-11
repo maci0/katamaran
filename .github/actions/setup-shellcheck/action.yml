@@ -1,0 +1,36 @@
+# Installs the pinned ShellCheck binary (restored from the caller's cache
+# when present) so `make lint-shell` runs the same analyzer version in CI,
+# in release verification, and as locally. Without this step CI used the
+# runner image's preinstalled shellcheck, and a runner bump could add or
+# drop a lint rule with no commit in this repo saying so -- the same
+# hazard the pinned yamllint and biome installs already guard against.
+#
+# Callers set SHELLCHECK_VERSION and SHELLCHECK_SHA256 in the job env and
+# cache ~/.local/bin/shellcheck under a key derived from the version, so
+# a bump installs a fresh binary. The download is verified against
+# SHELLCHECK_SHA256 before it runs; on a mismatch the step fails loud
+# rather than executing an unverified binary.
+#
+# Locally `make lint-shell` still expects shellcheck on PATH
+# (Makefile's check target fails loud when absent); CI puts the pinned
+# binary on PATH via GITHUB_PATH so both paths run the same version.
+name: Setup ShellCheck
+description: Install ShellCheck at SHELLCHECK_VERSION, verified by SHA-256
+
+runs:
+  using: composite
+  steps:
+    - name: Install pinned ShellCheck if the cached binary is missing
+      shell: bash
+      run: |
+        mkdir -p "$HOME/.local/bin"
+        if [ ! -x "$HOME/.local/bin/shellcheck" ]; then
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          curl -fsSL -o "$tmp/shellcheck.tar.xz" \
+            "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.xz"
+          printf '%s  %s\n' "$SHELLCHECK_SHA256" "$tmp/shellcheck.tar.xz" | sha256sum -c -
+          tar -xJf "$tmp/shellcheck.tar.xz" -C "$tmp"
+          install -m 0755 "$tmp/shellcheck-v${SHELLCHECK_VERSION}/shellcheck" "$HOME/.local/bin/shellcheck"
+        fi
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"

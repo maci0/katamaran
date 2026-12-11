@@ -28,7 +28,7 @@ jobs:
         with:
           persist-credentials: false
       # node-version-file reads .node-version (the version AGENTS.md pins
-      # for local `make test`); without this the gate runs on whatever Node
+      # for local runs); without this the gate runs on whatever Node
       # the runner image happens to ship, so a runner bump can turn a
       # green build red without a commit that says so.
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -38,6 +38,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - uses: ./.github/actions/setup-node
       - name: Verify go modules
         run: go mod verify
       - name: Lint
@@ -72,6 +73,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - uses: ./.github/actions/setup-node
       - name: Lint
         run: make vet
       - name: Unit tests
@@ -83,7 +85,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
-      SHELLCHECK_VERSION: v0.9.0
+      SHELLCHECK_VERSION: 0.9.0
       SHELLCHECK_SHA256: 700324c6dd0ebea0117591c6cc9d7350d9c7c5c287acbad7630fa17b1d4d9e2f
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -93,13 +95,12 @@ jobs:
       # shellcheck: the gate's diagnostics differ across builds (see the
       # SC2317/SC2329 note in scripts/minikube-test.sh), so an unpinned
       # tool lets a runner-image bump flip the gate without a commit.
-      - name: Install pinned shellcheck
-        run: |
-          asset="shellcheck-${SHELLCHECK_VERSION}.linux.x86_64.tar.xz"
-          curl -fsSL -o "${asset}" "https://github.com/koalaman/shellcheck/releases/download/${SHELLCHECK_VERSION}/${asset}"
-          printf '%s  %s\n' "${SHELLCHECK_SHA256}" "${asset}" | sha256sum -c -
-          tar -xJf "${asset}"
-          install -m 0755 "shellcheck-${SHELLCHECK_VERSION}/shellcheck" "${HOME}/.local/bin/shellcheck"
+      - name: Cache ShellCheck binary
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/bin/shellcheck
+          key: shellcheck-${{ runner.os }}-${{ env.SHELLCHECK_VERSION }}
+      - uses: ./.github/actions/setup-shellcheck
       - name: Lint shell scripts
         env:
           PATH: ${{ env.HOME }}/.local/bin:${{ env.PATH }}
@@ -112,6 +113,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/setup-node
       - name: Lint dashboard JS
         uses: ./.github/actions/lint-js
 

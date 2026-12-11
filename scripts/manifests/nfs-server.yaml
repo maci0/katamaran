@@ -8,12 +8,16 @@ spec:
   nodeName: ${NODE_NAME}
   containers:
   - name: nfs-server
-    # Pinned (tag :12 digest from Docker Hub). The image needs privileged
-    # to export the shared directory, so there is no non-root floor to add:
+    # Pinned (tag :12 digest from Docker Hub; tag 12, linux/amd64 only):
+    # a retagged upstream image must not change what this privileged
+    # test pod runs. Bump both. The image needs privileged to export
+    # the shared directory, so there is no non-root floor to add:
     # privileged containers drop runAsNonRoot regardless of the USER.
     image: itsthenetwork/nfs-server-alpine:12@sha256:7fa99ae65c23c5af87dd4300e543a86b119ed15ba61422444207efc7abd0ba20
     securityContext:
       privileged: true
+      seccompProfile:
+        type: RuntimeDefault
     ports:
     - containerPort: 2049
       name: nfs

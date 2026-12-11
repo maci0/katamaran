@@ -34,6 +34,8 @@ jobs:
     env:
       GOVULNCHECK_VERSION: v1.7.0
       YAMLLINT_VERSION: 1.38.0
+      SHELLCHECK_VERSION: 0.9.0
+      SHELLCHECK_SHA256: 700324c6dd0ebea0117591c6cc9d7350d9c7c5c287acbad7630fa17b1d4d9e2f
     permissions:
       contents: read
     steps:
@@ -47,6 +49,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - uses: ./.github/actions/setup-node
       - name: Validate release tag
         env:
           REF_NAME: ${{ github.ref_name }}
@@ -70,16 +73,12 @@ jobs:
           } | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Lint
         run: make vet
-      - name: Install pinned shellcheck
-        env:
-          SHELLCHECK_VERSION: v0.9.0
-          SHELLCHECK_SHA256: 700324c6dd0ebea0117591c6cc9d7350d9c7c5c287acbad7630fa17b1d4d9e2f
-        run: |
-          asset="shellcheck-${SHELLCHECK_VERSION}.linux.x86_64.tar.xz"
-          curl -fsSL -o "${asset}" "https://github.com/koalaman/shellcheck/releases/download/${SHELLCHECK_VERSION}/${asset}"
-          printf '%s  %s\n' "${SHELLCHECK_SHA256}" "${asset}" | sha256sum -c -
-          tar -xJf "${asset}"
-          install -m 0755 "shellcheck-${SHELLCHECK_VERSION}/shellcheck" "${HOME}/.local/bin/shellcheck"
+      - name: Cache ShellCheck binary
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/bin/shellcheck
+          key: shellcheck-${{ runner.os }}-pinned-${{ env.SHELLCHECK_VERSION }}
+      - uses: ./.github/actions/setup-shellcheck
       - name: Lint shell scripts
         env:
           PATH: ${{ env.HOME }}/.local/bin:${{ env.PATH }}
