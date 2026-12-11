@@ -689,15 +689,21 @@ func phaseBreakdown(start time.Time, phaseAt map[orchestrator.StatusPhase]time.T
 // divisors, so the labels use IEC units). Avoids the overhead of pulling in a
 // units library for one display string.
 func humanBytes(n int64) string {
+	// A negative count (scraped from a pod log; parseInt64 accepts '-')
+	// cannot take a scaled branch: float64(-1024)/(1<<10) would render
+	// "-1.0 KiB" while the browser renders "-1024 B" for the same value.
+	// Clamp to bytes so both surfaces agree, matching transferPercent's
+	// clamp of the same input.
+	if n < 1<<10 {
+		return fmt.Sprintf("%d B", n)
+	}
 	switch {
 	case n >= 1<<30:
 		return fmt.Sprintf("%.2f GiB", float64(n)/(1<<30))
 	case n >= 1<<20:
 		return fmt.Sprintf("%.1f MiB", float64(n)/(1<<20))
-	case n >= 1<<10:
-		return fmt.Sprintf("%.1f KiB", float64(n)/(1<<10))
 	default:
-		return fmt.Sprintf("%d B", n)
+		return fmt.Sprintf("%.1f KiB", float64(n)/(1<<10))
 	}
 }
 

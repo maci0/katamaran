@@ -431,6 +431,15 @@ if [[ -x "${MIGRATE_SCRIPT}" ]]; then
         fail "migrate.sh should validate --tap format"
     fi
 
+    # Bash [[ -gt ]] wraps past 2^63: 9223372036854775808 compared <= 60000
+    # and reached the Go binary, which rejects it late (or wraps elsewhere).
+    BAD_DT_ERR=$("${MIGRATE_SCRIPT}" --source-node a --dest-node b --tap tap0 --qmp-source /tmp/sock1 --qmp-dest /tmp/sock2 --dest-ip 10.0.0.2 --vm-ip 10.244.0.9 --image katamaran:dev --downtime 9223372036854775808 2>&1 || true)
+    if grep -q -- "--downtime must be between 1 and 60000" <<< "${BAD_DT_ERR}"; then
+        pass "migrate.sh rejects overflowing --downtime"
+    else
+        fail "migrate.sh should reject overflowing --downtime"
+    fi
+
     # A failed destination-job wait after a successful source wait must not
     # surface exit 0: scripts consuming migrate.sh would see a broken
     # migration as success and skip their own failure handling.

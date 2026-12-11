@@ -166,6 +166,26 @@ need_arg() {
     fi
 }
 
+# int_in_range reports whether $1 (decimal digits only; callers regex-check
+# first) is <= $2, without bash arithmetic: [[ -gt ]] parses operands as
+# int64 and wraps past 2^63, so 9223372036854775808 compared "not greater"
+# than 60000 and slipped past the bound, and a leading zero parses as
+# octal. Strip leading zeros, then compare by length, then lexicographically
+# (equal-length digit strings order numerically). Keep in sync with
+# scripts/lib.sh.
+# Usage: int_in_range "$value" "$max"
+int_in_range() {
+    local v="$1" max="$2"
+    while [[ "$v" == 0?* ]]; do v="${v#0}"; done
+    if [[ ${#v} -gt ${#max} ]]; then
+        return 1
+    fi
+    if [[ ${#v} -eq ${#max} && "$v" > "$max" ]]; then
+        return 1
+    fi
+    return 0
+}
+
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --source-node) need_arg "$1" "${2:-}"; SOURCE_NODE="$2"; shift 2 ;;
@@ -256,7 +276,7 @@ if [[ ! "$DOWNTIME" =~ ^[1-9][0-9]*$ ]]; then
     exit 2
 fi
 
-if [[ "$DOWNTIME" -gt 60000 ]]; then
+if ! int_in_range "$DOWNTIME" 60000; then
     echo "Error: --downtime must be between 1 and 60000, got '$DOWNTIME'" >&2
     exit 2
 fi
@@ -266,7 +286,7 @@ if [[ -n "$AUTO_DOWNTIME_FLOOR_MS" && ! "$AUTO_DOWNTIME_FLOOR_MS" =~ ^[0-9]+$ ]]
     exit 2
 fi
 
-if [[ -n "$AUTO_DOWNTIME_FLOOR_MS" && "$AUTO_DOWNTIME_FLOOR_MS" -gt 60000 ]]; then
+if [[ -n "$AUTO_DOWNTIME_FLOOR_MS" ]] && ! int_in_range "$AUTO_DOWNTIME_FLOOR_MS" 60000; then
     echo "Error: --auto-downtime-floor-ms must be between 0 and 60000, got '$AUTO_DOWNTIME_FLOOR_MS'" >&2
     exit 2
 fi
@@ -281,7 +301,7 @@ if [[ -n "$CNI_CONVERGENCE_DELAY" && ! "$CNI_CONVERGENCE_DELAY" =~ ^[0-9]+$ ]]; 
     exit 2
 fi
 
-if [[ -n "$CNI_CONVERGENCE_DELAY" && "$CNI_CONVERGENCE_DELAY" -gt 600 ]]; then
+if [[ -n "$CNI_CONVERGENCE_DELAY" ]] && ! int_in_range "$CNI_CONVERGENCE_DELAY" 600; then
     echo "Error: --cni-convergence-delay must be between 0 and 600, got '$CNI_CONVERGENCE_DELAY'" >&2
     exit 2
 fi

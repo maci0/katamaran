@@ -19,6 +19,25 @@ need_arg() {
     fi
 }
 
+# int_in_range reports whether $1 (decimal digits only; callers regex-check
+# first) is <= $2, without bash arithmetic: [[ -gt ]] parses operands as
+# int64 and wraps past 2^63, so 9223372036854775808 compared "not greater"
+# than 60000 and slipped past the bound, and a leading zero parses as
+# octal. Strip leading zeros, then compare by length, then lexicographically
+# (equal-length digit strings order numerically).
+# Usage: int_in_range "$value" "$max"
+int_in_range() {
+    local v="$1" max="$2"
+    while [[ "$v" == 0?* ]]; do v="${v#0}"; done
+    if [[ ${#v} -gt ${#max} ]]; then
+        return 1
+    fi
+    if [[ ${#v} -eq ${#max} && "$v" > "$max" ]]; then
+        return 1
+    fi
+    return 0
+}
+
 # --- Output helpers ---
 
 if [[ -z "${NO_COLOR:-}" && -t 1 ]]; then

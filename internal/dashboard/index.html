@@ -875,6 +875,10 @@
     // Binary divisors, so the labels use IEC units: matches the backend's
     // humanBytes in migrate.go.
     function humanBytes(n) {
+        // Non-finite/non-numeric counts (malformed status payload) render
+        // as 0 B instead of "NaN B"/"Infinity GiB"; negative counts stay
+        // in bytes, matching the backend clamp.
+        if (!Number.isFinite(n)) n = 0;
         if (n >= (1<<30)) return (n/(1<<30)).toFixed(2) + ' GiB';
         if (n >= (1<<20)) return (n/(1<<20)).toFixed(1) + ' MiB';
         if (n >= (1<<10)) return (n/(1<<10)).toFixed(1) + ' KiB';
@@ -1222,7 +1226,10 @@
                 var chartBox = document.getElementById('latencyChart').parentElement;
                 if (latencies.length > 0) {
                     var avg = latencies.reduce(function(a,b){return a+b;},0) / latencies.length;
-                    var maxVal = Math.max.apply(null, latencies);
+                    // Reduce, not Math.max.apply: spreading a large sample
+                    // array as call arguments overflows the stack past
+                    // ~100k entries and would break the whole status poll.
+                    var maxVal = latencies.reduce(function(a,b){return Math.max(a,b);}, 0);
                     document.getElementById('stat-avg').textContent = avg.toFixed(2) + ' ms';
                     document.getElementById('stat-max').textContent = maxVal.toFixed(2) + ' ms';
                     chartBox.setAttribute('aria-label', 'Latency chart: ' + pings.length + ' samples, avg ' + avg.toFixed(2) + 'ms, max ' + maxVal.toFixed(2) + 'ms, ' + errors + ' dropped');
@@ -1239,7 +1246,7 @@
                     latencyChart.data.labels = pings.map(function(p){var d = new Date(p.time); return Number.isNaN(d.getTime()) ? p.time : (d.toLocaleTimeString() + ' (' + d.toISOString().slice(11,19) + 'Z)');});
                     latencyChart.data.datasets[0].data = pings.map(function(p){return p.error ? null : p.latency;});
 
-                    var maxLat = latencies.length > 0 ? Math.max.apply(null, latencies) * 1.5 : 10;
+                    var maxLat = latencies.length > 0 ? maxVal * 1.5 : 10;
                     var errPts = pings.map(function(p){return p.error ? maxLat : null;});
                     if (latencyChart.data.datasets.length === 1) {
                         latencyChart.data.datasets.push({

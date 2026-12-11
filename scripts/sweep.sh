@@ -51,7 +51,7 @@ for downtime in "${DOWNTIMES[@]}"; do
     if [[ "$downtime" == "auto" ]]; then
         continue
     fi
-    if [[ ! "$downtime" =~ ^[1-9][0-9]*$ || "$downtime" -gt 60000 ]]; then
+    if [[ ! "$downtime" =~ ^[1-9][0-9]*$ ]] || ! int_in_range "$downtime" 60000; then
         error "downtime values must be positive integers between 1 and 60000, or 'auto' (got '${downtime}')"
         exit 2
     fi

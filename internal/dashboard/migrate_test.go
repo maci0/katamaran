@@ -22,6 +22,10 @@ func TestHumanBytes(t *testing.T) {
 	}{
 		{0, "0 B"},
 		{-5, "-5 B"},
+		// Negative counts must stay in bytes: a scaled branch would
+		// render "-1.0 KiB" here but "-1024 B" in the browser.
+		{-1024, "-1024 B"},
+		{-(1 << 20), "-1048576 B"},
 		{1023, "1023 B"},
 		{1 << 10, "1.0 KiB"},
 		{1536, "1.5 KiB"},
