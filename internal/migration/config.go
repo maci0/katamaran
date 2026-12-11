@@ -10,6 +10,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/maci0/katamaran/internal/migcontract"
 	"github.com/maci0/katamaran/internal/qmp"
 )
 
@@ -115,8 +116,8 @@ const (
 	// RTT-based downtime estimate. Accounts for QEMU processing latency
 	// that is independent of network RTT, plus enough headroom for
 	// kata-agent / kernel page-dirtying so an idle VM still converges.
-	// 25ms matches the manual --downtime default (1 frame at 40Hz).
-	rttMinOverheadMS = 25
+	// migcontract.DefaultDowntimeMS matches the manual --downtime default (1 frame at 40Hz).
+	rttMinOverheadMS = migcontract.DefaultDowntimeMS
 
 	// rttDialTimeout is the maximum time to wait for each ICMP echo reply
 	// when measuring round-trip time to the destination.

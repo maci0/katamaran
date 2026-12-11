@@ -80,7 +80,7 @@ Source mode flags:
   --downtime int           Max allowed downtime in milliseconds, 1-60000 (default 25)
   --auto-downtime          Auto-calculate downtime based on RTT (overrides --downtime)
   --auto-downtime-floor-ms int
-                           Lower bound + overhead for auto-downtime in ms, 0-60000 (0 uses compiled-in 25ms; ignored without --auto-downtime)
+                           Lower bound + overhead for auto-downtime in ms, 0-60000 (0 uses the compiled-in downtime default; ignored without --auto-downtime)
   --cni-convergence-delay duration
                            Post-cutover wait keeping the IP tunnel alive while the CNI rebinds the pod (0 uses compiled-in 5s)
   --emit-cmdline-to string Capture source QEMU /proc/<pid>/cmdline to this path before migration
@@ -226,7 +226,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, outputMod
 	driveID := fs.String("drive-id", "drive-virtio-disk0", "QEMU block device ID(s), comma-separated for multi-disk")
 	sharedStorage := fs.Bool("shared-storage", false, "Skip NBD drive-mirror (use with shared storage)")
 	tunnelMode := fs.String("tunnel-mode", "ipip", "Tunnel mode: 'ipip', 'gre', or 'none'")
-	downtimeLimit := fs.Int("downtime", 25, fmt.Sprintf("Max allowed downtime in milliseconds (1-%d)", migcontract.MaxDowntimeMS))
+	downtimeLimit := fs.Int("downtime", migcontract.DefaultDowntimeMS, fmt.Sprintf("Max allowed downtime in milliseconds (1-%d)", migcontract.MaxDowntimeMS))
 	autoDowntime := fs.Bool("auto-downtime", false, "Auto-calculate downtime based on RTT (overrides --downtime)")
 	autoDowntimeFloor := fs.Int("auto-downtime-floor-ms", 0, fmt.Sprintf("Lower bound + overhead for the auto-calculated downtime, 0-%d (0 uses the compiled-in default of 25ms). Ignored without --auto-downtime", migcontract.MaxDowntimeMS))
 	cniConvergenceDelay := fs.Duration("cni-convergence-delay", 0, "Post-cutover wait that keeps the IP tunnel alive while the CNI propagates the pod's new node binding (0 uses the compiled-in default of 5s)")

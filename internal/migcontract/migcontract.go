@@ -115,6 +115,14 @@ const MaxMultifdChannels = 255
 // drifting apart and rejecting values another layer accepts.
 const MaxDowntimeMS = 60000
 
+// DefaultDowntimeMS is the downtime limit every entry point falls back
+// to when the caller supplies none: the katamaran CLI's --downtime
+// default, the CRD's downtimeMS default, the dashboard's omission
+// default, and RunSource's zero sentinel. One constant so no layer
+// silently pauses the guest with no bound (0) while another uses 25ms —
+// the same drift DefaultMultifdChannels already guards for multifd.
+const DefaultDowntimeMS = 25
+
 // MaxCNIConvergenceDelay is the upper bound accepted for the CNI
 // convergence wait at every layer. It matches the CRD schema maximum
 // and the orchestrator validator so a value one layer accepts is not

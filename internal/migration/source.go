@@ -266,6 +266,14 @@ func RunSource(ctx context.Context, cfg SourceConfig) error {
 
 	var mirrorJobIDs []string
 	downtimeLimitMS := cfg.DowntimeLimitMS
+	if downtimeLimitMS <= 0 {
+		// Zero is the omitted sentinel (the CLI/CRD default 25 only
+		// reaches here when a caller built SourceConfig directly).
+		// QEMU treats downtime-limit 0 as no bound, so an omitted value
+		// would pause the guest with no cutover trigger; fall back to
+		// the shared default like every other entry point.
+		downtimeLimitMS = migcontract.DefaultDowntimeMS
+	}
 
 	if !cfg.SharedStorage {
 		// Safety net for every early return above the explicit cancel below.

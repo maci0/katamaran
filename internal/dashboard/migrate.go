@@ -215,7 +215,11 @@ func (a *App) handleMigrate(w http.ResponseWriter, r *http.Request) {
 
 	// Validate optional fields before acquiring the migration lock to avoid
 	// needing state rollback on validation failure.
-	var downtimeMS int
+	// Omitted downtime means the shared default, like the CLI --downtime
+	// and the CRD. Leaving 0 would reach the dest Job without a
+	// --downtime arg (native_jobs forwards only >0), so QEMU would run
+	// with no downtime bound while every other entry point defaults 25ms.
+	downtimeMS := migcontract.DefaultDowntimeMS
 	if dt := r.PostFormValue("downtime"); dt != "" {
 		d, err := strconv.Atoi(dt)
 		if err != nil || d < 1 || d > migcontract.MaxDowntimeMS {
