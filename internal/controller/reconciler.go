@@ -617,6 +617,9 @@ func (r *Reconciler) resolveSourcePodDiscovery(ctx, discoveryCtx context.Context
 	// Get and slipping past the same-node rejection.
 	req.SourceNode = norm.NFC.String(src.Node)
 	req.DestNode = norm.NFC.String(req.DestNode)
+	if req.SourcePod != nil && src.UID != "" {
+		req.SourcePod.UID = src.UID
+	}
 
 	if req.DestNode == "" {
 		// Auto-select mode: copy the source pod's scheduling
@@ -701,8 +704,20 @@ func (r *Reconciler) dispatch(ctx context.Context, key types.NamespacedName, obj
 	// duplicate the migration, so retry hard before giving up (each failure
 	// is logged by patchStatusUpdate). The migration is already running;
 	// even after all retries fail we keep watching so later patches can
-	// still persist state.
-	r.patchStatusRetry(ctx, key, string(id), string(orchestrator.PhaseSubmitted), "submitted to orchestrator", "")
+	// still persist state. The anchor also persists the source pod UID
+	// captured at dispatch: recovery replaying source cleanup must
+	// delete exactly that pod incarnation, never a same-named
+	// replacement the workload controller created after the original.
+	anchorUID := ""
+	if req.SourcePod != nil {
+		anchorUID = req.SourcePod.UID
+	}
+	r.patchStatusAnchored(ctx, key, orchestrator.StatusUpdate{
+		ID:           id,
+		Phase:        orchestrator.PhaseSubmitted,
+		Message:      "submitted to orchestrator",
+		SourcePodUID: anchorUID,
+	}, "")
 
 	updates, err := r.Orchestrator.Watch(jobCtx, id)
 	if err != nil {
@@ -860,13 +875,13 @@ func (r *Reconciler) handleMigrationOutcome(key types.NamespacedName, req orches
 			defer cleanupCancel()
 			switch req.SourceCleanup {
 			case orchestrator.SourceCleanupDelete:
-				if err := r.Discoverer.DeletePod(cleanupCtx, req.SourcePod.Namespace, req.SourcePod.Name); err != nil {
+				if err := r.Discoverer.DeletePod(cleanupCtx, *req.SourcePod); err != nil {
 					slog.Warn("Source pod delete failed (migration succeeded)", "pod", req.SourcePod.Namespace+"/"+req.SourcePod.Name, "error", err)
 				} else {
 					slog.Info("Source pod deleted", "pod", req.SourcePod.Namespace+"/"+req.SourcePod.Name)
 				}
 			case orchestrator.SourceCleanupOrphan:
-				if err := r.Discoverer.OrphanAndDeletePod(cleanupCtx, req.SourcePod.Namespace, req.SourcePod.Name); err != nil {
+				if err := r.Discoverer.OrphanAndDeletePod(cleanupCtx, *req.SourcePod); err != nil {
 					slog.Warn("Source pod orphan+delete failed (migration succeeded)", "pod", req.SourcePod.Namespace+"/"+req.SourcePod.Name, "error", err)
 				} else {
 					slog.Info("Source pod orphaned and deleted", "pod", req.SourcePod.Namespace+"/"+req.SourcePod.Name)
@@ -1104,6 +1119,15 @@ func (r *Reconciler) recover(ctx context.Context, key types.NamespacedName, obj 
 					slog.Warn("recover: specToRequest failed; skipping post-success cleanup/adoption", "migration", key.String(), "migration_id", id, "error", sErr)
 					return
 				}
+				// Replay must delete exactly the pod captured at
+				// dispatch: the persisted UID distinguishes it from
+				// a same-named replacement created after the original
+				// was already cleaned up by the prior incarnation.
+				if req.SourcePod != nil {
+					if uid, _, _ := unstructured.NestedString(obj.Object, "status", "sourcePodUID"); uid != "" {
+						req.SourcePod.UID = uid
+					}
+				}
 				r.handleMigrationOutcome(key, req, orchestrator.MigrationID(id), string(orchestrator.PhaseSucceeded))
 				return
 			} else if cond == batchv1.JobFailed {
@@ -1272,8 +1296,13 @@ func (r *Reconciler) patchFinalizers(ctx context.Context, obj *unstructured.Unst
 	return err
 }
 
-// addFinalizer patches the Migration to carry our finalizer.
+// addFinalizer patches the Migration to carry our finalizer. A rerun
+// against an object that already carries it (stale list snapshot after a
+// successful patch) is a no-op, so the finalizer never duplicates.
 func (r *Reconciler) addFinalizer(ctx context.Context, obj *unstructured.Unstructured) error {
+	if hasFinalizer(obj) {
+		return nil
+	}
 	return r.patchFinalizers(ctx, obj, append(obj.GetFinalizers(), finalizerName))
 }
 
@@ -1462,6 +1491,14 @@ func (r *Reconciler) patchStatusRetry(ctx context.Context, key types.NamespacedN
 	}, errStr)
 }
 
+// patchStatusAnchored is patchStatusRetry for the Submitted anchor: it
+// also persists the source pod UID captured at dispatch, so a restart
+// recovery replaying source cleanup deletes exactly the migrated pod
+// incarnation instead of any same-named replacement.
+func (r *Reconciler) patchStatusAnchored(ctx context.Context, key types.NamespacedName, u orchestrator.StatusUpdate, errStr string) error {
+	return r.patchStatusUpdateRetry(ctx, key, u, errStr)
+}
+
 // patchStatusTerminal writes a terminal phase to the Migration status and
 // owns the reporting. patchStatusRetry already logs every individual patch
 // attempt, but the caller cannot tell an exhausted retry budget from a
@@ -1601,6 +1638,9 @@ func (r *Reconciler) patchStatusUpdate(ctx context.Context, key types.Namespaced
 	}
 	if u.AutoDowntime {
 		status["autoDowntime"] = true
+	}
+	if u.SourcePodUID != "" {
+		status["sourcePodUID"] = u.SourcePodUID
 	}
 	// Sub-second precision, matching the dashboard history stamps: the
 	// second-precision RFC3339 layout truncates, so a consumer recomputing

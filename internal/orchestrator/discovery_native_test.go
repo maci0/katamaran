@@ -110,7 +110,7 @@ func TestNativeDiscoverer_DeletePod(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: "victim"},
 	})
 	d := &nativeDiscoverer{client: cs}
-	if err := d.DeletePod(context.Background(), "default", "victim"); err != nil {
+	if err := d.DeletePod(context.Background(), PodRef{Namespace: "default", Name: "victim"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := cs.CoreV1().Pods("default").Get(context.Background(), "victim", metav1.GetOptions{}); err == nil {
@@ -141,7 +141,7 @@ func TestNativeDiscoverer_OrphanAndDeletePod(t *testing.T) {
 		return false, nil, nil // fall through to the default reactor
 	})
 	d := &nativeDiscoverer{client: cs}
-	if err := d.OrphanAndDeletePod(context.Background(), "default", "owned-pod"); err != nil {
+	if err := d.OrphanAndDeletePod(context.Background(), PodRef{Namespace: "default", Name: "owned-pod"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := cs.CoreV1().Pods("default").Get(context.Background(), "owned-pod", metav1.GetOptions{}); err == nil {
@@ -160,7 +160,7 @@ func TestNativeDiscoverer_OrphanAndDeletePod_NoOwner(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: "bare-pod"},
 	})
 	d := &nativeDiscoverer{client: cs}
-	if err := d.OrphanAndDeletePod(context.Background(), "default", "bare-pod"); err != nil {
+	if err := d.OrphanAndDeletePod(context.Background(), PodRef{Namespace: "default", Name: "bare-pod"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := cs.CoreV1().Pods("default").Get(context.Background(), "bare-pod", metav1.GetOptions{}); err == nil {
@@ -174,10 +174,10 @@ func TestNativeDiscoverer_DeletePod_NotFound(t *testing.T) {
 	d := &nativeDiscoverer{client: cs}
 	// Delete is rerun-safe: a reconcile retry after a partial cleanup
 	// (pod already gone) converges instead of erroring.
-	if err := d.DeletePod(context.Background(), "default", "missing"); err != nil {
+	if err := d.DeletePod(context.Background(), PodRef{Namespace: "default", Name: "missing"}); err != nil {
 		t.Fatalf("DeletePod missing: %v", err)
 	}
-	if err := d.OrphanAndDeletePod(context.Background(), "default", "missing"); err != nil {
+	if err := d.OrphanAndDeletePod(context.Background(), PodRef{Namespace: "default", Name: "missing"}); err != nil {
 		t.Fatalf("OrphanAndDeletePod missing: %v", err)
 	}
 }
@@ -191,10 +191,10 @@ func TestNativeDiscoverer_DeletePod_RerunSameState(t *testing.T) {
 	})
 	d := &nativeDiscoverer{client: cs}
 	for range 2 {
-		if err := d.DeletePod(context.Background(), "default", "vm"); err != nil {
+		if err := d.DeletePod(context.Background(), PodRef{Namespace: "default", Name: "vm"}); err != nil {
 			t.Fatalf("DeletePod rerun: %v", err)
 		}
-		if err := d.OrphanAndDeletePod(context.Background(), "default", "vm"); err != nil {
+		if err := d.OrphanAndDeletePod(context.Background(), PodRef{Namespace: "default", Name: "vm"}); err != nil {
 			t.Fatalf("OrphanAndDeletePod rerun: %v", err)
 		}
 	}
@@ -203,7 +203,40 @@ func TestNativeDiscoverer_DeletePod_RerunSameState(t *testing.T) {
 	}
 }
 
-// TestNativeDiscoverer_LookupSourcePodScheduling covers the constraint copy the
+// TestNativeDiscoverer_DeletePod_ReplacementPodSurvives pins the rerun
+// hazard: after the migrated pod is deleted and a replacement pod reuses
+// the name, a replayed cleanup (controller restart recovery re-running
+// handleMigrationOutcome) must not delete the replacement. The UID is the
+// identity the migration captured at dispatch; a different UID is a
+// different pod.
+func TestNativeDiscoverer_DeletePod_ReplacementPodSurvives(t *testing.T) {
+	t.Parallel()
+	stale := PodRef{Namespace: "default", Name: "vm", UID: "uid-original"}
+	replacement := metav1.ObjectMeta{Namespace: "default", Name: "vm", UID: "uid-replacement"}
+	cs := fake.NewSimpleClientset(&corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: "vm", UID: "uid-original"}})
+	d := &nativeDiscoverer{client: cs}
+	if err := d.DeletePod(context.Background(), stale); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cs.CoreV1().Pods("default").Create(context.Background(), &corev1.Pod{ObjectMeta: replacement}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.DeletePod(context.Background(), stale); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.OrphanAndDeletePod(context.Background(), stale); err != nil {
+		t.Fatal(err)
+	}
+	got, err := cs.CoreV1().Pods("default").Get(context.Background(), "vm", metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("replacement pod must survive replayed cleanup: %v", err)
+	}
+	if got.UID != "uid-replacement" {
+		t.Fatalf("replacement pod UID = %q, want uid-replacement", got.UID)
+	}
+}
+
+// TestNativeDiscoverer_LookupSourcePodScheduling covers the constraint copy that the
 // auto-selected-dest path relies on (reconciler dispatch → native.Apply):
 // the source pod's nodeSelector and tolerations must be surfaced so the
 // dest Job lands on the same kind of node. An empty result here would
@@ -283,7 +316,7 @@ func TestNativeDiscoverer_NFDNamesResolve(t *testing.T) {
 	if err != nil || info.Node != "caf\u00e9-node" {
 		t.Fatalf("NFD source-pod lookup = %+v, %v; want NFC node, nil", info, err)
 	}
-	if err := d.DeletePod(context.Background(), "cafe\u0301-ns", "cafe\u0301-pod"); err != nil {
+	if err := d.DeletePod(context.Background(), PodRef{Namespace: "cafe\u0301-ns", Name: "cafe\u0301-pod"}); err != nil {
 		t.Fatalf("NFD delete: %v", err)
 	}
 	if _, err := d.LookupPodNode(context.Background(), "caf\u00e9-ns", "caf\u00e9-pod"); err == nil {

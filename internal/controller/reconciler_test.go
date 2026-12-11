@@ -307,6 +307,7 @@ func (f *fakeOrch) lastRequest() orchestrator.Request {
 type fakeDiscoverer struct {
 	mu            sync.Mutex
 	podNode       string
+	podUID        string
 	nodeIP        string
 	podNS         string
 	podName       string
@@ -347,20 +348,28 @@ func (f *fakeDiscoverer) LookupSourcePod(_ context.Context, namespace, name stri
 	if f.schedErr != nil {
 		return orchestrator.SourcePodInfo{}, f.schedErr
 	}
-	return orchestrator.SourcePodInfo{Node: f.podNode, PodScheduling: f.podScheduling}, nil
+	return orchestrator.SourcePodInfo{Node: f.podNode, UID: f.podUID, PodScheduling: f.podScheduling}, nil
 }
 
-func (f *fakeDiscoverer) DeletePod(_ context.Context, namespace, name string) error {
+func (f *fakeDiscoverer) DeletePod(_ context.Context, ref orchestrator.PodRef) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.deletedPods = append(f.deletedPods, namespace+"/"+name)
+	entry := ref.Namespace + "/" + ref.Name
+	if ref.UID != "" {
+		entry += "@" + ref.UID
+	}
+	f.deletedPods = append(f.deletedPods, entry)
 	return nil
 }
 
-func (f *fakeDiscoverer) OrphanAndDeletePod(_ context.Context, namespace, name string) error {
+func (f *fakeDiscoverer) OrphanAndDeletePod(_ context.Context, ref orchestrator.PodRef) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.orphanedPods = append(f.orphanedPods, namespace+"/"+name)
+	entry := ref.Namespace + "/" + ref.Name
+	if ref.UID != "" {
+		entry += "@" + ref.UID
+	}
+	f.orphanedPods = append(f.orphanedPods, entry)
 	return nil
 }
 
@@ -2539,5 +2548,71 @@ func TestReconcileAll_FollowsListPagination(t *testing.T) {
 	}
 	if len(seenContinues) != 2 {
 		t.Errorf("continue tokens threaded across pages = %d (%v), want 2", len(seenContinues), seenContinues)
+	}
+}
+
+func TestReconciler_RecoverFromDestComplete_CleanupPinsPersistedSourceUID(t *testing.T) {
+	cr := newMigrationCR("m3-cleanup-uid", []string{finalizerName}, false, map[string]any{
+		"phase":        "transferring",
+		"migrationID":  "id-m3uid",
+		"sourcePodUID": "uid-original",
+	})
+	_ = unstructured.SetNestedField(cr.Object, "delete", "spec", "sourceCleanup")
+
+	disc := &fakeDiscoverer{}
+	scheme := runtime.NewScheme()
+	scheme.AddKnownTypeWithName(schema.GroupVersionKind{Group: "katamaran.io", Version: "v1alpha1", Kind: "Migration"}, &unstructured.Unstructured{})
+	scheme.AddKnownTypeWithName(schema.GroupVersionKind{Group: "katamaran.io", Version: "v1alpha1", Kind: "MigrationList"}, &unstructured.UnstructuredList{})
+	dyn := fakedyn.NewSimpleDynamicClientWithCustomListKinds(scheme, map[schema.GroupVersionResource]string{
+		MigrationGVR: "MigrationList",
+	}, cr)
+	destJob := completedDestJob("id-m3uid")
+	kube := fakekube.NewSimpleClientset(&destJob)
+	rec := NewReconciler(dyn, kube, &fakeOrch{}, disc)
+	rec.PollInterval = 10 * time.Millisecond
+	rec.StatusTimeout = 1 * time.Second
+
+	if err := rec.reconcileAll(context.Background()); err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		deleted := disc.deletedPodsSnapshot()
+		if len(deleted) == 1 {
+			if deleted[0] != "default/kata-demo@uid-original" {
+				t.Fatalf("recovery deleted %v, want [default/kata-demo@uid-original]", deleted)
+			}
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("recovery deleted pods %v, want [default/kata-demo@uid-original]", disc.deletedPodsSnapshot())
+}
+
+func TestAddFinalizer_RerunDoesNotDuplicate(t *testing.T) {
+	cr := newMigrationCR("m-fin", nil, false, nil)
+	rec, dyn, _ := newReconcilerWithCR(t, &fakeOrch{}, cr)
+	obj := cr.DeepCopy()
+	obj.SetFinalizers([]string{finalizerName})
+	if err := rec.addFinalizer(context.Background(), obj); err != nil {
+		t.Fatalf("addFinalizer already-present: %v", err)
+	}
+	for range 2 {
+		if err := rec.addFinalizer(context.Background(), cr); err != nil {
+			t.Fatalf("addFinalizer rerun: %v", err)
+		}
+	}
+	got, err := dyn.Resource(MigrationGVR).Namespace("default").Get(context.Background(), "m-fin", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, f := range got.GetFinalizers() {
+		if f == finalizerName {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("finalizer %q count = %d, want exactly 1 (finalizers=%v)", finalizerName, count, got.GetFinalizers())
 	}
 }

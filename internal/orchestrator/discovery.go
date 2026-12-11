@@ -30,6 +30,11 @@ type PodScheduling struct {
 type SourcePodInfo struct {
 	// Node is spec.nodeName, empty while the pod is still Pending.
 	Node string
+	// UID is metadata.uid of the pod as observed at dispatch. The
+	// controller persists it on the Migration CR so post-success
+	// source cleanup can target exactly this pod incarnation on
+	// replay, instead of whatever pod later reuses the name.
+	UID string
 	PodScheduling
 }
 
@@ -78,13 +83,16 @@ type Discoverer interface {
 	LookupSourcePod(ctx context.Context, namespace, name string) (SourcePodInfo, error)
 
 	// DeletePod deletes the named pod. Idempotent: a missing pod is
-	// already the desired state, so nil is returned.
-	DeletePod(ctx context.Context, namespace, name string) error
+	// already the desired state, so nil is returned. When ref.UID is
+	// set, only the pod incarnation with that UID is deleted; a
+	// replacement pod reusing the name is left alone, so a replayed
+	// cleanup converges instead of destroying the replacement.
+	DeletePod(ctx context.Context, ref PodRef) error
 
 	// OrphanAndDeletePod removes the pod's ownerReferences (so the parent
 	// controller won't reschedule) and then deletes it. Idempotent on a
-	// missing pod.
-	OrphanAndDeletePod(ctx context.Context, namespace, name string) error
+	// missing pod, with the same UID pinning as DeletePod.
+	OrphanAndDeletePod(ctx context.Context, ref PodRef) error
 }
 
 // KataRuntimeClassName is the kata runtime class used to filter discoverable

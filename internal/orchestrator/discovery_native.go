@@ -175,6 +175,7 @@ func (d *nativeDiscoverer) LookupSourcePod(ctx context.Context, namespace, name 
 	}
 	return SourcePodInfo{
 		Node: p.Spec.NodeName,
+		UID:  string(p.UID),
 		PodScheduling: PodScheduling{
 			NodeSelector: p.Spec.NodeSelector,
 			Tolerations:  p.Spec.Tolerations,
@@ -182,16 +183,46 @@ func (d *nativeDiscoverer) LookupSourcePod(ctx context.Context, namespace, name 
 	}, nil
 }
 
-func (d *nativeDiscoverer) DeletePod(ctx context.Context, namespace, name string) error {
-	namespace, name = norm.NFC.String(namespace), norm.NFC.String(name)
+// podForCleanup resolves ref to the pod cleanup may act on. A UID-pinned
+// ref (captured at dispatch) whose current pod carries a different UID
+// means the original pod is already gone and a replacement reused the
+// name: replayed cleanup must be a no-op, not delete the replacement.
+// A missing pod is likewise already the desired state. Both report
+// ok=false with a nil error; every other lookup failure propagates.
+func (d *nativeDiscoverer) podForCleanup(ctx context.Context, ref PodRef) (namespace, name string, ok bool, err error) {
+	namespace, name = norm.NFC.String(ref.Namespace), norm.NFC.String(ref.Name)
+	if ref.UID == "" {
+		return namespace, name, true, nil
+	}
+	p, gerr := d.client.CoreV1().Pods(namespace).Get(ctx, name, metav1.GetOptions{})
+	if gerr != nil {
+		if apierrors.IsNotFound(gerr) {
+			return "", "", false, nil
+		}
+		return "", "", false, gerr
+	}
+	if string(p.UID) != ref.UID {
+		return "", "", false, nil
+	}
+	return namespace, name, true, nil
+}
+
+func (d *nativeDiscoverer) DeletePod(ctx context.Context, ref PodRef) error {
+	namespace, name, ok, err := d.podForCleanup(ctx, ref)
+	if err != nil || !ok {
+		return err
+	}
 	if err := d.client.CoreV1().Pods(namespace).Delete(ctx, name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
 		return err
 	}
 	return nil
 }
 
-func (d *nativeDiscoverer) OrphanAndDeletePod(ctx context.Context, namespace, name string) error {
-	namespace, name = norm.NFC.String(namespace), norm.NFC.String(name)
+func (d *nativeDiscoverer) OrphanAndDeletePod(ctx context.Context, ref PodRef) error {
+	namespace, name, ok, err := d.podForCleanup(ctx, ref)
+	if err != nil || !ok {
+		return err
+	}
 	// Remove ownerReferences so the parent controller won't reschedule
 	patch := []byte(`{"metadata":{"ownerReferences":null}}`)
 	if _, err := d.client.CoreV1().Pods(namespace).Patch(ctx, name, types.MergePatchType, patch, metav1.PatchOptions{}); err != nil {

@@ -187,6 +187,12 @@ spec:
                 description: Orchestrator-assigned correlation ID propagated to katamaran logs.
                 type: string
                 pattern: '^[a-f0-9]{16}$'
+              sourcePodUID:
+                description: |
+                  metadata.uid of the source pod as observed at dispatch.
+                  Recovery replays source cleanup against exactly this pod
+                  incarnation; a same-named replacement pod is left alone.
+                type: string
               message:
                 type: string
               error:

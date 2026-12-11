@@ -175,10 +175,16 @@ const (
 	SourceCleanupOrphan SourceCleanup = "orphan"
 )
 
-// PodRef identifies a Kubernetes pod by namespace + name.
+// PodRef identifies a Kubernetes pod by namespace + name, optionally
+// pinned to the UID observed at dispatch. SourceCleanup deletes by
+// namespace/name alone are not rerun-safe: a controller restart can
+// replay cleanup after the original pod was deleted and a replacement
+// pod reused the name, and a name-only delete would remove the
+// replacement. When UID is set, cleanup deletes only that exact pod.
 type PodRef struct {
 	Namespace string
 	Name      string
+	UID       string
 }
 
 // StatusPhase enumerates the orchestrator's view of a migration lifecycle.
@@ -240,4 +246,11 @@ type StatusUpdate struct {
 	// AutoDowntime mirrors Request.AutoDowntime so consumers know
 	// whether AppliedDowntimeMS came from the auto-calc path.
 	AutoDowntime bool
+
+	// SourcePodUID is the source pod's metadata.uid as observed at
+	// dispatch. The Migration controller persists it on the CR status
+	// (status.sourcePodUID) with the Submitted anchor so a post-restart
+	// recovery replaying source cleanup targets exactly the migrated
+	// pod incarnation, never a same-named replacement.
+	SourcePodUID string
 }

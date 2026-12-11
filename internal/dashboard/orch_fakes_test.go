@@ -202,9 +202,9 @@ func (s *stubDiscoverer) LookupSourcePod(ctx context.Context, namespace, name st
 	}
 	return orchestrator.SourcePodInfo{Node: node}, nil
 }
-func (s *stubDiscoverer) DeletePod(_ context.Context, _, _ string) error {
+func (s *stubDiscoverer) DeletePod(_ context.Context, _ orchestrator.PodRef) error {
 	return nil
 }
-func (s *stubDiscoverer) OrphanAndDeletePod(_ context.Context, _, _ string) error {
+func (s *stubDiscoverer) OrphanAndDeletePod(_ context.Context, _ orchestrator.PodRef) error {
 	return nil
 }
