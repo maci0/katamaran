@@ -938,7 +938,44 @@ func TestHandlePingStart_RecordsCLocaleLatency(t *testing.T) {
 	t.Fatal("no ping sample recorded")
 }
 
+// TestHandlePingStart_IPv6UsesPing6 pins the family flag: an IPv6 target
+// must reach ping as `ping -i <n> -6 <addr>`, not bare `ping <addr>`, which
+// iputils builds may treat as IPv4-only.
+func TestHandlePingStart_IPv6UsesPing6(t *testing.T) {
+	dir := t.TempDir()
+	script := "#!/bin/sh\n" +
+		"for a in \"$@\"; do if [ \"$a\" = -6 ]; then echo '64 bytes from 2001:db8::1: icmp_seq=1 ttl=64 time=0.321 ms'; exec sleep 30; fi; done\n" +
+		"echo 'no -6 flag' >&2; exec sleep 30\n"
+	if err := os.WriteFile(filepath.Join(dir, "ping"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	app := &App{}
+	t.Cleanup(app.stopLoadgen)
+	r := httptest.NewRequest(http.MethodPost, "/api/ping?target=2001:db8::1", nil)
+	w := httptest.NewRecorder()
+	app.handlePingStart(w, r)
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("status = %d, body = %s", w.Code, w.Body.String())
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		app.loadgenMutex.Lock()
+		samples := slices.Clone(app.pingLog)
+		app.loadgenMutex.Unlock()
+		if len(samples) > 0 {
+			if samples[0].Latency != 0.321 {
+				t.Fatalf("latency = %v, want 0.321 (ping -6 not used)", samples[0].Latency)
+			}
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("no ping sample recorded for IPv6 target")
+}
+
 func TestHandlePingStart_ValidTarget(t *testing.T) {
+	// IPv4 counterpart of TestHandlePingStart_IPv6UsesPing6 above.
 	t.Parallel()
 	app := &App{}
 	t.Cleanup(app.stopLoadgen)

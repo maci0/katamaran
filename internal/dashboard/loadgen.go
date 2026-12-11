@@ -209,7 +209,16 @@ func (a *App) handlePingStart(w http.ResponseWriter, r *http.Request) {
 		// net.ipv4.ping_group_range covering this uid, neither of which the
 		// dashboard pod holds.
 		interval := strconv.FormatFloat(pingInterval.Seconds(), 'f', -1, 64)
-		cmd := exec.CommandContext(ctx, "ping", "-i", interval, pingTarget)
+		// iputils ping needs -6 for an IPv6 literal (bare `ping <v6>` may
+		// default to IPv4 on some builds); select the family from the
+		// validated IP instead of assuming IPv4. BusyBox ping (Alpine
+		// fallback) also accepts -6.
+		pingArgs := []string{"-i", interval}
+		if ips[0].To4() == nil {
+			pingArgs = append(pingArgs, "-6")
+		}
+		pingArgs = append(pingArgs, pingTarget)
+		cmd := exec.CommandContext(ctx, "ping", pingArgs...)
 		cmd.Env = cLocaleEnv()
 		stdout, err := cmd.StdoutPipe()
 		if err != nil {
