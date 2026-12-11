@@ -223,6 +223,31 @@ const probeTimeout = 5 * time.Second
 
 const defaultListen = "/var/run/katamaran/factory.sock"
 
+// removeStaleSocket unlinks a pre-existing entry at the listen path
+// before bind. Lstat first: a symlink planted by a coresident local
+// user must fail closed, not be followed — os.Remove on a symlink
+// unlinks the link itself (never its target), but net.Listen on the
+// same path would follow it and bind through to the target, letting
+// the factory's unauthenticated Quit/GetBaseVM surface be reached at
+// an attacker-chosen path. Only a socket of our own may be removed;
+// any other entry (regular file, directory, symlink) aborts startup.
+func removeStaleSocket(path string) error {
+	fi, err := os.Lstat(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	if fi.Mode()&os.ModeSocket == 0 {
+		return fmt.Errorf("refusing to remove non-socket entry at listen path (mode %s)", fi.Mode())
+	}
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
 // runProbe dials socket and calls the Status RPC, returning nil only on a
 // reply. It is the exec-form HEALTHCHECK for the factory image: a stronger
 // check than `test -S` (which passes on a stale socket file) and one that
@@ -338,7 +363,7 @@ func main() {
 		fail(fmt.Errorf("creating socket directory %s: %w", socketDir, err))
 	}
 
-	if err := os.Remove(*listen); err != nil && !os.IsNotExist(err) {
+	if err := removeStaleSocket(*listen); err != nil {
 		fail(fmt.Errorf("removing stale socket %s: %w", *listen, err))
 	}
 
