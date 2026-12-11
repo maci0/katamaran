@@ -407,7 +407,13 @@ func (r *Reconciler) reconcileAll(ctx context.Context) error {
 				r.clearFinalizerErrors(key)
 			}
 
-			phase, _, _ := unstructured.NestedString(obj.Object, "status", "phase")
+			// DeepCopy before the goroutine hand-off below: dispatch and
+			// recover read obj.Object (specToRequest, status anchors)
+			// for the rest of the migration, while the next List
+			// reuses this pass's list buffer — a retry would corrupt
+			// the in-flight spec under the goroutine's feet.
+			snapshot := obj.DeepCopy()
+			phase, _, _ := unstructured.NestedString(snapshot.Object, "status", "phase")
 			switch {
 			case phase == "":
 				// Brand-new migration, dispatch. Claim a worker slot
@@ -422,7 +428,7 @@ func (r *Reconciler) reconcileAll(ctx context.Context) error {
 				}
 				go func() {
 					defer r.releaseWorker()
-					r.dispatch(ctx, key, obj)
+					r.dispatch(ctx, key, snapshot)
 				}()
 			case !orchestrator.StatusPhase(phase).IsTerminal():
 				// In-flight from a previous controller incarnation. Recover
@@ -439,7 +445,7 @@ func (r *Reconciler) reconcileAll(ctx context.Context) error {
 				}
 				go func() {
 					defer r.releaseWorker()
-					r.recover(ctx, key, obj)
+					r.recover(ctx, key, snapshot)
 				}()
 			}
 		}
