@@ -89,10 +89,11 @@ spec:
               if [ -f "$candidate" ]; then KATA_CFG="$candidate"; break; fi
             done
             if [ -n "${KATA_CFG}" ]; then
-              sed -i '/^\[hypervisor\.qemu\]/,/^\[/{
+              sed -i.bak '/^\[hypervisor\.qemu\]/,/^\[/{
                 s/^[[:space:]]*#\{0,1\}[[:space:]]*enable_debug = .*/enable_debug = true/
                 s/^[[:space:]]*#\{0,1\}[[:space:]]*extra_monitor_socket = .*/extra_monitor_socket = "qmp"/
               }' "${KATA_CFG}"
+              rm -f "${KATA_CFG}.bak"
               if grep -q '^[[:space:]]*enable_debug = true' "${KATA_CFG}" \
                 && grep -q '^[[:space:]]*extra_monitor_socket = "qmp"' "${KATA_CFG}"; then
                 echo "Kata debug mode and QMP extra-monitor socket enabled"
@@ -135,10 +136,11 @@ spec:
             # globally via vm_cache_number.
             if [ -n "${KATA_CFG}" ] && [ -f "${KATA_CFG}" ]; then
               if ! grep -q 'vm_cache_endpoint.*katamaran' "${KATA_CFG}"; then
-                sed -i '/^\[factory\]/,/^\[/{
+                sed -i.bak '/^\[factory\]/,/^\[/{
                   s|^#*vm_cache_number.*|vm_cache_number = 0|
                   s|^#*vm_cache_endpoint.*|vm_cache_endpoint = "/var/run/katamaran/factory.sock"|
                 }' "${KATA_CFG}"
+                rm -f "${KATA_CFG}.bak"
                 if grep -q 'vm_cache_endpoint = "/var/run/katamaran/factory.sock"' "${KATA_CFG}"; then
                   echo "Kata factory endpoint configured for katamaran (vm_cache_number=0; factory dormant until adoption flow lands)"
                 else
@@ -149,9 +151,10 @@ spec:
                 # if the endpoint was already pointing at our socket
                 # from a previous (now-rolled-back) install that set it
                 # to 1.
-                sed -i '/^\[factory\]/,/^\[/{
+                sed -i.bak '/^\[factory\]/,/^\[/{
                   s|^vm_cache_number = 1$|vm_cache_number = 0|
                 }' "${KATA_CFG}"
+                rm -f "${KATA_CFG}.bak"
                 echo "Kata factory endpoint already configured (vm_cache_number normalised to 0)"
               fi
             fi
@@ -187,7 +190,8 @@ spec:
               # imports line; we append ours non-destructively.
               if ! grep -q 'config.d/katamaran-adopted.toml' "${CONTAINERD_CFG}"; then
                 if grep -q '^imports = \[' "${CONTAINERD_CFG}"; then
-                  sed -i 's|^imports = \[\(.*\)\]$|imports = [\1, "/etc/containerd/config.d/katamaran-adopted.toml"]|' "${CONTAINERD_CFG}"
+                  sed -i.bak 's|^imports = \[\(.*\)\]$|imports = [\1, "/etc/containerd/config.d/katamaran-adopted.toml"]|' "${CONTAINERD_CFG}"
+                  rm -f "${CONTAINERD_CFG}.bak"
                 else
                   printf '\nimports = ["/etc/containerd/config.d/katamaran-adopted.toml"]\n' >> "${CONTAINERD_CFG}"
                 fi

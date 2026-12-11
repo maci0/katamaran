@@ -252,10 +252,10 @@ if [[ -z "${KATA_CFG}" ]]; then
     echo "WARNING: QMP handshake tests will fail."
 elif [[ -n "${KATA_CFG}" ]]; then
 minikube -p "${PROFILE}" ssh -- "
-    sudo sed -i '/^\[hypervisor\.qemu\]/,/^\[/{
+    sudo sed -i.bak '/^\[hypervisor\.qemu\]/,/^\[/{
         s/^enable_debug = false/enable_debug = true/
         s/^extra_monitor_socket = \"\"/extra_monitor_socket = \"qmp\"/
-    }' '${KATA_CFG}'
+    }' '${KATA_CFG}' && sudo rm -f '${KATA_CFG}.bak'
 "
 # Verify the change took effect.
 if minikube -p "${PROFILE}" ssh -- "sudo grep -q 'extra_monitor_socket = \"qmp\"' '${KATA_CFG}'"; then

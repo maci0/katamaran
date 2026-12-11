@@ -8,7 +8,9 @@ import (
 	"github.com/maci0/katamaran/internal/mgr"
 )
 
-// TestGenerateWebhookCertSANs pins the TLS SAN contract: the cert must
+// TestGenerateWebhookCertSANs pins (via mgr.GenerateWebhookCert: the
+// generator moved to internal/mgr, this test stayed in package main)
+// the TLS SAN contract: the cert must
 // carry exactly the webhook Service DNS forms. A padded Service or
 // namespace (flag values are validated trimmed but were passed to the
 // cert untrimmed) used to mint SANs with literal spaces that no Service

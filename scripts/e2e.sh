@@ -390,9 +390,9 @@ for node in "${NODE1}" "${NODE2}"; do
         error "Kata configuration not found on ${node} after waiting."
         exit 1
     fi
-    node_exec "$node" "${SUDO} sed -i 's|^#*enable_debug = .*|enable_debug = true|' '${KATA_CFG}'"
-    node_exec "$node" "${SUDO} sed -i 's|^#*extra_monitor_socket = .*|extra_monitor_socket = \"qmp\"|' '${KATA_CFG}'"
-    node_exec "$node" "${SUDO} sed -i 's|^#*create_container_timeout = .*|create_container_timeout = 600|' '${KATA_CFG}'"
+    node_exec "$node" "${SUDO} sed -i.bak 's|^#*enable_debug = .*|enable_debug = true|' '${KATA_CFG}' && ${SUDO} rm -f '${KATA_CFG}.bak'"
+    node_exec "$node" "${SUDO} sed -i.bak 's|^#*extra_monitor_socket = .*|extra_monitor_socket = \"qmp\"|' '${KATA_CFG}' && ${SUDO} rm -f '${KATA_CFG}.bak'"
+    node_exec "$node" "${SUDO} sed -i.bak 's|^#*create_container_timeout = .*|create_container_timeout = 600|' '${KATA_CFG}' && ${SUDO} rm -f '${KATA_CFG}.bak'"
 done
 
 NODE_ARCH=$(node_exec "${NODE1}" "uname -m")
@@ -446,15 +446,15 @@ EOF
         node_exec "${node}" "${SUDO} sh -c '[ -f \"\${0}.real\" ] || cp \"\$0\" \"\$0.real\"' '${QEMU_BIN}'"
         node_cp_to "${node}" "${TCG_WRAPPER}" "${QEMU_BIN}"
         node_exec "${node}" "${SUDO} chmod +x '${QEMU_BIN}'"
-        node_exec "${node}" "${SUDO} sed -i 's|^dial_timeout = 45|dial_timeout = 600|' '${KATA_CFG}'"
+        node_exec "${node}" "${SUDO} sed -i.bak 's|^dial_timeout = 45|dial_timeout = 600|' '${KATA_CFG}' && ${SUDO} rm -f '${KATA_CFG}.bak'"
         # Reduce VM memory to avoid OOM on constrained hosts (two VMs during migration).
-        node_exec "${node}" "${SUDO} sed -i 's|^default_memory = 2048|default_memory = 512|' '${KATA_CFG}'"
+        node_exec "${node}" "${SUDO} sed -i.bak 's|^default_memory = 2048|default_memory = 512|' '${KATA_CFG}' && ${SUDO} rm -f '${KATA_CFG}.bak'"
         # Avoid cgroup.subtree_control errors in containerized environments (kind/Docker).
-        node_exec "${node}" "${SUDO} sed -i 's|^#*sandbox_cgroup_only.*|sandbox_cgroup_only = true|' '${KATA_CFG}'"
+        node_exec "${node}" "${SUDO} sed -i.bak 's|^#*sandbox_cgroup_only.*|sandbox_cgroup_only = true|' '${KATA_CFG}' && ${SUDO} rm -f '${KATA_CFG}.bak'"
         if is_arm64 "${NODE_ARCH}"; then
             # aarch64-only: pmu=off unsupported, nvdimm crashes under TCG.
-            node_exec "${node}" "${SUDO} sed -i 's|^cpu_features = \"pmu=off\"|cpu_features = \"\"|' '${KATA_CFG}'"
-            node_exec "${node}" "${SUDO} sed -i 's|^disable_image_nvdimm = false|disable_image_nvdimm = true|' '${KATA_CFG}'"
+            node_exec "${node}" "${SUDO} sed -i.bak 's|^cpu_features = \"pmu=off\"|cpu_features = \"\"|' '${KATA_CFG}' && ${SUDO} rm -f '${KATA_CFG}.bak'"
+            node_exec "${node}" "${SUDO} sed -i.bak 's|^disable_image_nvdimm = false|disable_image_nvdimm = true|' '${KATA_CFG}' && ${SUDO} rm -f '${KATA_CFG}.bak'"
         fi
     done
     rm -f "${TCG_WRAPPER}"
