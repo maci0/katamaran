@@ -4,9 +4,35 @@ import (
 	"context"
 	"net/netip"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
+
+// Concurrent clock swaps must not race migrationNow readers: the holder
+// is atomic, so readers always see one whole clock or the other.
+func TestMigrationClockConcurrentSwapAndRead(t *testing.T) {
+	base := time.Date(2026, time.September, 18, 1, 2, 3, 0, time.UTC)
+	defer withMigrationClock(func() time.Time { return base })()
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			for range 500 {
+				_ = migrationNow()
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			for range 50 {
+				setMigrationClock(func() time.Time { return base })
+				setMigrationClock(time.Now)
+			}
+		}()
+	}
+	wg.Wait()
+}
 
 // TestMigrationElapsedStamps_ScriptedClockReplayIdentical pins the
 // remaining migration clock seams: runCmd, setupTunnel and

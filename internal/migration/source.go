@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/net/icmp"
@@ -49,21 +50,42 @@ var (
 // byte-for-byte instead of flipping on how long the scheduler stalled
 // between polls. Nil means time.Now, in-package only, same shape as
 // measureRTTFunc.
-var migrationClock func() time.Time
+// migrationClockFn is the atomic holder: migrationNow is read from the
+// poll loops and from spawnDetachedProcess's monitor goroutine while
+// replay tests swap the clock, so a plain func variable races (torn /
+// stale read) even when the swap happens after the main run returns.
+var migrationClockFn atomic.Value // stores func() time.Time
 
 func migrationNow() time.Time {
-	if migrationClock != nil {
-		return migrationClock()
+	if f, ok := migrationClockFn.Load().(func() time.Time); ok && f != nil {
+		return f()
 	}
 	return time.Now()
 }
 
-// withMigrationClock swaps migrationClock and returns a restore func.
-// Tests using it must not run parallel (package-level seam).
+func setMigrationClock(clock func() time.Time) {
+	if clock == nil {
+		migrationClockFn.Store(func() time.Time { return time.Now() })
+		return
+	}
+	migrationClockFn.Store(clock)
+}
+
+func getMigrationClock() func() time.Time {
+	if f, ok := migrationClockFn.Load().(func() time.Time); ok {
+		return f
+	}
+	return nil
+}
+
+// withMigrationClock swaps the migration clock and returns a restore func.
+// Safe to call while migrationNow runs concurrently. Tests should still
+// not run parallel against each other: two scripted clocks would fight
+// over the single holder, which is a test-design error, not a data race.
 func withMigrationClock(clock func() time.Time) func() {
-	prev := migrationClock
-	migrationClock = clock
-	return func() { migrationClock = prev }
+	prev := getMigrationClock()
+	setMigrationClock(clock)
+	return func() { setMigrationClock(prev) }
 }
 
 // errQueryDecode marks a query-migrate reply that arrived but could not be

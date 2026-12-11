@@ -9,8 +9,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/maci0/katamaran/internal/migcontract"
 )
 
 func TestParsePodRef(t *testing.T) {
@@ -244,9 +247,53 @@ func assertPodLogRequest(t *testing.T, r *http.Request, ns, pod string) {
 	}
 }
 
-func TestFetchCmdlineFromPodLogCachesVMConfigMarkers(t *testing.T) {
+// resetPodLogVMConfig clears the harvested-marker cache under its lock
+// and registers a locked cleanup.
+func resetPodLogVMConfig(t *testing.T) {
+	t.Helper()
+	podLogVMConfig.mu.Lock()
 	podLogVMConfig.ref, podLogVMConfig.vmConfig, podLogVMConfig.agentConfig = "", nil, nil
-	t.Cleanup(func() { podLogVMConfig.ref, podLogVMConfig.vmConfig, podLogVMConfig.agentConfig = "", nil, nil })
+	podLogVMConfig.mu.Unlock()
+	t.Cleanup(func() {
+		podLogVMConfig.mu.Lock()
+		podLogVMConfig.ref, podLogVMConfig.vmConfig, podLogVMConfig.agentConfig = "", nil, nil
+		podLogVMConfig.mu.Unlock()
+	})
+}
+
+// Concurrent harvest/reuse must not tear the (ref, vmConfig) pair: every
+// reader that hits on ref must get the vmConfig published with that ref.
+func TestPodLogVMConfigConcurrentHarvestAndReuse(t *testing.T) {
+	resetPodLogVMConfig(t)
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			markers := map[string]string{
+				migcontract.VMConfigB64Marker:    base64.StdEncoding.EncodeToString([]byte("vm")),
+				migcontract.AgentConfigB64Marker: base64.StdEncoding.EncodeToString([]byte("ag")),
+			}
+			for range 500 {
+				setPodLogVMConfig("ns/pod", markers)
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			for range 500 {
+				vm, ag := cachedPodLogVMConfig("ns/pod")
+				if vm != nil && (string(vm) != "vm" || string(ag) != "ag") {
+					t.Errorf("torn cache pair: vm=%q agent=%q", vm, ag)
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+func TestFetchCmdlineFromPodLogCachesVMConfigMarkers(t *testing.T) {
+	resetPodLogVMConfig(t)
 
 	cmdline := []byte("/usr/bin/qemu\x00-name\x00sb")
 	vmConfig := []byte(`{"HypervisorType":"qemu"}`)
@@ -282,9 +329,11 @@ func TestFetchCmdlineFromPodLogCachesVMConfigMarkers(t *testing.T) {
 // different pod must not be served the first pod's VMConfig, it must
 // take the one-shot path against its own pod log.
 func TestFetchVMConfigFromPodLogCacheMissOnDifferentRef(t *testing.T) {
+	resetPodLogVMConfig(t)
+	podLogVMConfig.mu.Lock()
 	podLogVMConfig.ref, podLogVMConfig.vmConfig, podLogVMConfig.agentConfig = "myns/first-pod",
 		[]byte(`{"HypervisorType":"first"}`), []byte(`{"Debug":false}`)
-	t.Cleanup(func() { podLogVMConfig.ref, podLogVMConfig.vmConfig, podLogVMConfig.agentConfig = "", nil, nil })
+	podLogVMConfig.mu.Unlock()
 
 	otherVM := []byte(`{"HypervisorType":"other"}`)
 	requests := 0

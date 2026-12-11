@@ -3,6 +3,7 @@ package dashboard
 import (
 	"encoding/json"
 	"expvar"
+	"sync"
 	"testing"
 	"time"
 )
@@ -96,6 +97,23 @@ func TestBucketBoundLabel(t *testing.T) {
 			t.Errorf("bucketBoundLabel(%s) = %q, want %q", tc.d, got, tc.want)
 		}
 	}
+}
+
+// Concurrent publishExpvars must not panic on duplicate registration:
+// the check-then-publish pair is serialised, and every caller still
+// rebinds the gauges to its own App.
+func TestPublishExpvarsConcurrent(t *testing.T) {
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range 20 {
+				publishExpvars(&App{})
+			}
+		}()
+	}
+	wg.Wait()
 }
 
 // TestPublishExpvarsRebindsToLatestApp pins the rebinding contract that lets

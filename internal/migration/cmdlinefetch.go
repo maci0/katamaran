@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/text/unicode/norm"
@@ -63,9 +64,34 @@ const cmdlineFetchRetryInterval = 2 * time.Second
 // here, not inherit the previous pod's VMConfig. The single slot is
 // enough: harvest and meta-write are sequential in one migration.
 var podLogVMConfig struct {
+	mu          sync.Mutex
 	ref         string
 	vmConfig    []byte
 	agentConfig []byte
+}
+
+// setPodLogVMConfig publishes harvested markers atomically: harvest and
+// meta-write run in the same migration, but a concurrent caller must never
+// observe a torn (ref, vmConfig) pair — that would serve one pod's
+// VMConfig to another.
+func setPodLogVMConfig(ref string, markers map[string]string) {
+	vmConfig, agentConfig := decodePodLogVMConfigMarkers(markers)
+	podLogVMConfig.mu.Lock()
+	podLogVMConfig.ref = ref
+	podLogVMConfig.vmConfig = vmConfig
+	podLogVMConfig.agentConfig = agentConfig
+	podLogVMConfig.mu.Unlock()
+}
+
+// cachedPodLogVMConfig returns the harvested pair for ref, or nil, nil on
+// a miss, under the same lock the publisher holds.
+func cachedPodLogVMConfig(ref string) (vmConfig, agentConfig []byte) {
+	podLogVMConfig.mu.Lock()
+	defer podLogVMConfig.mu.Unlock()
+	if podLogVMConfig.ref == ref && podLogVMConfig.vmConfig != nil {
+		return podLogVMConfig.vmConfig, podLogVMConfig.agentConfig
+	}
+	return nil, nil
 }
 
 // decodePodLogVMConfigMarkers decodes VMConfig/AgentConfig markers from a
@@ -222,8 +248,7 @@ func fetchCmdlineFromPodLog(ctx context.Context, ref string) (string, error) {
 			if derr != nil {
 				return "", fmt.Errorf("decode KATAMARAN_CMDLINE_B64: %w", derr)
 			}
-			podLogVMConfig.ref = pc.ns + "/" + pc.pod
-			podLogVMConfig.vmConfig, podLogVMConfig.agentConfig = decodePodLogVMConfigMarkers(markers)
+			setPodLogVMConfig(pc.ns+"/"+pc.pod, markers)
 			slog.Info("Decoded source QEMU cmdline from pod log", "attempt", attempt, "bytes", len(decoded))
 			return writeCmdlineTempFile(decoded)
 		} else {
@@ -269,8 +294,10 @@ func fetchVMConfigFromPodLog(ctx context.Context, ref string) (vmConfig, agentCo
 	// different pod describe a different VM and must never be served
 	// here. parsePodRef failure falls through: newPodLogClient below
 	// re-validates and reports it.
-	if ns, pod, perr := parsePodRef(ref); perr == nil && podLogVMConfig.ref == ns+"/"+pod && podLogVMConfig.vmConfig != nil {
-		return podLogVMConfig.vmConfig, podLogVMConfig.agentConfig
+	if ns, pod, perr := parsePodRef(ref); perr == nil {
+		if vmConfig, agentConfig := cachedPodLogVMConfig(ns + "/" + pod); vmConfig != nil {
+			return vmConfig, agentConfig
+		}
 	}
 	pc, err := newPodLogClient(ref)
 	if err != nil {

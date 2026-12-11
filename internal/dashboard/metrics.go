@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -234,12 +235,21 @@ func promLabelValue(v string) string {
 // Run() with a fresh App rebinds them without republishing.
 var expvarApp atomic.Pointer[App]
 
+// expvarPublishMu serialises the check-then-publish in publishExpvars:
+// expvar.Publish panics on a duplicate name, so two concurrent Run()
+// calls racing past the Get check would panic the second. The gauges
+// also nil-check the loaded App: a scrape landing before any publish
+// must answer 0, not dereference nil.
+var expvarPublishMu sync.Mutex
+
 // publishExpvars wires the dashboard's runtime counters into the
 // process-wide expvar registry. Run() can be invoked more than once per
 // process (the test suite does) and expvar.Publish panics on duplicate
 // registration, so the gauges are published once and every call rebinds
 // expvarApp to the live App.
 func publishExpvars(app *App) {
+	expvarPublishMu.Lock()
+	defer expvarPublishMu.Unlock()
 	expvarApp.Store(app)
 	if v, ok := expvar.Get("version").(*expvar.String); ok {
 		v.Set(buildinfo.Version)
@@ -249,7 +259,17 @@ func publishExpvars(app *App) {
 	if expvar.Get("migrations_started") != nil {
 		return
 	}
-	expvar.Publish("migrations_started", expvar.Func(func() any { s, _, _ := expvarApp.Load().counterSnapshot(); return s }))
-	expvar.Publish("migrations_succeeded", expvar.Func(func() any { _, s, _ := expvarApp.Load().counterSnapshot(); return s }))
-	expvar.Publish("migrations_failed", expvar.Func(func() any { _, _, f := expvarApp.Load().counterSnapshot(); return f }))
+	gauge := func(pick func(s, ok, f int64) int64) expvar.Func {
+		return func() any {
+			cur := expvarApp.Load()
+			if cur == nil {
+				return int64(0)
+			}
+			s, ok, f := cur.counterSnapshot()
+			return pick(s, ok, f)
+		}
+	}
+	expvar.Publish("migrations_started", gauge(func(s, _, _ int64) int64 { return s }))
+	expvar.Publish("migrations_succeeded", gauge(func(_, ok, _ int64) int64 { return ok }))
+	expvar.Publish("migrations_failed", gauge(func(_, _, f int64) int64 { return f }))
 }
