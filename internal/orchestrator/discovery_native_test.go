@@ -151,8 +151,34 @@ func TestNativeDiscoverer_DeletePod_NotFound(t *testing.T) {
 	t.Parallel()
 	cs := fake.NewSimpleClientset()
 	d := &nativeDiscoverer{client: cs}
-	if err := d.DeletePod(context.Background(), "default", "missing"); err == nil {
-		t.Fatal("expected error for missing pod")
+	// Delete is rerun-safe: a reconcile retry after a partial cleanup
+	// (pod already gone) converges instead of erroring.
+	if err := d.DeletePod(context.Background(), "default", "missing"); err != nil {
+		t.Fatalf("DeletePod missing: %v", err)
+	}
+	if err := d.OrphanAndDeletePod(context.Background(), "default", "missing"); err != nil {
+		t.Fatalf("OrphanAndDeletePod missing: %v", err)
+	}
+}
+
+// TestNativeDiscoverer_DeletePod_RerunSameState pins run-twice equality:
+// deleting then deleting again leaves the same (gone) state.
+func TestNativeDiscoverer_DeletePod_RerunSameState(t *testing.T) {
+	t.Parallel()
+	cs := fake.NewSimpleClientset(&corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: "vm"},
+	})
+	d := &nativeDiscoverer{client: cs}
+	for range 2 {
+		if err := d.DeletePod(context.Background(), "default", "vm"); err != nil {
+			t.Fatalf("DeletePod rerun: %v", err)
+		}
+		if err := d.OrphanAndDeletePod(context.Background(), "default", "vm"); err != nil {
+			t.Fatalf("OrphanAndDeletePod rerun: %v", err)
+		}
+	}
+	if _, err := cs.CoreV1().Pods("default").Get(context.Background(), "vm", metav1.GetOptions{}); err == nil {
+		t.Fatal("pod should be deleted")
 	}
 }
 

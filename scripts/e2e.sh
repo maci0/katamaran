@@ -435,7 +435,10 @@ EOF
     # trailing CR, so an LF checkout is left untouched.
     sed -i.bak 's/\r$//' "${TCG_WRAPPER}" && rm -f "${TCG_WRAPPER}.bak"
     for node in "${NODE1}" "${NODE2}"; do
-        node_exec "${node}" "${SUDO} cp '${QEMU_BIN}' '${QEMU_BIN}.real'"
+        # Rerun-safe: on a second run QEMU_BIN is already the wrapper script,
+        # so backing it up again would save the wrapper as .real and the
+        # wrapper would exec itself. Only back up a real ELF binary.
+        node_exec "${node}" "${SUDO} sh -c '[ -f \"\${0}.real\" ] || cp \"\$0\" \"\$0.real\"' '${QEMU_BIN}'"
         node_cp_to "${node}" "${TCG_WRAPPER}" "${QEMU_BIN}"
         node_exec "${node}" "${SUDO} chmod +x '${QEMU_BIN}'"
         node_exec "${node}" "${SUDO} sed -i 's|^dial_timeout = 45|dial_timeout = 600|' '${KATA_CFG}'"

@@ -145,16 +145,25 @@ func (d *nativeDiscoverer) LookupSourcePod(ctx context.Context, namespace, name 
 }
 
 func (d *nativeDiscoverer) DeletePod(ctx context.Context, namespace, name string) error {
-	return d.client.CoreV1().Pods(namespace).Delete(ctx, name, metav1.DeleteOptions{})
+	if err := d.client.CoreV1().Pods(namespace).Delete(ctx, name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+		return err
+	}
+	return nil
 }
 
 func (d *nativeDiscoverer) OrphanAndDeletePod(ctx context.Context, namespace, name string) error {
 	// Remove ownerReferences so the parent controller won't reschedule
 	patch := []byte(`{"metadata":{"ownerReferences":null}}`)
 	if _, err := d.client.CoreV1().Pods(namespace).Patch(ctx, name, types.MergePatchType, patch, metav1.PatchOptions{}); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil
+		}
 		return fmt.Errorf("orphan pod %s/%s: %w", namespace, name, err)
 	}
-	return d.client.CoreV1().Pods(namespace).Delete(ctx, name, metav1.DeleteOptions{})
+	if err := d.client.CoreV1().Pods(namespace).Delete(ctx, name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("delete orphaned pod %s/%s: %w", namespace, name, err)
+	}
+	return nil
 }
 
 func pickInternalIP(addrs []corev1.NodeAddress) string {

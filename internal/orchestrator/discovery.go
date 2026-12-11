@@ -82,11 +82,13 @@ type Discoverer interface {
 	// object twice.
 	LookupSourcePod(ctx context.Context, namespace, name string) (SourcePodInfo, error)
 
-	// DeletePod deletes the named pod.
+	// DeletePod deletes the named pod. Idempotent: a missing pod is
+	// already the desired state, so nil is returned.
 	DeletePod(ctx context.Context, namespace, name string) error
 
 	// OrphanAndDeletePod removes the pod's ownerReferences (so the parent
-	// controller won't reschedule) and then deletes it.
+	// controller won't reschedule) and then deletes it. Idempotent on a
+	// missing pod.
 	OrphanAndDeletePod(ctx context.Context, namespace, name string) error
 }
 
