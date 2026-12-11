@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/maci0/katamaran/internal/migcontract"
 	"io"
+	"math"
 	"net"
 	"net/netip"
 	"os"
@@ -1004,6 +1005,17 @@ func TestRamProgressPct(t *testing.T) {
 	}
 }
 
+// TestClampPctNaN pins that a NaN percentage folds to 0 instead of
+// passing both comparisons and poisoning the caller threshold forever.
+func TestClampPctNaN(t *testing.T) {
+	t.Parallel()
+	if got := clampPct(math.NaN()); got != 0 {
+		t.Errorf("clampPct(NaN) = %v, want 0", got)
+	}
+	if got := clampPct(math.Inf(1)); got != 100 {
+		t.Errorf("clampPct(+Inf) = %v, want 100", got)
+	}
+}
 func TestMeasureRTT(t *testing.T) {
 	// measureRTT uses raw ICMP which needs CAP_NET_RAW (or
 	// net.ipv4.ping_group_range covering this uid). Skip when we can't

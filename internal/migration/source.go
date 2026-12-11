@@ -389,7 +389,11 @@ func RunSource(ctx context.Context, cfg SourceConfig) error {
 		if err != nil {
 			slog.Warn("Failed to measure RTT for auto-downtime, using fallback", "error", err, "fallback_ms", downtimeLimitMS)
 		} else {
-			rttMS = rtt.Milliseconds()
+			// Round up like autoDowntimeMS does for the 2x budget: truncating
+			// a sub-millisecond RTT to rtt_ms=0 while applied_ms includes its
+			// 1ms contribution misstates the measured RTT by a whole unit on
+			// the marker operators pivot on. Negative (clock step) clamps to 0.
+			rttMS = logging.DurationMSCeil(rtt)
 			calculatedDowntime, clamped := autoDowntimeMS(rtt, floorMS)
 			if clamped {
 				slog.Warn("Auto-calculated downtime limit capped",
@@ -676,6 +680,13 @@ func measureRTT(destIP netip.Addr) (time.Duration, error) {
 			continue
 		}
 		slog.Debug("RTT sample", "sample", i+1, "of", samples, "rtt", rtt)
+		// A negative sample (backward clock step between send/recv stamps)
+		// would win the minimum and erase the other two samples' budget:
+		// autoDowntimeMS then grants the floor as if the path were free.
+		// Treat it as zero, like autoDowntimeMS's own guard.
+		if rtt < 0 {
+			rtt = 0
+		}
 		if !bestSet || rtt < best {
 			best = rtt
 			bestSet = true
@@ -756,7 +767,11 @@ func ramProgressPct(info qmp.MigrateInfo) float64 {
 // report Offset/Transferred past Len/Total (or negative) while finalizing;
 // an unclamped value would log past 100% and poison caller thresholds.
 func clampPct(pct float64) float64 {
-	if pct < 0 {
+	// NaN fails both comparisons below and would pass through to the log
+	// line and the caller's threshold arithmetic (pct-lastLoggedPct >= 5
+	// stays false forever, suppressing every later progress log). Fold it
+	// to 0 with the other out-of-range values.
+	if math.IsNaN(pct) || pct < 0 {
 		return 0
 	}
 	if pct > 100 {

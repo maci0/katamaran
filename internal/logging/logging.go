@@ -76,6 +76,21 @@ func DurationMS(d time.Duration) int64 {
 	return d.Milliseconds()
 }
 
+// DurationMSCeil is DurationMS rounded up: any positive sub-millisecond
+// span reports 1, not 0. Used where a truncated 0 would erase a measured
+// quantity entirely (the RTT stamped on the downtime-limit marker, whose
+// sibling budget in autoDowntimeMS rounds the same span up).
+func DurationMSCeil(d time.Duration) int64 {
+	if d <= 0 {
+		return 0
+	}
+	ms := d.Milliseconds()
+	if d%time.Millisecond != 0 {
+		ms++
+	}
+	return ms
+}
+
 // canonicalAttrs rewrites the built-in attribute names to the names
 // log aggregators already index: slog emits "time", "level", and "msg" in
 // JSON and "time=", "level=", "msg=" in text. ECS and most pipelines key
