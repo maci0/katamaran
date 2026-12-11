@@ -271,6 +271,14 @@ func WriteProgressMetrics(w io.Writer, snap map[string]controller.MigrationProgr
 }
 
 func ValidListenAddr(addr string) bool {
+	// Trim so a value padded by a manifest generator validates and the
+	// caller stores the trimmed form: a padded address SplitHostPort
+	// rejects outright, while validating trimmed but storing raw would
+	// hand net.Listen a host:port it cannot parse. Callers must store
+	// strings.TrimSpace(addr) once this returns true (both daemon
+	// entrypoints do), matching the --leader-namespace trim in
+	// katamaran-mgr.
+	addr = strings.TrimSpace(addr)
 	_, port, err := net.SplitHostPort(addr)
 	if err != nil || port == "" {
 		return false

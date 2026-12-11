@@ -162,6 +162,28 @@ func TestSetupLoggerCarriesMigrationIDEnv(t *testing.T) {
 	if entry["migration_id"] != "mig-env-1" {
 		t.Fatalf("migration_id = %v, want mig-env-1: %v", entry["migration_id"], entry)
 	}
+	// Whitespace-only and padded values: whitespace stamps nothing, padded
+	// trims so the id still joins on the controller/dashboard value. Both
+	// match the trim discipline of katamaran-mgr/dashboard env reads.
+	for input, want := range map[string]string{"   ": "", "  mig-padded  ": "mig-padded"} {
+		t.Setenv("KATAMARAN_MIGRATION_ID", input)
+		buf.Reset()
+		if err := SetupLogger(&buf, "json", "info", "katamaran"); err != nil {
+			t.Fatal(err)
+		}
+		slog.Info("hello")
+		entry = nil
+		if err := json.Unmarshal(bytes.TrimSpace(buf.Bytes()), &entry); err != nil {
+			t.Fatal(err)
+		}
+		if want == "" {
+			if _, ok := entry["migration_id"]; ok {
+				t.Fatalf("whitespace-only env %q must not stamp migration_id: %v", input, entry)
+			}
+		} else if entry["migration_id"] != want {
+			t.Fatalf("env %q: migration_id = %v, want %v: %v", input, entry["migration_id"], want, entry)
+		}
+	}
 	// Empty env adds no field. SetupLogger installs a fresh default
 	// logger, so the previous case's migration_id attr does not leak.
 	t.Setenv("KATAMARAN_MIGRATION_ID", "")

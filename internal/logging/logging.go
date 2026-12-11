@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"strings"
 )
 
 // AsciiLower folds ASCII A-Z to a-z, leaving all other bytes untouched.
@@ -108,8 +109,14 @@ func SetupLogger(w io.Writer, format, level, component string) error {
 	// Job (see internal/orchestrator/native_jobs.go). Attaching it here, once
 	// per binary, stamps every slog line in the Job pod with the same
 	// migration_id the controller/dashboard emit, so the three binaries'
-	// logs join on one field. Empty (human-run CLI) adds nothing.
-	if mid := os.Getenv("KATAMARAN_MIGRATION_ID"); mid != "" {
+	// logs join on one field. Empty or whitespace-only (human-run CLI, or a
+	// padded manifest value) adds nothing: a blank correlation id would
+	// stamp every line with a useless "migration_id" field that joins on
+	// nothing. Trimmed, matching the env trims in katamaran-mgr and the
+	// dashboard, so a padded job value still joins. docs/USAGE.md documents
+	// this variable as optional and unvalidated; trimming is the validation
+	// (no startup failure for a correlation id).
+	if mid := strings.TrimSpace(os.Getenv("KATAMARAN_MIGRATION_ID")); mid != "" {
 		logger = logger.With("migration_id", mid)
 	}
 	slog.SetDefault(logger)

@@ -181,10 +181,18 @@ func main() {
 	if code, handled := common.Act(fs, "katamaran-mgr", os.Stdout, os.Stderr, printUsage); handled {
 		exitCLI(code)
 	}
+	// Trim and store trimmed, matching --leader-namespace below: the
+	// values become listen addresses, so a padded value validated trimmed
+	// but stored raw would make the listener fail on a value startup
+	// appeared to accept.
+	*addr = strings.TrimSpace(*addr)
 	if !mgr.ValidListenAddr(*addr) {
 		fmt.Fprintf(os.Stderr, "Error: invalid --addr %q (expected host:port, for example :8081 or 0.0.0.0:8081)\n\n", *addr)
 		printUsage(os.Stderr)
 		exitCLI(2)
+	}
+	if !*disableWebhook {
+		*webhookAddr = strings.TrimSpace(*webhookAddr)
 	}
 	if !*disableWebhook && !mgr.ValidListenAddr(*webhookAddr) {
 		fmt.Fprintf(os.Stderr, "Error: invalid --webhook-addr %q (expected host:port, for example :9443 or 0.0.0.0:9443)\n\n", *webhookAddr)

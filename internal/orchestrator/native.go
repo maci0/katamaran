@@ -131,6 +131,13 @@ func New(kubeconfig string) (Orchestrator, error) {
 // then a kubeconfig file (explicit path, or the default loading rules when
 // empty). Shared by the orchestrator/discoverer constructors and katamaran-mgr.
 func LoadRESTConfig(kubeconfig string) (*rest.Config, error) {
+	// TrimSpace matches the value trims in katamaran-mgr and the dashboard
+	// (and factory.discovererWithKubeconfig before NewDiscoverer): a
+	// padded --kubeconfig must not become a literal filename with spaces
+	// that fails later with a "no such file" naming neither the flag nor
+	// the padding. Trim and store, so the explicit path outside a pod and
+	// the in-cluster warning below both see the trimmed value.
+	kubeconfig = strings.TrimSpace(kubeconfig)
 	if cfg, err := rest.InClusterConfig(); err == nil {
 		if kubeconfig != "" {
 			// In-cluster wins, so an operator who passed --kubeconfig

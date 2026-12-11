@@ -201,6 +201,10 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer, mode s
 		return code
 	}
 
+	// Trim and store trimmed, matching katamaran-mgr's --addr: a padded
+	// value validated trimmed but stored raw would make net.Listen fail
+	// on a value startup appeared to accept.
+	*addr = strings.TrimSpace(*addr)
 	if !mgr.ValidListenAddr(*addr) {
 		fmt.Fprintf(stderr, "Error: invalid --addr %q (expected host:port, for example :8080 or 0.0.0.0:8080)\n\n", *addr)
 		printUsage(stderr)

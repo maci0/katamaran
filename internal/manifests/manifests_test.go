@@ -335,6 +335,29 @@ func TestCRDsAreWellFormed(t *testing.T) {
 			if storage != 1 {
 				t.Errorf("%s: %d versions have storage: true, want exactly 1", rel, storage)
 			}
+			// Status is written only by the controller, so a closed schema
+			// there turns a writer typo (a status key the CR never carries)
+			// into an apply-time rejection instead of a silently dropped
+			// update. Spec stays open: the apiserver prunes an unknown
+			// operator key rather than rejecting the apply, and the
+			// controller validates the values it reads. Pin the stance so
+			// a future edit cannot quietly reopen status.
+			for _, v := range versions {
+				m, ok := v.(map[string]any)
+				if !ok {
+					continue
+				}
+				schemaMap, _, _ := unstructured.NestedMap(m, "schema", "openAPIV3Schema")
+				statusSchema, found, _ := unstructured.NestedMap(schemaMap, "properties", "status")
+				if !found {
+					t.Errorf("%s: version %v has no status schema", rel, m["name"])
+					continue
+				}
+				if ap, ok := statusSchema["additionalProperties"].(bool); !ok || ap {
+					t.Errorf("%s: version %v status.additionalProperties = %v, want false (closed: controller-written keys only)",
+						rel, m["name"], statusSchema["additionalProperties"])
+				}
+			}
 		}
 	}
 	if found == 0 {

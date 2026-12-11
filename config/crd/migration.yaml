@@ -235,6 +235,16 @@ spec:
                   True when appliedDowntimeMS came from the source binary's
                   RTT-based auto-calculation instead of .spec.downtimeMS.
                 type: boolean
+            # Status is written only by the controller (both Jobs carry the
+            # status subresource below), so an unknown key here is a writer
+            # typo, not an operator field: prune instead of silently
+            # dropping a status update the operator never sees. Spec stays
+            # open (no rule below) so a misspelled operator key is still
+            # pruned by the apiserver rather than rejected at apply time;
+            # the controller validates the values it reads and fails the
+            # Migration with the offending field named. Closing status
+            # covers the controller's own drift direction.
+            additionalProperties: false
     subresources:
       status: {}
     additionalPrinterColumns:
