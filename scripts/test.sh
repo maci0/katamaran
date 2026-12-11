@@ -70,18 +70,27 @@ else
     fail "go vet found issues"
 fi
 
-# gofmt check: all Go source files should already be formatted.
-# Use gofmt directly (from same dir as Go SDK, or system PATH).
+# gofmt check: all tracked Go source files should already be formatted.
+# Use git ls-files (the same file set as the Makefile's vet target) rather
+# than a find over cmd/ and internal/, so a Go file added outside those
+# trees cannot silently escape this check. An unreadable file list or a
+# gofmt that cannot run must fail, not pass on empty output.
 GOFMT_CMD="$(dirname "${GO_CMD}")/gofmt"
 if [[ ! -x "${GOFMT_CMD}" ]]; then
     GOFMT_CMD="gofmt"
 fi
 readonly GOFMT_CMD
-GOFMT_DIFF=$(cd "${PROJECT_ROOT}" && find cmd internal -name '*.go' -exec "${GOFMT_CMD}" -s -l {} + 2>/dev/null)
-if [[ -z "${GOFMT_DIFF}" ]]; then
-    pass "gofmt reports no formatting issues"
+GO_FILES="$(cd "${PROJECT_ROOT}" && git ls-files '*.go')"
+if [[ -z "${GO_FILES}" ]]; then
+    fail "gofmt check found no tracked Go files (git ls-files returned empty)"
+elif GOFMT_DIFF="$(cd "${PROJECT_ROOT}" && printf '%s\n' "${GO_FILES}" | xargs "${GOFMT_CMD}" -s -l 2>/dev/null)"; then
+    if [[ -z "${GOFMT_DIFF}" ]]; then
+        pass "gofmt reports no formatting issues"
+    else
+        fail "gofmt found formatting issues in: ${GOFMT_DIFF}"
+    fi
 else
-    fail "gofmt found formatting issues in: ${GOFMT_DIFF}"
+    fail "gofmt failed to run over the tracked Go files"
 fi
 
 # The Makefile owns the build flags and always writes to bin/, so build

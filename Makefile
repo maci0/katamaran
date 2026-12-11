@@ -118,9 +118,11 @@ repro-check:
 	fi; \
 	rm -rf .repro-a .repro-b
 
-# Run unit tests with race detector
+# Run unit tests with race detector. -v keeps per-test lines (including
+# SKIP reasons) in the gate log: a test that skips itself on a missing
+# host prerequisite must say so in the output, not pass in silence.
 test: check-node
-	go test ./... -count=1 -timeout 120s -race
+	go test ./... -count=1 -timeout 120s -race -v
 	node --test internal/dashboard/*.test.cjs
 
 # internal/dashboard's asset and form parser tests are Node's built-in test
