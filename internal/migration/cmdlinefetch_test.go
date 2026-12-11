@@ -212,3 +212,37 @@ func assertPodLogRequest(t *testing.T, r *http.Request, ns, pod string) {
 		t.Errorf("container query = %q, want katamaran", got)
 	}
 }
+
+func TestFetchCmdlineFromPodLogCachesVMConfigMarkers(t *testing.T) {
+	podLogVMConfig.vmConfig, podLogVMConfig.agentConfig = nil, nil
+	t.Cleanup(func() { podLogVMConfig.vmConfig, podLogVMConfig.agentConfig = nil, nil })
+
+	cmdline := []byte("/usr/bin/qemu\x00-name\x00sb")
+	vmConfig := []byte(`{"HypervisorType":"qemu"}`)
+	agentConfig := []byte(`{"Debug":true}`)
+	requests := 0
+	setupAPIServer(t, func(w http.ResponseWriter, r *http.Request) {
+		assertPodLogRequest(t, r, "myns", "mypod")
+		requests++
+		_, _ = fmt.Fprintf(w, "KATAMARAN_CMDLINE_B64=%s\n", base64.StdEncoding.EncodeToString(cmdline))
+		_, _ = fmt.Fprintf(w, "KATAMARAN_VMCONFIG_B64=%s\n", base64.StdEncoding.EncodeToString(vmConfig))
+		_, _ = fmt.Fprintf(w, "KATAMARAN_AGENTCONFIG_B64=%s\n", base64.StdEncoding.EncodeToString(agentConfig))
+	})
+
+	path, err := fetchCmdlineFromPodLog(context.Background(), "myns/mypod")
+	if err != nil {
+		t.Fatalf("fetchCmdlineFromPodLog: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Remove(path) })
+
+	gotVM, gotAgent := fetchVMConfigFromPodLog(context.Background(), "myns/mypod")
+	if !bytes.Equal(gotVM, vmConfig) {
+		t.Fatalf("cached VMConfig = %s, want %s", gotVM, vmConfig)
+	}
+	if !bytes.Equal(gotAgent, agentConfig) {
+		t.Fatalf("cached AgentConfig = %s, want %s", gotAgent, agentConfig)
+	}
+	if requests != 1 {
+		t.Fatalf("pod-log requests = %d, want 1 (no second full-log transfer)", requests)
+	}
+}

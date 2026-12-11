@@ -178,6 +178,16 @@ func (w *Watcher) scan() {
 		// on a later poll and must not be offered twice.
 		sum := sha256.Sum256(data)
 		if prev, ok := w.seen[metaPath]; ok && prev.sum == sum {
+			// Identical rewrite (same payload, fresh mtime): refresh the
+			// stored stat so later polls take the stat fast path again
+			// instead of re-reading and re-hashing on every poll. Re-stat
+			// rather than reuse a pre-read stat, for the same reason as the
+			// record below: a rename landing between stat and read would
+			// pair the old stat with these bytes.
+			if fi, serr := os.Stat(metaPath); serr == nil {
+				prev.size, prev.mtime = fi.Size(), fi.ModTime()
+				w.seen[metaPath] = prev
+			}
 			continue
 		}
 

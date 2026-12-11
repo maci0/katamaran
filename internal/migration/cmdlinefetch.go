@@ -85,6 +85,36 @@ func ValidateDNSSubdomain(s string) bool {
 // constants in markers.go, shared with the emitters and the orchestrator's
 // scrapers so the spellings cannot drift.
 
+// podLogVMConfig holds the VMConfig markers harvested alongside the
+// cmdline in the same followed stream, so writeMigrationMeta reuses this
+// scan instead of re-transferring the whole source log. One migration
+// runs per dest process, so package-level state is safe (like replayPIDs).
+var podLogVMConfig struct {
+	vmConfig    []byte
+	agentConfig []byte
+}
+
+// decodePodLogVMConfigMarkers decodes VMConfig/AgentConfig markers from a
+// scan result. Oversize or malformed markers decode to nil (best-effort).
+func decodePodLogVMConfigMarkers(markers map[string]string) (vmConfig, agentConfig []byte) {
+	decode := func(name, b64 string) []byte {
+		if b64 == "" {
+			return nil
+		}
+		if len(b64) > maxMarkerB64Size {
+			slog.Warn(name+" marker exceeds max size; ignoring", "size", len(b64), "max", maxMarkerB64Size)
+			return nil
+		}
+		decoded, err := base64.StdEncoding.DecodeString(b64)
+		if err != nil {
+			slog.Warn("Failed to decode "+name+" marker from pod log", "error", err)
+			return nil
+		}
+		return decoded
+	}
+	return decode("VMConfig", markers[VMConfigB64Marker]), decode("AgentConfig", markers[AgentConfigB64Marker])
+}
+
 // podLogClient bundles the apiserver pod-log fetch parameters: the
 // authenticated HTTP client, the resolved log URL, the bearer token,
 // and the parsed <namespace, pod> tuple. Two URL/client pairs are
@@ -163,6 +193,14 @@ func newPodLogClient(ref string) (*podLogClient, error) {
 //
 // The fetch retries up to a 5-minute deadline because the source pod
 // may not have started by the time the dest is up.
+//
+// Each followed stream also harvests the VMConfig/AgentConfig markers
+// the source emits right after the cmdline marker (same startup burst),
+// cached in podLogVMConfig for writeMigrationMeta. That saves a second
+// full pod-log transfer (up to maxPodLogScanBytes) later at meta-write
+// time. The scan returns as soon as the cmdline arrives, so markers
+// sharing its log batch are captured; markers emitted later are missed
+// here and fetchVMConfigFromPodLog's one-shot fallback still applies.
 func fetchCmdlineFromPodLog(ctx context.Context, ref string) (string, error) {
 	pc, err := newPodLogClient(ref)
 	if err != nil {
@@ -198,7 +236,7 @@ func fetchCmdlineFromPodLog(ctx context.Context, ref string) (string, error) {
 		// maxPodLogScanBytes, so worst-case cost per attempt equals one
 		// legacy poll.
 		streamCtx, cancelStream := context.WithTimeout(deadline, cmdlineStreamTTL)
-		markers, bytesScanned, err := scanPodLogMarkers(streamCtx, pc.followClient, pc.followEndpoint, pc.token, CmdlineB64Marker)
+		markers, bytesScanned, err := scanPodLogMarkers(streamCtx, pc.followClient, pc.followEndpoint, pc.token, CmdlineB64Marker, VMConfigB64Marker, AgentConfigB64Marker)
 		cancelStream()
 		if err != nil {
 			lastFetchErr = err
@@ -211,6 +249,7 @@ func fetchCmdlineFromPodLog(ctx context.Context, ref string) (string, error) {
 			if derr != nil {
 				return "", fmt.Errorf("decode KATAMARAN_CMDLINE_B64: %w", derr)
 			}
+			podLogVMConfig.vmConfig, podLogVMConfig.agentConfig = decodePodLogVMConfigMarkers(markers)
 			slog.Info("Decoded source QEMU cmdline from pod log", "attempt", attempt, "bytes", len(decoded))
 			return writeCmdlineTempFile(decoded)
 		} else {
@@ -250,6 +289,12 @@ func logPodLogRetry(message string, attempt int, attrs ...any) {
 // binary as KATAMARAN_VMCONFIG_B64 and KATAMARAN_AGENTCONFIG_B64 markers.
 // Returns nil slices if not found (best-effort, non-fatal).
 func fetchVMConfigFromPodLog(ctx context.Context, ref string) (vmConfig, agentConfig []byte) {
+	// Reuse markers harvested by fetchCmdlineFromPodLog's followed stream:
+	// a second full-log transfer (up to maxPodLogScanBytes) only to
+	// re-read lines already scanned is wasted network + apiserver proxy I/O.
+	if podLogVMConfig.vmConfig != nil {
+		return podLogVMConfig.vmConfig, podLogVMConfig.agentConfig
+	}
 	pc, err := newPodLogClient(ref)
 	if err != nil {
 		slog.Warn("Cannot build pod-log client for VMConfig fetch", "ref", ref, "error", err)
@@ -264,22 +309,7 @@ func fetchVMConfigFromPodLog(ctx context.Context, ref string) (vmConfig, agentCo
 		slog.Warn("Failed to fetch source pod log for VMConfig", "error", err)
 	}
 
-	decode := func(name, b64 string) []byte {
-		if b64 == "" {
-			return nil
-		}
-		if len(b64) > maxMarkerB64Size {
-			slog.Warn(name+" marker exceeds max size; ignoring", "size", len(b64), "max", maxMarkerB64Size)
-			return nil
-		}
-		decoded, err := base64.StdEncoding.DecodeString(b64)
-		if err != nil {
-			slog.Warn("Failed to decode "+name+" marker from pod log", "ref", ref, "error", err)
-			return nil
-		}
-		return decoded
-	}
-	return decode("VMConfig", markers[VMConfigB64Marker]), decode("AgentConfig", markers[AgentConfigB64Marker])
+	return decodePodLogVMConfigMarkers(markers)
 }
 
 // parsePodRef splits "<ns>/<name>" into its components and rejects
@@ -352,28 +382,64 @@ func scanPodLogMarkers(ctx context.Context, client *http.Client, endpoint, token
 
 	limited := &io.LimitedReader{R: resp.Body, N: maxPodLogScanBytes + 1}
 	var bytesScanned int64
-	scanner := bufio.NewScanner(limited)
-	scanner.Buffer(make([]byte, 0, 64*1024), maxPodLogLineSize)
-	for scanner.Scan() {
-		line := scanner.Bytes()
-		bytesScanned += int64(len(line) + 1)
-		if bytesScanned > maxPodLogScanBytes {
-			return found, bytesScanned, fmt.Errorf("pod log scan exceeded %d bytes", maxPodLogScanBytes)
+	// The cmdline marker is primary on the followed-stream path: later
+	// VMConfig markers are opportunistic harvest only. Once the primary
+	// arrives, drain only complete lines already buffered from the same
+	// read chunk (the source emits all markers in one startup burst);
+	// waiting for more network data would hang streams that never emit
+	// them. Missed markers fall back to fetchVMConfigFromPodLog's fetch.
+	primaryIsCmdline := specs[0].text == CmdlineB64Marker
+	br := bufio.NewReaderSize(limited, 64*1024)
+	var lineBuf []byte
+	for {
+		if _, primaryFound := found[specs[0].text]; primaryIsCmdline && primaryFound {
+			buffered := br.Buffered()
+			if buffered == 0 {
+				return found, bytesScanned, nil
+			}
+			peek, _ := br.Peek(buffered)
+			if !bytes.Contains(peek, []byte{'\n'}) {
+				return found, bytesScanned, nil
+			}
 		}
-		for _, spec := range specs {
-			if _, ok := found[spec.text]; ok {
+		lineBuf = lineBuf[:0]
+		var readErr error
+		for {
+			frag, ferr := br.ReadSlice('\n')
+			lineBuf = append(lineBuf, frag...)
+			if len(lineBuf) > maxPodLogLineSize {
+				return found, bytesScanned, fmt.Errorf("scan response: pod log line exceeds %d bytes", maxPodLogLineSize)
+			}
+			if ferr == bufio.ErrBufferFull {
 				continue
 			}
-			if i := bytes.Index(line, spec.bytes); i >= 0 {
-				found[spec.text] = strings.TrimSpace(string(line[i+len(spec.bytes):]))
-				if len(found) == len(specs) {
-					return found, bytesScanned, nil
+			readErr = ferr
+			break
+		}
+		if len(lineBuf) > 0 {
+			bytesScanned += int64(len(lineBuf))
+			if bytesScanned > maxPodLogScanBytes {
+				return found, bytesScanned, fmt.Errorf("pod log scan exceeded %d bytes", maxPodLogScanBytes)
+			}
+			line := bytes.TrimSuffix(lineBuf, []byte{'\n'})
+			for _, spec := range specs {
+				if _, ok := found[spec.text]; ok {
+					continue
+				}
+				if i := bytes.Index(line, spec.bytes); i >= 0 {
+					found[spec.text] = strings.TrimSpace(string(line[i+len(spec.bytes):]))
+					if len(found) == len(specs) {
+						return found, bytesScanned, nil
+					}
 				}
 			}
 		}
-	}
-	if err := scanner.Err(); err != nil {
-		return found, bytesScanned, fmt.Errorf("scan response: %w", err)
+		if readErr != nil {
+			if readErr == io.EOF {
+				break
+			}
+			return found, bytesScanned, fmt.Errorf("scan response: %w", readErr)
+		}
 	}
 	if limited.N == 0 {
 		return found, bytesScanned, fmt.Errorf("pod log scan exceeded %d bytes", maxPodLogScanBytes)
