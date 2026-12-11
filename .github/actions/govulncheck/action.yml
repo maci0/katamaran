@@ -7,7 +7,9 @@
 # avoids the nested checkout entirely and passes no untrusted input.
 #
 # Callers set GOVULNCHECK_VERSION in the job env and cache ~/go/bin/govulncheck
-# under a key derived from that version, so a bump installs a fresh binary.
+# under a key derived from that version and runner arch, so a bump installs a
+# fresh binary and an arm64 runner never restores an x86_64 one. The cached
+# binary's `--version` is re-verified on every run (cache hit included).
 name: Govulncheck
 description: Run govulncheck at the version pinned in GOVULNCHECK_VERSION
 
@@ -25,13 +27,14 @@ runs:
           GOPROXY="${GOPROXY:-https://proxy.golang.org,direct}" \
           GOSUMDB="${GOSUMDB:-sum.golang.org}" \
             go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_COMMIT}"
-          # Confirm the installed binary came from the pinned version.
-          installed="$("$HOME/go/bin/govulncheck" --version 2>&1)"
-          case "$installed" in
-            *"govulncheck@${GOVULNCHECK_VERSION}"*) ;;
-            *) echo "govulncheck version mismatch: $installed (want govulncheck@${GOVULNCHECK_VERSION})" >&2; exit 1 ;;
-          esac
         fi
+        # Verify on every run, cached or freshly installed: a cache hit
+        # must not skip the pin check the download path performs.
+        installed="$("$HOME/go/bin/govulncheck" --version 2>&1)"
+        case "$installed" in
+          *"govulncheck@${GOVULNCHECK_VERSION}"*) ;;
+          *) echo "govulncheck version mismatch: $installed (want govulncheck@${GOVULNCHECK_VERSION})" >&2; exit 1 ;;
+        esac
     - name: Scan
       shell: bash
       run: '"$HOME/go/bin/govulncheck" ./...'

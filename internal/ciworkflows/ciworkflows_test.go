@@ -239,6 +239,33 @@ func TestShellcheckIsPinned(t *testing.T) {
 	if !strings.Contains(action, "sha256sum -c") {
 		t.Errorf("setup-shellcheck action must verify the download checksum")
 	}
+	// The tarball hash differs per arch (x86_64 vs aarch64), so both
+	// pins must exist and the action must select by uname -m: a single
+	// hardcoded linux.x86_64 download hands an arm64 runner an x86_64
+	// binary ("exec format error").
+	for _, want := range []string{"SHELLCHECK_SHA256_X86_64", "SHELLCHECK_SHA256_AARCH64", "aarch64"} {
+		if !strings.Contains(action, want) {
+			t.Errorf("setup-shellcheck action must select the tarball by arch (missing %q)", want)
+		}
+	}
+	if !strings.Contains(action, "linux.${arch}.tar.xz") {
+		t.Errorf("setup-shellcheck action must select the arch tarball dynamically, not hardcode x86_64")
+	}
+	for _, relf := range workflowFiles {
+		body := readRepoFile(t, relf)
+		for _, want := range []string{"SHELLCHECK_SHA256_X86_64:", "SHELLCHECK_SHA256_AARCH64:"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s: shellcheck job must pin %q", relf, want)
+			}
+		}
+	}
+	// A cache hit must not skip verification: the version check must
+	// run after (outside) the download-if, on every invocation.
+	fiAt := strings.Index(action, "\n        fi\n")
+	vmAt := strings.Index(action, "version mismatch")
+	if fiAt < 0 || vmAt < 0 || vmAt < fiAt {
+		t.Errorf("setup-shellcheck action must verify the cached binary version after the install-if")
+	}
 }
 
 // TestSetupNodeHasSinglePin requires exactly one actions/setup-node
@@ -314,6 +341,24 @@ func TestToolFetchesArePinned(t *testing.T) {
 	govuln := readRepoFile(t, ".github/actions/govulncheck/action.yml")
 	if !strings.Contains(govuln, "617f44b718537dccdea1915395650e0529e3b72e") {
 		t.Errorf("govulncheck action must install the pinned commit for v1.7.0, not the movable tag")
+	}
+	// Same cache-hit rule as shellcheck: verify after the install-if,
+	// so a poisoned/stale cache entry fails instead of scanning.
+	gFi := strings.Index(govuln, "\n        fi\n")
+	gVm := strings.Index(govuln, "version mismatch")
+	if gFi < 0 || gVm < 0 || gVm < gFi {
+		t.Errorf("govulncheck action must verify the cached binary version after the install-if")
+	}
+	// Cache keys for arch-specific binaries must include runner.arch,
+	// or an arm64 runner restores an x86_64 shellcheck/govulncheck
+	// ("exec format error") to ~/go/bin / ~/.local/bin.
+	for _, relf := range workflowFiles {
+		for _, line := range strings.Split(readRepoFile(t, relf), "\n") {
+			if strings.Contains(line, "key:") && (strings.Contains(line, "shellcheck-") || strings.Contains(line, "govulncheck-")) &&
+				!strings.Contains(line, "runner.arch") {
+				t.Errorf("%s: tool cache key must include runner.arch: %s", relf, strings.TrimSpace(line))
+			}
+		}
 	}
 }
 
