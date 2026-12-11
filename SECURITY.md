@@ -10,7 +10,7 @@ public issue. There is no promised response or fix-shipped SLA.
 ## Supported versions
 
 The project is pre-1.0 and carries no API stability promise
-(`CHANGELOG.md:9`). Every release is supported for security fixes on the
+(`CHANGELOG.md:8`). Every release is supported for security fixes on the
 current line only; there is no long-term support branch.
 
 | Version | Supported |
@@ -33,6 +33,8 @@ short, a report is in scope when it concerns:
   and is not attacker-chosen.
 - Reaching the factory gRPC socket or the QMP socket on a node (B5).
 - Bypassing the target screening on the dashboard load generators (B1).
+- Pushing a compromised image through the node DaemonSet, whose privileged
+  init container rewrites host containerd and Kata configuration (B11, T11).
 
 Not in scope: performance or availability findings that require the attacker's
 own workload, and anything needing physical access to a node.
@@ -42,8 +44,9 @@ own workload, and anything needing physical access to a node.
 These are operator choices, not project defaults, and they are what the
 threat model's severity ratings are stated against:
 
-- The dashboard has no authentication of its own
-  (`internal/dashboard/authorization.go:23`). The shipped manifests publish
+- The dashboard has no authentication of its own; an empty
+  `KATAMARAN_ALLOWED_NAMESPACES` means every namespace
+  (`internal/dashboard/authorization.go:22`). The shipped manifests publish
   it as the cluster-wide ClusterIP `katamaran-dashboard-metrics`
   (`deploy/metrics-services.yaml:36`), so every pod in the cluster can reach
   it; restricting it to `kubectl port-forward` by a cluster admin is an
