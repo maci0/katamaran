@@ -302,6 +302,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, outputMod
 	if mode == roleSource && seenFlags["auto-downtime-floor-ms"] && !*autoDowntime {
 		slog.Warn("--auto-downtime-floor-ms is ignored without --auto-downtime")
 	}
+	if mode == roleDest && seenFlags["tap-netns"] && !seenFlags["tap"] && *destPodName == "" && *replayCmdline == "" && *replayCmdlineFromPod == "" {
+		slog.Warn("--tap-netns is ignored without --tap (no sch_plug buffering)")
+	}
 
 	var err error
 	switch mode {
