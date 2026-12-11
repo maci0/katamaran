@@ -146,7 +146,7 @@ func TestSetupGoUsesPinnedVersion(t *testing.T) {
 // shellcheck (or a hash typo in one) would run CI and release on
 // different analyzers while both stayed green.
 func TestToolVersionPinsAgree(t *testing.T) {
-	pin := func(label, body, re string) string {
+	extract := func(label, body, re string) string {
 		m := regexp.MustCompile(re).FindStringSubmatch(body)
 		if m == nil {
 			t.Fatalf("%s: no %s pin", label, re)
@@ -157,9 +157,10 @@ func TestToolVersionPinsAgree(t *testing.T) {
 	rel := readRepoFile(t, ".github/workflows/release.yml")
 	mk := readRepoFile(t, "Makefile")
 
-	govulnCI := pin("ci.yml", ci, `(?m)^\s+GOVULNCHECK_VERSION: (\S+)`)
-	govulnRel := pin("release.yml", rel, `(?m)^\s+GOVULNCHECK_VERSION: (\S+)`)
-	govulnMK := pin("Makefile", mk, `(?m)^GOVULNCHECK_VERSION (?:\?=|:=) (\S+)`)
+	govulnCI := extract("ci.yml", ci, `(?m)^\s+GOVULNCHECK_VERSION: (\S+)`)
+	govulnRel := extract("release.yml", rel, `(?m)^\s+GOVULNCHECK_VERSION: (\S+)`)
+	govulnMK := extract("Makefile", mk, `(?m)^GOVULNCHECK_VERSION (?:\?=|:=) (\S+)`)
+
 	if govulnRel != govulnCI || govulnMK != govulnCI {
 		t.Errorf("GOVULNCHECK_VERSION drift: ci.yml %s, release.yml %s, Makefile %s; bump all three together", govulnCI, govulnRel, govulnMK)
 	}
@@ -172,15 +173,16 @@ func TestToolVersionPinsAgree(t *testing.T) {
 		}
 	}
 
-	for _, key := range []string{"SHELLCHECK_VERSION", "SHELLCHECK_SHA256", "SHELLCHECK_SHA256_X86_64", "SHELLCHECK_SHA256_AARCH64"} {
+	for _, key := range []string{"SHELLCHECK_VERSION", "SHELLCHECK_SHA256_X86_64", "SHELLCHECK_SHA256_AARCH64"} {
 		re := `(?m)^\s+` + key + `: (\S+)`
-		ciVal := pin("ci.yml "+key, ci, re)
-		relVal := pin("release.yml "+key, rel, re)
+		ciVal := extract("ci.yml "+key, ci, re)
+		relVal := extract("release.yml "+key, rel, re)
 		if ciVal != relVal {
 			t.Errorf("%s drift: ci.yml %s, release.yml %s; bump both together", key, ciVal, relVal)
 		}
 		// The exact-'X.Y.Z' go-version form check lives in
 		// TestSetupGoUsesPinnedVersion, which owns `pin`.
+
 	}
 }
 
@@ -344,6 +346,11 @@ func TestShellcheckIsPinned(t *testing.T) {
 	}
 	if !strings.Contains(action, "linux.${arch}.tar.xz") {
 		t.Errorf("setup-shellcheck action must select the arch tarball dynamically, not hardcode x86_64")
+	}
+	// An empty expected_sha makes the checksum verify nothing; the
+	// guard makes a missing pin fail loud before any download.
+	if !strings.Contains(action, "missing pinned SHELLCHECK_SHA256_") {
+		t.Errorf("setup-shellcheck action must refuse an empty per-arch hash instead of verifying against nothing")
 	}
 	for _, relf := range workflowFiles {
 		body := readRepoFile(t, relf)
