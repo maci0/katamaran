@@ -359,6 +359,10 @@ const (
 	reconcilePageSize int64 = 500
 	// recoverPageSize bounds each recover-loop Job List page (see recover).
 	recoverPageSize int64 = 500
+	// destPodPageSize bounds lookupDestPodNode's Job-pod List: one Job
+	// selector matches at most its backoffLimit-0 pod set, and the loop
+	// returns the first scheduled pod, so one small page suffices.
+	destPodPageSize int64 = 10
 )
 
 func (r *Reconciler) reconcileAll(ctx context.Context) error {
@@ -1641,6 +1645,7 @@ func (r *Reconciler) lookupDestPodNode(ctx context.Context, id orchestrator.Migr
 	}
 	pods, err := r.Kube.CoreV1().Pods(orchestrator.DefaultJobNamespace).List(ctx, metav1.ListOptions{
 		LabelSelector: "batch.kubernetes.io/job-name=" + orchestrator.DestJobName(id),
+		Limit:         destPodPageSize,
 		// Quorum read (no ResourceVersion "0"): the node name returned
 		// here selects where the adoption pod is created and the VM is
 		// re-parented. A watch-cache hit can name a pod scheduled under

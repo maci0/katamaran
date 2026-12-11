@@ -8,7 +8,7 @@ import (
 )
 
 // FuzzTakeOutputAndGate drives arbitrary argv slices through the shared
-// -o/--output pre-parse (TakeOutput) and the full Gate dispatch. This is
+// -o/--output pre-parse (takeOutput) and the full Gate dispatch. This is
 // the first parser every katamaran binary runs on untrusted CLI input:
 // a token spelled like the output flag inside another flag's value must
 // stay a value (value-flag skipping), a bad value must fail closed, and
@@ -75,9 +75,9 @@ func FuzzTakeOutputAndGate(f *testing.F) {
 		if joined != "" {
 			args = strings.Split(joined, "\x00")
 		}
-		mode, rest, bad := TakeOutput(args)
+		mode, rest, bad := takeOutput(args, nil)
 		if !isMode(mode) {
-			t.Fatalf("TakeOutput(%q): mode %q outside auto|text|json", args, mode)
+			t.Fatalf("takeOutput(%q): mode %q outside auto|text|json", args, mode)
 		}
 		if bad != "" {
 			if rest != nil {
@@ -87,9 +87,9 @@ func FuzzTakeOutputAndGate(f *testing.F) {
 			if !subsequence(rest, args) {
 				t.Fatalf("TakeOutput(%q): rest %q is not input minus output tokens", args, rest)
 			}
-			mode2, rest2, bad2 := TakeOutput(rest)
+			mode2, rest2, bad2 := takeOutput(rest, nil)
 			if bad2 != "" || mode2 != "auto" || !slices.Equal(rest2, rest) {
-				t.Fatalf("TakeOutput(%q) not a fixed point: rest %q re-parses to mode=%s rest=%q bad=%q",
+				t.Fatalf("takeOutput(%q) not a fixed point: rest %q re-parses to mode=%s rest=%q bad=%q",
 					args, rest, mode2, rest2, bad2)
 			}
 		}

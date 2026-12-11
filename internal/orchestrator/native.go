@@ -174,6 +174,13 @@ const defaultPodWaitTimeout = 60 * time.Second
 // staleness must stay well inside the grace window) true for all three.
 const jobPollInterval = 2 * time.Second
 
+// jobPodPageSize bounds each waitForJobPod List page. A Job's pods match
+// one job-name selector and backoffLimit is 0, so at most a couple of pods
+// ever match; the cap only stops the per-tick (2s) polling List from
+// transferring an unbounded response if selector handling ever regresses.
+// The loop returns on the first pick hit, so one page suffices.
+const jobPodPageSize int64 = 10
+
 // logScannerInitBuf is the initial capacity of the reused log-line scanner
 // buffer, and logScannerMaxBuf its hard cap.
 const (
@@ -686,6 +693,7 @@ func (n *native) waitForJobPod(ctx context.Context, jobName, desc string, reqTim
 		pods, err := n.client.CoreV1().Pods(n.namespace).List(deadline, metav1.ListOptions{
 			LabelSelector:   "batch.kubernetes.io/job-name=" + jobName,
 			ResourceVersion: "0",
+			Limit:           jobPodPageSize,
 		})
 		if err == nil {
 			for _, p := range pods.Items {
