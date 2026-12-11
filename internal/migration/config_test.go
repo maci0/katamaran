@@ -149,7 +149,7 @@ func TestValidateTapIface(t *testing.T) {
 	t.Parallel()
 	valid := []string{"eth0", "tap0_kata", "br-abc123", "lo", "veth1234abc", "ens3", "docker0", "a"}
 	for _, name := range valid {
-		if err := validateTapIface(name); err != nil {
+		if err := ValidateTapIface(name); err != nil {
 			t.Errorf("expected %q to be valid, got: %v", name, err)
 		}
 	}
@@ -165,7 +165,7 @@ func TestValidateTapIface(t *testing.T) {
 		"eth0 lo",          // space
 	}
 	for _, name := range invalid {
-		if err := validateTapIface(name); err == nil {
+		if err := ValidateTapIface(name); err == nil {
 			t.Errorf("expected %q to be invalid", name)
 		}
 	}
@@ -180,7 +180,7 @@ func TestValidateTapNetns(t *testing.T) {
 		"/run/netns/test-ns",
 	}
 	for _, path := range valid {
-		if err := validateTapNetns(path); err != nil {
+		if err := ValidateTapNetns(path); err != nil {
 			t.Errorf("expected %q to be valid, got: %v", path, err)
 		}
 	}
@@ -194,7 +194,7 @@ func TestValidateTapNetns(t *testing.T) {
 		"/ space/in/path",         // space
 	}
 	for _, path := range invalid {
-		if err := validateTapNetns(path); err == nil {
+		if err := ValidateTapNetns(path); err == nil {
 			t.Errorf("expected %q to be invalid", path)
 		}
 	}
@@ -205,15 +205,15 @@ func TestValidateTapNetns(t *testing.T) {
 	if len(atLimit) != maxNetnsPathLen {
 		t.Fatalf("test path is %d bytes, want %d", len(atLimit), maxNetnsPathLen)
 	}
-	if err := validateTapNetns(atLimit); err != nil {
+	if err := ValidateTapNetns(atLimit); err != nil {
 		t.Errorf("path at the %d-byte cap was rejected: %v", maxNetnsPathLen, err)
 	}
 	long := "/" + strings.Repeat("a", maxNetnsPathLen)
-	if err := validateTapNetns(long); err == nil {
+	if err := ValidateTapNetns(long); err == nil {
 		t.Error("expected overlong path to be rejected")
 	}
 	multibyte := "/" + strings.Repeat("é", maxNetnsPathLen/2)
-	if err := validateTapNetns(multibyte); err == nil {
+	if err := ValidateTapNetns(multibyte); err == nil {
 		t.Error("expected a multibyte path over the byte cap to be rejected")
 	}
 }

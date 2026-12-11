@@ -269,19 +269,7 @@ func TestNative_Apply_CreatesBothJobs(t *testing.T) {
 func TestNative_Apply_ReplayCmdlineStagesDestAfterSourcePodAppears(t *testing.T) {
 	t.Parallel()
 	cs := fake.NewSimpleClientset()
-	cs.PrependReactor("list", "pods", func(action clienttesting.Action) (bool, runtime.Object, error) {
-		jobName, ok := jobNameFromPodListAction(action)
-		if !ok || !strings.HasPrefix(jobName, "katamaran-source-") {
-			return false, nil, nil
-		}
-		return true, &corev1.PodList{Items: []corev1.Pod{{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      jobName + "-pod",
-				Namespace: DefaultJobNamespace,
-				Labels:    map[string]string{"batch.kubernetes.io/job-name": jobName},
-			},
-		}}}, nil
-	})
+	prependJobPodReactor(cs, "katamaran-source-", "")
 	n := newFromClient(cs)
 	req := validRequest()
 	req.ReplayCmdline = true
@@ -379,20 +367,7 @@ func TestNative_Apply_AutoSelectDestNodeCreatesSourceWithResolvedDestIP(t *testi
 			Address: "10.0.0.30",
 		}}},
 	})
-	cs.PrependReactor("list", "pods", func(action clienttesting.Action) (bool, runtime.Object, error) {
-		jobName, ok := jobNameFromPodListAction(action)
-		if !ok || !strings.HasPrefix(jobName, "katamaran-dest-") {
-			return false, nil, nil
-		}
-		return true, &corev1.PodList{Items: []corev1.Pod{{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      jobName + "-pod",
-				Namespace: DefaultJobNamespace,
-				Labels:    map[string]string{"batch.kubernetes.io/job-name": jobName},
-			},
-			Spec: corev1.PodSpec{NodeName: "worker-b"},
-		}}}, nil
-	})
+	prependJobPodReactor(cs, "katamaran-dest-", "worker-b")
 	n := newFromClient(cs)
 	req := validRequest()
 	req.SourceNode = "worker-a"
@@ -463,20 +438,7 @@ func TestNative_Apply_AutoSelectDestNodeCreatesSourceWithResolvedDestIP(t *testi
 func TestNative_Apply_AutoSelectSameNodeRejectedCleansUpDestJob(t *testing.T) {
 	t.Parallel()
 	cs := fake.NewSimpleClientset()
-	cs.PrependReactor("list", "pods", func(action clienttesting.Action) (bool, runtime.Object, error) {
-		jobName, ok := jobNameFromPodListAction(action)
-		if !ok || !strings.HasPrefix(jobName, "katamaran-dest-") {
-			return false, nil, nil
-		}
-		return true, &corev1.PodList{Items: []corev1.Pod{{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      jobName + "-pod",
-				Namespace: DefaultJobNamespace,
-				Labels:    map[string]string{"batch.kubernetes.io/job-name": jobName},
-			},
-			Spec: corev1.PodSpec{NodeName: "worker-a"}, // same as req.SourceNode
-		}}}, nil
-	})
+	prependJobPodReactor(cs, "katamaran-dest-", "worker-a") // same as req.SourceNode
 	n := newFromClient(cs)
 	req := validRequest()
 	req.SourceNode = "worker-a"
@@ -625,19 +587,7 @@ func TestNative_Apply_EmitsStartingPhases_LegacyMode(t *testing.T) {
 func TestStageThenStartDest_EmitsDestStarting(t *testing.T) {
 	t.Parallel()
 	cs := fake.NewSimpleClientset()
-	cs.PrependReactor("list", "pods", func(action clienttesting.Action) (bool, runtime.Object, error) {
-		jobName, ok := jobNameFromPodListAction(action)
-		if !ok || !strings.HasPrefix(jobName, "katamaran-source-") {
-			return false, nil, nil
-		}
-		return true, &corev1.PodList{Items: []corev1.Pod{{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      jobName + "-pod",
-				Namespace: DefaultJobNamespace,
-				Labels:    map[string]string{"batch.kubernetes.io/job-name": jobName},
-			},
-		}}}, nil
-	})
+	prependJobPodReactor(cs, "katamaran-source-", "")
 	n := newFromClient(cs)
 	id := MigrationID("replayid")
 	req := validRequest()
@@ -674,19 +624,7 @@ func TestStageThenStartDest_EmitsDestStarting(t *testing.T) {
 func TestStageThenStartDest_SecondPassKeepsSourceJob(t *testing.T) {
 	t.Parallel()
 	cs := fake.NewSimpleClientset()
-	cs.PrependReactor("list", "pods", func(action clienttesting.Action) (bool, runtime.Object, error) {
-		jobName, ok := jobNameFromPodListAction(action)
-		if !ok || !strings.HasPrefix(jobName, "katamaran-source-") {
-			return false, nil, nil
-		}
-		return true, &corev1.PodList{Items: []corev1.Pod{{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      jobName + "-pod",
-				Namespace: DefaultJobNamespace,
-				Labels:    map[string]string{"batch.kubernetes.io/job-name": jobName},
-			},
-		}}}, nil
-	})
+	prependJobPodReactor(cs, "katamaran-source-", "")
 	n := newFromClient(cs)
 	id := MigrationID("replayid")
 	req := validRequest()
@@ -971,6 +909,25 @@ func jobCommand(t *testing.T, job batchv1.Job) string {
 		t.Fatalf("job %s containers = %d, want 1", job.Name, len(job.Spec.Template.Spec.Containers))
 	}
 	return strings.Join(job.Spec.Template.Spec.Containers[0].Command, " ")
+}
+
+// prependJobPodReactor makes pod listings for Jobs with the given name
+// prefix return one pod, scheduled on nodeName when non-empty.
+func prependJobPodReactor(cs *fake.Clientset, prefix, nodeName string) {
+	cs.PrependReactor("list", "pods", func(action clienttesting.Action) (bool, runtime.Object, error) {
+		jobName, ok := jobNameFromPodListAction(action)
+		if !ok || !strings.HasPrefix(jobName, prefix) {
+			return false, nil, nil
+		}
+		return true, &corev1.PodList{Items: []corev1.Pod{{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      jobName + "-pod",
+				Namespace: DefaultJobNamespace,
+				Labels:    map[string]string{"batch.kubernetes.io/job-name": jobName},
+			},
+			Spec: corev1.PodSpec{NodeName: nodeName},
+		}}}, nil
+	})
 }
 
 func jobNameFromPodListAction(action clienttesting.Action) (string, bool) {

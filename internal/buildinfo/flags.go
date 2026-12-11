@@ -35,32 +35,22 @@ func (c *CommonFlags) Register(fs *flag.FlagSet) {
 // handled=false when the binary should keep running. usage prints the
 // binary's own usage text.
 func (c *CommonFlags) Act(fs *flag.FlagSet, name string, stdout, stderr io.Writer, usage func(io.Writer)) (exitCode int, handled bool) {
+	if fs.NArg() > 0 {
+		_, _ = fmt.Fprintf(stderr, "Error: unexpected arguments: %s\n\n", strings.Join(fs.Args(), " "))
+		usage(stderr)
+		return 2, true
+	}
 	if c.help || c.helpSh {
-		if fs.NArg() > 0 {
-			_, _ = fmt.Fprintf(stderr, "Error: unexpected arguments: %s\n\n", strings.Join(fs.Args(), " "))
-			usage(stderr)
-			return 2, true
-		}
 		usage(stdout)
 		return 0, true
 	}
 	if c.version || c.short {
-		if fs.NArg() > 0 {
-			_, _ = fmt.Fprintf(stderr, "Error: unexpected arguments: %s\n\n", strings.Join(fs.Args(), " "))
-			usage(stderr)
-			return 2, true
-		}
 		if c.Format == "json" {
 			_, _ = fmt.Fprintf(stdout, "{\"version\":%q}\n", Version)
 		} else {
 			_, _ = fmt.Fprintf(stdout, "%s %s\n", name, Version)
 		}
 		return 0, true
-	}
-	if fs.NArg() > 0 {
-		_, _ = fmt.Fprintf(stderr, "Error: unexpected arguments: %s\n\n", strings.Join(fs.Args(), " "))
-		usage(stderr)
-		return 2, true
 	}
 	return 0, false
 }

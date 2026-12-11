@@ -7,7 +7,8 @@ import (
 	"log/slog"
 )
 
-// asciiLower folds ASCII A-Z to a-z and leaves every other byte untouched.
+// asciiLower folds ASCII A-Z to a-z and leaves every other byte/run
+// untouched.
 // Protocol enums (log level/format, modes) are ASCII tokens: full Unicode
 // lowercasing would turn "INFO" typed with a dotted İ (U+0130) into
 // "i̇nfo" under Go's simple fold or "info" under a Turkish locale,
@@ -30,10 +31,8 @@ func asciiLower(s string) string {
 	return string(b)
 }
 
-// parseLevel parses a log level string and returns the corresponding slog.Level.
-// Returns false if the level string is not recognized.
 func parseLevel(s string) (slog.Level, bool) {
-	switch s { // callers fold ASCII case via asciiLower in SetupLogger; parseLevel stays exact-match
+	switch s { // callers fold ASCII case via AsciiLower in SetupLogger; parseLevel stays exact-match
 	case "debug":
 		return slog.LevelDebug, true
 	case "info":
@@ -91,13 +90,13 @@ func canonicalAttrs(groups []string, a slog.Attr) slog.Attr {
 // log entry to distinguish services in aggregated log systems. Logs are written
 // to w. Returns a non-nil error if format or level is invalid.
 func SetupLogger(w io.Writer, format, level, component string) error {
-	lvl, ok := parseLevel(asciiLower(level))
+	lvl, ok := parseLevel(AsciiLower(level))
 	if !ok {
 		return fmt.Errorf("invalid log level %q (valid: debug, info, warn, error)", level)
 	}
 	opts := &slog.HandlerOptions{Level: lvl, ReplaceAttr: canonicalAttrs}
 	var h slog.Handler
-	switch asciiLower(format) {
+	switch AsciiLower(format) {
 	case "json":
 		h = slog.NewJSONHandler(w, opts)
 	case "text":

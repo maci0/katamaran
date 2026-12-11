@@ -38,7 +38,7 @@ func ValidateDestConfig(cfg DestConfig) error {
 		return err
 	}
 	if cfg.TapIface != "" {
-		if err := validateTapIface(cfg.TapIface); err != nil {
+		if err := ValidateTapIface(cfg.TapIface); err != nil {
 			return fmt.Errorf("%w: --tap: %w", ErrInvalidConfig, err)
 		}
 	}
@@ -46,7 +46,7 @@ func ValidateDestConfig(cfg DestConfig) error {
 		return fmt.Errorf("%w: --sandbox-id %q is not a single safe sandbox id", ErrInvalidConfig, cfg.SandboxID)
 	}
 	if cfg.TapNetns != "" {
-		if err := validateTapNetns(cfg.TapNetns); err != nil {
+		if err := ValidateTapNetns(cfg.TapNetns); err != nil {
 			return fmt.Errorf("%w: --tap-netns: %w", ErrInvalidConfig, err)
 		}
 	}
@@ -92,10 +92,7 @@ var validIfaceName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._@:\-]{0,14}$`)
 // or /var/run/netns/<name>. Only allows alphanumerics and common path characters.
 var validNetnsPath = regexp.MustCompile(`^/[a-zA-Z0-9][a-zA-Z0-9/_.\-]*$`)
 
-// ValidateTapIface checks that name is a valid Linux network interface name.
-func ValidateTapIface(name string) error { return validateTapIface(name) }
-
-func validateTapIface(name string) error {
+func ValidateTapIface(name string) error {
 	if !validIfaceName.MatchString(name) {
 		return fmt.Errorf("invalid tap interface name: %q", name)
 	}
@@ -108,10 +105,7 @@ func validateTapIface(name string) error {
 // below then narrows it to ASCII anyway.
 const maxNetnsPathLen = 256
 
-// ValidateTapNetns checks that path is a safe network namespace path.
-func ValidateTapNetns(path string) error { return validateTapNetns(path) }
-
-func validateTapNetns(path string) error {
+func ValidateTapNetns(path string) error {
 	if len(path) > maxNetnsPathLen {
 		return fmt.Errorf("netns path too long: %d bytes (max %d)", len(path), maxNetnsPathLen)
 	}
@@ -128,7 +122,6 @@ func validateTapNetns(path string) error {
 // Only allows alphanumerics, hyphens, underscores, and dots.
 var validDriveID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._\-]{0,255}$`)
 
-// validateDriveID checks that id is a safe QEMU block device identifier.
 func validateDriveID(id string) error {
 	if !validDriveID.MatchString(id) {
 		return fmt.Errorf("invalid drive ID: %q", id)
