@@ -99,7 +99,8 @@ spec:
         component: webhook
       annotations:
         summary: "Admission webhook calls approaching the 5s apiserver timeout"
-        description: "3+ admissions landed in the gte_3s duration bucket (katamaran_webhook_duration_ms_bucket_total) in 10m. The apiserver gives the webhook 5s (timeoutSeconds in manager.yaml) before failurePolicy=Ignore allows the Pod unchecked, so a slow ShouldDenyPodCreate is a fail-open that leaves no fail_open count until it crosses the deadline. Check apiserver latency and the katamaran-mgr pod's CPU saturation."
+        description: "3+ admissions landed in the gte_3s duration bucket (katamaran_webhook_duration_ms_bucket_total) in 10m. The apiserver gives the webhook 5s (timeoutSeconds in manager.yaml) before failurePolicy=Ignore
+          allows the Pod unchecked, so a slow ShouldDenyPodCreate is a fail-open that leaves no fail_open count until it crosses the deadline. Check apiserver latency and the katamaran-mgr pod's CPU saturation."
     - alert: KatamaranMigrationFailing
       expr: increase(katamaran_migrations_results_total{outcome="error"}[15m]) >= 3
       for: 1m
@@ -129,7 +130,8 @@ spec:
         component: migration
       annotations:
         summary: "Migration watch closed without a terminal phase"
-        description: "katamaran_migrations_watch_lost_total increased: the orchestrator watch closed before a success/failure update, so the outcome was recorded as error sight-unseen (the Migration CR is patched Failed, but which dependency died is only in the mgr log). Pivot to katamaran-mgr logs filtered by migration_id for the last phase transition before the close."
+        description: "katamaran_migrations_watch_lost_total increased: the orchestrator watch closed before a success/failure update, so the outcome was recorded as error sight-unseen (the Migration CR is patched Failed,
+          but which dependency died is only in the mgr log). Pivot to katamaran-mgr logs filtered by migration_id for the last phase transition before the close."
     - alert: KatamaranTerminalStatusPatchLost
       expr: increase(katamaran_migrations_terminal_status_patch_exhausted_total[10m]) > 0
       for: 1m
@@ -272,4 +274,5 @@ spec:
         component: factory
       annotations:
         summary: "katamaran-factory error counter advancing (watcher blind or queue dropping)"
-        description: "factory_errors_total (katamaran-factory counters log line, aggregate of watcher scan errors/panics, queue-full VM drops, and panics_total handler/poller recoveries) advanced repeatedly. Check the factory pod logs on the node: a blind watcher never offers migrated VMs, and queue-full drops shrink the adoptable set. Pivot by migration_id in the factory log."
+        description: "factory_errors_total (katamaran-factory counters log line, aggregate of watcher scan errors/panics, queue-full VM drops, and panics_total handler/poller recoveries) advanced repeatedly. Check the
+          factory pod logs on the node: a blind watcher never offers migrated VMs, and queue-full drops shrink the adoptable set. Pivot by migration_id in the factory log."

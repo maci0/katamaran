@@ -174,6 +174,15 @@ workflow refuses to publish a tag that has no section below.
   `golang.org/x/term` v0.47.0 -> v0.48.0, `golang.org/x/sys` v0.49.0 ->
   v0.50.0 (indirect), `k8s.io/api`/`apimachinery`/`client-go` v0.37.2 ->
   v0.37.3; GitHub Actions and Docker base-image pins updated.
+- `make check` is green again on a fresh clone: three overlong alert
+  descriptions in `deploy/monitoring.yaml` are folded under the
+  yamllint 360-column limit (parsed values unchanged). Two CI-only
+  checks now have local entries: `make cross-check` runs CI's
+  darwin/windows cross-build-and-vet job locally, and `make fmt`
+  applies the `gofmt -s` fix `make vet` reports. `make doctor` now
+  reports whether the module cache is actually populated, and
+  `make smoke` rebuilds `bin/katamaran` after `scripts/test.sh`
+  moves it into its scratch dir.
 
 ## [0.9.0] - 2026-11-13
 

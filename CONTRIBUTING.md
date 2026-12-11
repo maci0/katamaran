@@ -14,6 +14,8 @@ make help        # every target
 Single-package loop: `make test-pkg PKG=./internal/qmp/ [TEST=<regex>]`
 (anchor the regex; `$$` escapes Make's `$`). `make vuln` reproduces CI's
 govulncheck step (pinned in the workflows; needs network, not in `make check`).
+`make cross-check` reproduces CI's darwin/windows cross-build job locally;
+`make fmt` applies the `gofmt -s` fix `make vet` reports.
 
 Add regression tests in `*_test.go` alongside the change; new fuzz targets
 also go in the Makefile `fuzz-long` target (see AGENTS.md). Note notable

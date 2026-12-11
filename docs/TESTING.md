@@ -102,7 +102,7 @@ go test ./internal/qmp/ -run '^TestNewClient_FullHandshake$' -race -count=1 -tim
 
 Replace the package path with any directory under `internal/` or `cmd/`. Re-run `make check` before opening a pull request against `main`. Add regression tests alongside the code in `*_test.go`; new fuzz targets also belong in the Makefile's `fuzz-long` target.
 
-The local gate uses the same Make targets as CI. CI also runs the suite on both architectures, `govulncheck` v1.7.0, dependency review for pull requests, and multi-architecture container builds and image smoke tests. Those checks are not part of `make check`. `make vuln` reproduces the govulncheck step locally (CI-pinned v1.7.0; needs network for the vuln DB, so it stays out of the offline default gate).
+The local gate uses the same Make targets as CI. CI also runs the suite on both architectures, `govulncheck` v1.7.0, dependency review for pull requests, and multi-architecture container builds and image smoke tests. Those checks are not part of `make check`. `make vuln` reproduces the govulncheck step locally (CI-pinned v1.7.0; needs network for the vuln DB, so it stays out of the offline default gate). `make cross-check` reproduces CI's darwin/windows cross-build-and-vet job locally (same target list, build-cache output only, never `bin/`); it is not part of `make check` because the Linux gate already builds the same packages for the host target. `make fmt` applies `gofmt -s` in place (the fix-it for `make vet`'s formatting report).
 
 ### E2E prerequisites
 
