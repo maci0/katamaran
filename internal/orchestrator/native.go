@@ -607,6 +607,15 @@ func (n *native) Resume(ctx context.Context, id MigrationID, req Request) (bool,
 		// only happens in ReplayCmdline mode.
 		return false, nil
 	}
+	// Resume renders the dest Job from a Request rebuilt from the Migration
+	// CR (via specToRequest), which never passed the full Validate that
+	// Apply runs — and the rendered /bin/sh -c command interpolates CR
+	// fields verbatim. Re-run the shell-safety subset that guards those
+	// fields; the dispatch-derived fields Validate also demands
+	// (SourceNode, DestIP) are legitimately absent on this path.
+	if err := validateRequestShellArgs(req); err != nil {
+		return false, fmt.Errorf("resume request: %w", err)
+	}
 	destName := DestJobName(id)
 	if _, err := n.client.BatchV1().Jobs(n.namespace).Get(ctx, destName, metav1.GetOptions{}); err == nil {
 		return false, nil // already created

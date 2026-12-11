@@ -30,6 +30,7 @@ func TestTransformCmdline_DropsUnsafeReplayOptions(t *testing.T) {
 		"-gdb", "gdb:tcp::1234", "-s",
 		"-chardev", "udp,id=u,host=10.0.0.1,port=9999", "-chardev", "pty,id=p", "-chardev", "pipe,id=pp,path=/tmp/x",
 		"-chardev", "socket,id=ok,path=/run/vc/vm/src/vhost-fs.sock", "-chardev", "socket,id=tcp,host=0.0.0.0,port=4444",
+		"-chardev", "socket,id=mixed,path=/run/vc/vm/src/vhost-fs.sock,host=0.0.0.0,port=9999,server=on",
 		"-serial", "chardev:c0", "-serial", "telnet:0.0.0.0:4444", "-serial", "mon:telnet:0.0.0.0:4444",
 		"-nic", "tap,id=n0,script=/tmp/evil.sh", "-machine", "accel=kvm,file=/etc/shadow"}
 	_, out, err := transformCmdline(args, cmdlineRewrite{srcSandboxDir: "/run/vc/vm/src", dstSandboxDir: "/run/vc/vm/dst"})

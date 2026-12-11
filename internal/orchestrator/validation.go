@@ -144,6 +144,29 @@ func Validate(req Request) error {
 	if req.SourceCleanup != "" && req.SourceCleanup != SourceCleanupNone && req.SourceCleanup != SourceCleanupDelete && req.SourceCleanup != SourceCleanupOrphan {
 		return fmt.Errorf("sourceCleanup must be one of none, delete, or orphan, got %q", req.SourceCleanup)
 	}
+	if err := validateRequestShellArgs(req); err != nil {
+		return err
+	}
+	return nil
+}
+
+// validateRequestShellArgs re-checks every field that renderSourceJob /
+// renderDestJob interpolate into a Job's /bin/sh -c command. Validate runs
+// it on the full request; Resume runs it alone because its CR-rebuilt
+// Request legitimately lacks the dispatch-derived fields (SourceNode,
+// DestIP) that the full Validate demands, but the shell command it renders
+// is built from the same untrusted CR fields — the CRD schema is a
+// defense-in-depth layer, not the only gate on a privileged Job.
+func validateRequestShellArgs(req Request) error {
+	if req.TunnelMode != "" && req.TunnelMode != "ipip" && req.TunnelMode != "gre" && req.TunnelMode != "none" {
+		return fmt.Errorf("tunnelMode must be one of ipip, gre, or none, got %q", req.TunnelMode)
+	}
+	if req.LogLevel != "" && req.LogLevel != "debug" && req.LogLevel != "info" && req.LogLevel != "warn" && req.LogLevel != "warning" && req.LogLevel != "error" {
+		return fmt.Errorf("logLevel must be one of debug, info, warn, warning, or error, got %q", req.LogLevel)
+	}
+	if req.LogFormat != "" && req.LogFormat != "text" && req.LogFormat != "json" {
+		return fmt.Errorf("logFormat must be one of text or json, got %q", req.LogFormat)
+	}
 	if err := validateRequestArgValues(req); err != nil {
 		return err
 	}

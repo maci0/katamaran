@@ -753,7 +753,9 @@ func pinQMPPath(v, dstSandboxDir string) string {
 // fd= references point at file descriptors inherited from the kata-shim
 // parent and are invalid in a fresh exec.
 func stripFDKeys(v string) string {
-	if !strings.Contains(v, "fd=") && !strings.Contains(v, "fds=") {
+	if !strings.Contains(v, "fd=") && !strings.Contains(v, "fds=") &&
+		!strings.Contains(v, "host=") && !strings.Contains(v, "port=") &&
+		!strings.Contains(v, "listen=") {
 		return v
 	}
 	parts := strings.Split(v, ",")
@@ -764,7 +766,7 @@ func stripFDKeys(v string) string {
 			k = p[:eq]
 		}
 		switch k {
-		case "fd", "fds", "vhostfd", "vhostfds":
+		case "fd", "fds", "vhostfd", "vhostfds", "host", "port", "listen":
 			continue
 		}
 		out = append(out, p)
