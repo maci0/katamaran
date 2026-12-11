@@ -97,7 +97,14 @@ spec:
   # cluster autoscaler eviction, kubectl drain). The reconciler is
   # leader-elected so the surviving replica continues to dispatch the
   # in-flight Migration CR while the evicted pod is rescheduled.
-  minAvailable: 1
+  #
+  # maxUnavailable (not minAvailable): with 2 replicas, minAvailable: 1 is
+  # permanently unsatisfiable to voluntary disruption in the window the
+  # Deployment's own RollingUpdate has a pod down (1 unavailable of 2, so
+  # the PDB treats the remaining pod as already at the floor and blocks
+  # even voluntary eviction of it). maxUnavailable: 1 states the same
+  # intent without the percentage-floor trap.
+  maxUnavailable: 1
   selector:
     matchLabels: { app: katamaran-mgr }
 ---

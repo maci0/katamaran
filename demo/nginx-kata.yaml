@@ -5,10 +5,16 @@
 # in your cluster (`kubectl get nodes`): a name that does not resolve leaves
 # the pod Pending with a FailedScheduling, and the migration CR's
 # spec.destNode has to name a different one.
+#
+# The namespace is pinned to `default` to match deploy/migration-example.yaml:
+# the controller rejects a Migration whose spec.sourcePod.namespace differs
+# from the CR's own namespace, so a pod applied only via the applier's
+# context namespace would never be migratable by that CR.
 apiVersion: v1
 kind: Pod
 metadata:
   name: nginx-kata
+  namespace: default
   labels:
     app: nginx
     app.kubernetes.io/name: nginx
@@ -68,6 +74,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: nginx-service
+  namespace: default
   labels:
     app: nginx
     app.kubernetes.io/name: nginx
