@@ -205,6 +205,17 @@ func runProbeCLI(args []string, stdout, stderr io.Writer, reportFailure bool) in
 		printProbeUsage(stderr)
 		return 2
 	}
+	// Match the server's absolute-path check (main below): a relative
+	// probe path resolves against the probe's working directory, so a
+	// HEALTHCHECK with a typo'd relative --listen can never reach the
+	// absolute socket the server bound — it just reports unhealthy
+	// (exit 1) forever, indistinguishable from a dead factory. A
+	// relative path is a usage error (2), like a blank one.
+	if !filepath.IsAbs(socket) {
+		fmt.Fprintf(stderr, "Error: --listen must be an absolute path, got %q\n\n", socket)
+		printProbeUsage(stderr)
+		return 2
+	}
 	if err := runProbe(socket); err != nil {
 		// Bare `probe` (pre-Gate) reports the failure itself; the
 		// post-Gate dispatch stays silent here and exitCLI adds the

@@ -125,6 +125,9 @@ func validateQMPSocket(path string) error {
 	if strings.TrimSpace(path) == "" {
 		return fmt.Errorf("%w: --qmp must not be blank", ErrInvalidConfig)
 	}
+	if strings.TrimSpace(path) != path {
+		return fmt.Errorf("%w: --qmp %q must not have leading or trailing whitespace", ErrInvalidConfig, path)
+	}
 	for _, r := range path {
 		if r < 0x20 || r == 0x7f {
 			return fmt.Errorf("%w: --qmp %q contains control characters", ErrInvalidConfig, path)
@@ -138,6 +141,9 @@ func validateQMPSocket(path string) error {
 func validateConfigPath(flag, path string) error {
 	if strings.TrimSpace(path) == "" {
 		return fmt.Errorf("%w: %s must not be blank", ErrInvalidConfig, flag)
+	}
+	if strings.TrimSpace(path) != path {
+		return fmt.Errorf("%w: %s %q must not have leading or trailing whitespace", ErrInvalidConfig, flag, path)
 	}
 	for _, r := range path {
 		if r < 0x20 || r == 0x7f {

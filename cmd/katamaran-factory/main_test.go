@@ -171,6 +171,7 @@ func TestRunProbeCLIHelpAndUsageOutput(t *testing.T) {
 		{[]string{"--bogus"}, "flag provided but not defined"},
 		{[]string{"positional"}, "unexpected arguments: positional"},
 		{[]string{"--listen", "  "}, "--listen must not be empty"},
+		{[]string{"--listen", "relative.sock"}, "--listen must be an absolute path"},
 		{[]string{"--help", "extra"}, "unexpected arguments: extra"},
 	} {
 		var stdout, stderr bytes.Buffer
