@@ -1,11 +1,9 @@
-package main
+package mgr
 
 import (
 	"crypto/x509"
 	"strings"
 	"testing"
-
-	"github.com/maci0/katamaran/internal/mgr"
 )
 
 // TestGenerateWebhookCertSANs pins the TLS SAN contract: the cert must
@@ -27,7 +25,7 @@ func TestGenerateWebhookCertSANs(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			cert, _, err := mgr.GenerateWebhookCert(tt.service, tt.namespace)
+			cert, _, err := GenerateWebhookCert(tt.service, tt.namespace)
 			if err != nil {
 				t.Fatal(err)
 			}
