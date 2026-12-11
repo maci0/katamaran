@@ -30,13 +30,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"github.com/maci0/katamaran/internal/migcontract"
 	"golang.org/x/text/unicode/norm"
 
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/validation"
-
-	"github.com/maci0/katamaran/internal/migration"
 )
 
 // Orchestrator runs a single live migration to completion.
@@ -187,7 +186,7 @@ func sourceQMPLabelValue(req Request) string {
 	}
 	qmp := req.SourceQMP
 	if qmp == "" {
-		qmp = migration.DefaultQMPSocket
+		qmp = migcontract.DefaultQMPSocket
 	}
 	sum := sha256.Sum256([]byte(norm.NFC.String(req.SourceNode) + "\x00" + norm.NFC.String(qmp) + "\x00" + norm.NFC.String(req.VMIP)))
 	v := hex.EncodeToString(sum[:16])

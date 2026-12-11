@@ -21,19 +21,6 @@ const (
 	// ramMigrationPort is the TCP port used for QEMU RAM migration.
 	ramMigrationPort = "4444"
 
-	// DefaultQMPSocket is the CLI's default --qmp value for source mode.
-	// RunSource treats this exact value (or empty) as "no explicit
-	// override" and replaces it with the sandbox-resolved socket path,
-	// so the katamaran CLI default must stay identical to it.
-	DefaultQMPSocket = "/run/vc/vm/extra-monitor.sock"
-
-	// DestDefaultQMPSocket is the well-known placeholder socket path the
-	// orchestrator bakes into the dest Job when no explicit --qmp-dest is
-	// provided. RunDestination overrides it (and empty) with the real
-	// sandbox-derived path at runtime, so the rendered Job template value
-	// must stay identical to it.
-	DestDefaultQMPSocket = "/run/vc/vm/katamaran-dest/qmp.sock"
-
 	// extraMonitorSocketName is the per-sandbox filename Kata binds the
 	// QEMU monitor socket to under /run/vc/vm/<sandbox>/.
 	extraMonitorSocketName = "extra-monitor.sock"
@@ -114,34 +101,6 @@ const (
 	// this window, the drive-mirror command likely failed silently.
 	jobAppearTimeout = 30 * time.Second
 
-	// JobActiveDeadline is the wall-clock budget the rendered source and dest
-	// Jobs carry as spec.activeDeadlineSeconds, and the budget the
-	// controller's StatusTimeout matches. Kubernetes kills a Job the moment
-	// it elapses, so a deadline shorter than the phases a migration can
-	// legitimately spend aborts a healthy transfer (storage sync alone runs
-	// up to storageSyncTimeout), while a controller StatusTimeout shorter
-	// than the deadline marks the CR Failed while its Job is still running.
-	// Both therefore derive from this one value.
-	//
-	// The two Job templates under internal/orchestrator/templates/ carry the
-	// same number as YAML (deploy/migrate.sh renders those files with
-	// envsubst, which cannot call into Go). TestJobDeadlineAgreesWithTemplates
-	// in internal/orchestrator fails if the YAML and this constant drift.
-	JobActiveDeadline = 4 * time.Hour
-
-	// DefaultMultifdChannels is the number of parallel TCP connections used
-	// for RAM migration. Multifd distributes page transfer across channels,
-	// improving throughput when per-connection bandwidth is limited (e.g.
-	// nested KVM, high-latency links). Set to 0 to disable multifd.
-	DefaultMultifdChannels = 4
-
-	// MaxDowntimeMS is the upper bound (in milliseconds) accepted for a
-	// downtime limit at every layer: the katamaran CLI's --downtime, the
-	// orchestrator Request validator (DowntimeMS and AutoDowntimeFloorMS),
-	// and the dashboard form. One constant keeps the three validators from
-	// drifting apart and rejecting values another layer accepts.
-	MaxDowntimeMS = 60000
-
 	// cleanupTimeout is the deadline for deferred cleanup operations
 	// (qdisc removal, NBD server stop, block-job-cancel, tunnel teardown).
 	// Cleanup uses context.WithoutCancel to run even after main ctx cancel.
@@ -167,13 +126,6 @@ const (
 	// child cannot pin resolveSandbox (and its caller) forever.
 	nsenterTimeout = 5 * time.Second
 )
-
-// CmdlineHostDir is the hostPath mount the source job uses to capture
-// /proc/<qemu>/cmdline before emitting it to its pod log as a
-// KATAMARAN_CMDLINE_B64 marker. The dest binary materializes fetched
-// cmdlines under the same directory. Var (not const) so tests can point
-// it at a temp dir instead of the shared hostPath.
-var CmdlineHostDir = "/tmp/katamaran-cmdlines"
 
 // SourceConfig holds all parameters for RunSource.
 type SourceConfig struct {
@@ -323,13 +275,6 @@ func migrationCapabilities(multifdChannels int) []qmp.MigrationCapability {
 // context is cancelled (e.g. by SIGINT), while preserving parent context values.
 func cleanupCtx(baseCtx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(baseCtx), cleanupTimeout)
-}
-
-func IPFamily(addr netip.Addr) string {
-	if addr.Is4() {
-		return "IPv4"
-	}
-	return "IPv6"
 }
 
 // formatQEMUHost returns the IP address formatted for use in QEMU's

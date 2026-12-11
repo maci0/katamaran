@@ -6,13 +6,13 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"github.com/maci0/katamaran/internal/migcontract"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
-	"regexp"
 	"strings"
 	"time"
 
@@ -42,63 +42,8 @@ const maxMarkerB64Size = 6 * 1024 * 1024
 // same cap as a one-shot fetch.
 const cmdlineStreamTTL = time.Minute
 
-// dns1123LabelRe matches a single DNS-1123 label (used for the namespace in
-// <namespace>/<pod> references).
-// Defense-in-depth: the values are URL-escaped before going on the wire,
-// but rejecting non-conforming inputs early avoids spurious apiserver
-// round-trips on bogus references.
-var dns1123LabelRe = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
-
-// dns1123SubdomainRe matches a DNS-1123 subdomain: Kubernetes pod names may
-// contain dots (e.g. StatefulSet pods, or names like "kata.demo") even
-// though namespaces are always single labels. Still injection-safe:
-// only lowercase alphanumerics, hyphens, and dots.
-var dns1123SubdomainRe = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`)
-
-// maxDNS1123Len is the maximum length of a DNS-1123 subdomain (Kubernetes
-// namespace/object name limit).
-const maxDNS1123Len = 253
-
-// ValidateDNSLabel reports whether s is a valid DNS-1123 label (lowercase
-// alphanumerics and hyphens): the format of Kubernetes namespaces. Exported
-// so the orchestrator's replay-flag injection validates <namespace>/<pod>
-// halves with this same definition instead of keeping its own copy.
-func ValidateDNSLabel(s string) bool {
-	// NFC-normalize before matching: a pod/namespace name arriving in NFD
-	// (macOS filesystem, some clients) must compare equal to its NFC
-	// spelling instead of being two distinct identities. DNS-1123 names
-	// are ASCII, so this only matters to reject non-ASCII homoglyphs /
-	// combining marks that would otherwise slip past a byte check on a
-	// filesystem that folds them. Pure-ASCII input is already NFC, so
-	// skip the normalizer's per-call scan/allocation on the common path.
-	if !isASCII(s) {
-		s = norm.NFC.String(s)
-	}
-	return len(s) > 0 && len(s) <= maxDNS1123Len && dns1123LabelRe.MatchString(s)
-}
-
-// isASCII reports whether s contains only ASCII bytes. ASCII is a subset
-// of NFC-stable text, so normalizers can skip it without changing output.
-func isASCII(s string) bool {
-	for i := 0; i < len(s); i++ {
-		if s[i] >= 0x80 {
-			return false
-		}
-	}
-	return true
-}
-
-// ValidateDNSSubdomain reports whether s is a valid DNS-1123 subdomain
-// (dot-separated labels): the format of Kubernetes pod names.
-func ValidateDNSSubdomain(s string) bool {
-	if !isASCII(s) {
-		s = norm.NFC.String(s)
-	}
-	return len(s) > 0 && len(s) <= maxDNS1123Len && dns1123SubdomainRe.MatchString(s)
-}
-
 // The marker prefixes scanned from source pod logs below are the exported
-// constants in markers.go, shared with the emitters and the orchestrator's
+// constants in internal/migcontract, shared with the emitters and the orchestrator's
 // scrapers so the spellings cannot drift.
 
 // podLogVMConfig holds the VMConfig markers harvested alongside the
@@ -132,7 +77,7 @@ func decodePodLogVMConfigMarkers(markers map[string]string) (vmConfig, agentConf
 		}
 		return decoded
 	}
-	return decode("VMConfig", markers[VMConfigB64Marker]), decode("AgentConfig", markers[AgentConfigB64Marker])
+	return decode("VMConfig", markers[migcontract.VMConfigB64Marker]), decode("AgentConfig", markers[migcontract.AgentConfigB64Marker])
 }
 
 // podLogClient bundles the apiserver pod-log fetch parameters: the
@@ -230,12 +175,12 @@ func fetchCmdlineFromPodLog(ctx context.Context, ref string) (string, error) {
 	deadline, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 
-	slog.Info("Fetching source QEMU cmdline from pod log", "endpoint", pc.endpoint, "marker", CmdlineB64Marker)
+	slog.Info("Fetching source QEMU cmdline from pod log", "endpoint", pc.endpoint, "marker", migcontract.CmdlineB64Marker)
 	timeoutErr := func(lastErr error) error {
 		if lastErr != nil {
-			return fmt.Errorf("source pod %s/%s did not emit %s within timeout: %w", pc.ns, pc.pod, CmdlineB64Marker, lastErr)
+			return fmt.Errorf("source pod %s/%s did not emit %s within timeout: %w", pc.ns, pc.pod, migcontract.CmdlineB64Marker, lastErr)
 		}
-		return fmt.Errorf("source pod %s/%s did not emit %s within timeout", pc.ns, pc.pod, CmdlineB64Marker)
+		return fmt.Errorf("source pod %s/%s did not emit %s within timeout", pc.ns, pc.pod, migcontract.CmdlineB64Marker)
 	}
 	var lastFetchErr error
 	for attempt := 1; ; attempt++ {
@@ -255,12 +200,12 @@ func fetchCmdlineFromPodLog(ctx context.Context, ref string) (string, error) {
 		// maxPodLogScanBytes, so worst-case cost per attempt equals one
 		// legacy poll.
 		streamCtx, cancelStream := context.WithTimeout(deadline, cmdlineStreamTTL)
-		markers, bytesScanned, err := scanPodLogMarkers(streamCtx, pc.followClient, pc.followEndpoint, pc.token, CmdlineB64Marker, VMConfigB64Marker, AgentConfigB64Marker)
+		markers, bytesScanned, err := scanPodLogMarkers(streamCtx, pc.followClient, pc.followEndpoint, pc.token, migcontract.CmdlineB64Marker, migcontract.VMConfigB64Marker, migcontract.AgentConfigB64Marker)
 		cancelStream()
 		if err != nil {
 			lastFetchErr = err
 			logPodLogRetry("pod-log fetch attempt failed", attempt, "error", err)
-		} else if b64 := markers[CmdlineB64Marker]; b64 != "" {
+		} else if b64 := markers[migcontract.CmdlineB64Marker]; b64 != "" {
 			if len(b64) > maxMarkerB64Size {
 				return "", fmt.Errorf("KATAMARAN_CMDLINE_B64 marker too large: %d bytes (max %d)", len(b64), maxMarkerB64Size)
 			}
@@ -326,7 +271,7 @@ func fetchVMConfigFromPodLog(ctx context.Context, ref string) (vmConfig, agentCo
 
 	// A fetch error does not discard markers the scan did recover; decode()
 	// below turns each absent or malformed marker into a nil slice.
-	markers, _, err := scanPodLogMarkers(ctx, pc.client, pc.endpoint, pc.token, VMConfigB64Marker, AgentConfigB64Marker)
+	markers, _, err := scanPodLogMarkers(ctx, pc.client, pc.endpoint, pc.token, migcontract.VMConfigB64Marker, migcontract.AgentConfigB64Marker)
 	if err != nil {
 		slog.Warn("Failed to fetch source pod log for VMConfig", "error", err)
 	}
@@ -347,10 +292,10 @@ func parsePodRef(ref string) (string, string, error) {
 		return "", "", fmt.Errorf("invalid pod ref %q (expected <namespace>/<name>)", ref)
 	}
 	ns, pod := parts[0], parts[1]
-	if !ValidateDNSLabel(ns) {
+	if !migcontract.ValidateDNSLabel(ns) {
 		return "", "", fmt.Errorf("invalid pod ref %q: namespace must be a DNS-1123 label", ref)
 	}
-	if !ValidateDNSSubdomain(pod) {
+	if !migcontract.ValidateDNSSubdomain(pod) {
 		return "", "", fmt.Errorf("invalid pod ref %q: pod name must be a DNS-1123 subdomain", ref)
 	}
 	return norm.NFC.String(ns), norm.NFC.String(pod), nil
@@ -422,7 +367,7 @@ func scanPodLogMarkers(ctx context.Context, client *http.Client, endpoint, token
 	// read chunk (the source emits all markers in one startup burst);
 	// waiting for more network data would hang streams that never emit
 	// them. Missed markers fall back to fetchVMConfigFromPodLog's fetch.
-	primaryIsCmdline := specs[0].text == CmdlineB64Marker
+	primaryIsCmdline := specs[0].text == migcontract.CmdlineB64Marker
 	br := bufio.NewReaderSize(limited, 64*1024)
 	var lineBuf []byte
 	for {
@@ -489,7 +434,7 @@ func scanPodLogMarkers(ctx context.Context, client *http.Client, endpoint, token
 // coresident pod. os.CreateTemp uses O_EXCL|O_CREATE which fails on existing
 // symlinks and gives each invocation its own random name.
 func writeCmdlineTempFile(data []byte) (string, error) {
-	dir := CmdlineHostDir
+	dir := migcontract.CmdlineHostDir
 	// 0o700: keep the directory unreadable to other UIDs sharing /tmp.
 	// The decoded cmdline can include hostPath or socket addresses worth
 	// hiding from coresident workloads; the file mode is also 0o600.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/maci0/katamaran/internal/migcontract"
 	"log/slog"
 	"math"
 	"net/http"
@@ -17,7 +18,6 @@ import (
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
-	"github.com/maci0/katamaran/internal/migration"
 	"github.com/maci0/katamaran/internal/orchestrator"
 )
 
@@ -58,7 +58,7 @@ func formToOrchestratorRequest(r *http.Request, podMode bool, resolvedSrcNode, r
 		// same default as the katamaran CLI. Leaving this zero would render
 		// --multifd-channels 0 and silently disable parallel RAM transfer
 		// for every dashboard-initiated migration.
-		MultifdChannels: migration.DefaultMultifdChannels,
+		MultifdChannels: migcontract.DefaultMultifdChannels,
 	}
 	if podMode {
 		req.SourceNode = resolvedSrcNode
@@ -198,9 +198,9 @@ func (a *App) handleMigrate(w http.ResponseWriter, r *http.Request) {
 	var downtimeMS int
 	if dt := r.PostFormValue("downtime"); dt != "" {
 		d, err := strconv.Atoi(dt)
-		if err != nil || d < 1 || d > migration.MaxDowntimeMS {
+		if err != nil || d < 1 || d > migcontract.MaxDowntimeMS {
 			slog.Warn("Migration request rejected: invalid downtime value", "request_id", requestIDFromContext(r.Context()))
-			jsonError(w, r, fmt.Sprintf("Invalid downtime value (must be between 1 and %d milliseconds)", migration.MaxDowntimeMS), http.StatusBadRequest)
+			jsonError(w, r, fmt.Sprintf("Invalid downtime value (must be between 1 and %d milliseconds)", migcontract.MaxDowntimeMS), http.StatusBadRequest)
 			return
 		}
 		downtimeMS = d
@@ -602,11 +602,11 @@ func humanBytes(n int64) string {
 // forever, isMigrating never clears, and every later /api/migrate is
 // rejected with 409 for the life of the process. It is the same budget as
 // the controller's StatusTimeout and both Jobs' activeDeadlineSeconds
-// (migration.JobActiveDeadline), which already sits above
+// (migcontract.JobActiveDeadline), which already sits above
 // storageSyncTimeout + migrationTimeout with headroom for Job startup and
 // CNI convergence, so the three watchers of one migration agree on when it
 // has run too long.
-const migrateRunTimeout = migration.JobActiveDeadline
+const migrateRunTimeout = migcontract.JobActiveDeadline
 
 // migrateStopTimeout bounds the Orchestrator.Stop call in handleMigrateStop.
 // Two Job deletes against the apiserver normally finish in well under a

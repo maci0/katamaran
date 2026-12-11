@@ -112,7 +112,7 @@ type Request struct {
 	// MultifdChannels enables parallel RAM-migration TCP channels. Zero
 	// disables multifd. Both source and destination must agree on the count.
 	// User-facing entry points (katamaran CLI, Migration CRD, dashboard,
-	// deploy/migrate.sh) default this to migration.DefaultMultifdChannels;
+	// deploy/migrate.sh) default this to migcontract.DefaultMultifdChannels;
 	// direct orchestrator.Request callers that leave it zero get multifd
 	// disabled, so they must set it explicitly to opt in.
 	MultifdChannels int

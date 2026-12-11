@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"github.com/maci0/katamaran/internal/migcontract"
 	"log/slog"
 	"runtime/debug"
 	"strconv"
@@ -13,7 +14,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 
 	"github.com/maci0/katamaran/internal/logging"
-	"github.com/maci0/katamaran/internal/migration"
 	"github.com/maci0/katamaran/internal/qmp"
 )
 
@@ -41,13 +41,13 @@ func (n *native) tailProgress(ctx context.Context, id MigrationID, run *nativeRu
 		return // source pod never appeared; poll will surface the failure
 	}
 	// The KATAMARAN_* markers below are the wire protocol printed by the
-	// source binary; reference the shared constants in internal/migration
+	// source binary; reference the shared constants in internal/migcontract
 	// so scraper and emitter cannot drift apart.
 	const (
-		progressMarker      = migration.ProgressMarker
-		resultMarker        = migration.ResultMarker
-		downtimeLimitMarker = migration.DowntimeLimitMarker
-		phaseMarker         = migration.PhaseMarker
+		progressMarker      = migcontract.ProgressMarker
+		resultMarker        = migcontract.ResultMarker
+		downtimeLimitMarker = migcontract.DowntimeLimitMarker
+		phaseMarker         = migcontract.PhaseMarker
 		// The log is consumed as ONE followed stream instead of re-fetching
 		// a rolling SinceSeconds window every tick: polling a 30s window at
 		// a 2s cadence re-transfers every log byte ~15x through the
@@ -358,15 +358,15 @@ func (n *native) scrapeResultMarker(ctx context.Context, srcJob string) (scrapeM
 	scanner.Buffer(make([]byte, 0, logScannerInitBuf), logScannerMaxBuf)
 	for scanner.Scan() {
 		line := scanner.Text()
-		if i := strings.Index(line, migration.ResultMarker); i >= 0 {
-			res.downtimeMS, res.ramTransferred, res.ramTotal = parseResultFields(parseProgressFields(line[i+len(migration.ResultMarker):]))
+		if i := strings.Index(line, migcontract.ResultMarker); i >= 0 {
+			res.downtimeMS, res.ramTransferred, res.ramTotal = parseResultFields(parseProgressFields(line[i+len(migcontract.ResultMarker):]))
 			found.result = true
 			// Don't break: take the LAST marker, which is what tailProgress
 			// would have picked up too.
 			continue
 		}
-		if i := strings.Index(line, migration.DowntimeLimitMarker); i >= 0 {
-			fields := parseProgressFields(line[i+len(migration.DowntimeLimitMarker):])
+		if i := strings.Index(line, migcontract.DowntimeLimitMarker); i >= 0 {
+			fields := parseProgressFields(line[i+len(migcontract.DowntimeLimitMarker):])
 			res.appliedMS = parseInt64(fields["applied_ms"])
 			res.rttMS = parseInt64(fields["rtt_ms"])
 			res.auto = fields["auto"] == "true"

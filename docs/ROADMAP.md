@@ -81,7 +81,7 @@ Features that expand what can be migrated or how migration is triggered.
 > (see Long Term section), creating a new Kata pod on the
 > destination that wraps the migrated QEMU process.
 
-- ~~**Admission webhook for rescheduling prevention**~~: Done. A validating admission webhook (served by `katamaran-mgr`, see `cmd/katamaran-mgr/webhook.go`) denies replacement pod creation by the source pod's controller while that controller is marked adoption-pending for a migration with `adoptVM: true`. Entries expire after 5 minutes so a crashed reconciler cannot wedge a Deployment forever.
+- ~~**Admission webhook for rescheduling prevention**~~: Done. A validating admission webhook (served by `katamaran-mgr`, see `internal/mgr/webhook.go`) denies replacement pod creation by the source pod's controller while that controller is marked adoption-pending for a migration with `adoptVM: true`. Entries expire after 5 minutes so a crashed reconciler cannot wedge a Deployment forever.
 
 ### Pod Checkpoint / Restore
 
@@ -125,7 +125,7 @@ Full controller-managed migration requires three components working together:
 
 1. **Pre-migration annotation + admission webhook**: Before migration starts, katamaran annotates the source pod's owner (Deployment/ReplicaSet) with `katamaran.io/migrating=true`. A validating admission webhook rejects replacement pod creation while the annotation is present, preventing the race between source pod death and cleanup. After migration, the annotation is removed.
 
-   **Status:** partially shipped in a simpler form: the validating webhook exists (`cmd/katamaran-mgr/webhook.go`, `internal/controller/admission.go`) but consults an in-memory adoption-pending registry marked by the reconciler when the migration succeeds, not owner annotations. See the Source Pod Lifecycle section under Short Term.
+   **Status:** partially shipped in a simpler form: the validating webhook exists (`internal/mgr/webhook.go`, `internal/controller/admission.go`) but consults an in-memory adoption-pending registry marked by the reconciler when the migration succeeds, not owner annotations. See the Source Pod Lifecycle section under Short Term.
 
 2. **Kata sandbox adoption**: Make the migrated QEMU process appear as a regular Kata pod on the destination, visible to `kubectl`, manageable by Deployments, monitored by kubelet.
 

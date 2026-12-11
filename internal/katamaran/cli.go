@@ -9,6 +9,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/maci0/katamaran/internal/migcontract"
 	"io"
 	"log/slog"
 	"net/netip"
@@ -180,7 +181,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, outputMod
 	fs.SetOutput(stderr)
 
 	modeFlag := fs.String("mode", "", "Migration role: 'source' or 'dest'")
-	qmpSocket := fs.String("qmp", migration.DefaultQMPSocket, "Path to QEMU QMP unix socket")
+	qmpSocket := fs.String("qmp", migcontract.DefaultQMPSocket, "Path to QEMU QMP unix socket")
 	tapIface := fs.String("tap", "", "Tap interface name for tc sch_plug buffering")
 	tapNetns := fs.String("tap-netns", "", "Network namespace path for tap interface")
 	destIP := fs.String("dest-ip", "", "Destination node IP address")
@@ -188,11 +189,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, outputMod
 	driveID := fs.String("drive-id", "drive-virtio-disk0", "QEMU block device ID(s), comma-separated for multi-disk")
 	sharedStorage := fs.Bool("shared-storage", false, "Skip NBD drive-mirror (use with shared storage)")
 	tunnelMode := fs.String("tunnel-mode", "ipip", "Tunnel mode: 'ipip', 'gre', or 'none'")
-	downtimeLimit := fs.Int("downtime", 25, fmt.Sprintf("Max allowed downtime in milliseconds (1-%d)", migration.MaxDowntimeMS))
+	downtimeLimit := fs.Int("downtime", 25, fmt.Sprintf("Max allowed downtime in milliseconds (1-%d)", migcontract.MaxDowntimeMS))
 	autoDowntime := fs.Bool("auto-downtime", false, "Auto-calculate downtime based on RTT (overrides --downtime)")
-	autoDowntimeFloor := fs.Int("auto-downtime-floor-ms", 0, fmt.Sprintf("Lower bound + overhead for the auto-calculated downtime, 0-%d (0 uses the compiled-in default of 25ms). Ignored without --auto-downtime", migration.MaxDowntimeMS))
+	autoDowntimeFloor := fs.Int("auto-downtime-floor-ms", 0, fmt.Sprintf("Lower bound + overhead for the auto-calculated downtime, 0-%d (0 uses the compiled-in default of 25ms). Ignored without --auto-downtime", migcontract.MaxDowntimeMS))
 	cniConvergenceDelay := fs.Duration("cni-convergence-delay", 0, "Post-cutover wait that keeps the IP tunnel alive while the CNI propagates the pod's new node binding (0 uses the compiled-in default of 5s)")
-	multifdChannels := fs.Int("multifd-channels", migration.DefaultMultifdChannels, "Parallel TCP channels for RAM migration (0 to disable)")
+	multifdChannels := fs.Int("multifd-channels", migcontract.DefaultMultifdChannels, "Parallel TCP channels for RAM migration (0 to disable)")
 	logFormat := fs.String("log-format", "text", "Log output format: 'text' or 'json'")
 	logLevel := fs.String("log-level", "info", "Log level: 'debug', 'info', 'warn', or 'error'")
 	podName := fs.String("pod-name", "", "Source pod name (alternative to --qmp/--vm-ip)")
@@ -244,8 +245,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, outputMod
 		slog.SetDefault(slog.Default().With("migration_id", mid))
 	}
 
-	if mode == roleSource && (*autoDowntimeFloor < 0 || *autoDowntimeFloor > migration.MaxDowntimeMS) {
-		return usageError(stderr, "--auto-downtime-floor-ms must be between 0 and %d, got %d", migration.MaxDowntimeMS, *autoDowntimeFloor)
+	if mode == roleSource && (*autoDowntimeFloor < 0 || *autoDowntimeFloor > migcontract.MaxDowntimeMS) {
+		return usageError(stderr, "--auto-downtime-floor-ms must be between 0 and %d, got %d", migcontract.MaxDowntimeMS, *autoDowntimeFloor)
 	}
 	if mode == roleSource && *cniConvergenceDelay < 0 {
 		return usageError(stderr, "--cni-convergence-delay must be non-negative, got %s", *cniConvergenceDelay)
@@ -362,15 +363,15 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, outputMod
 			parsedVM = parsedVM.Unmap()
 			if parsedDest.Is4() != parsedVM.Is4() {
 				return usageError(stderr, "--dest-ip and --vm-ip address family mismatch (%s vs %s)",
-					migration.IPFamily(parsedDest), migration.IPFamily(parsedVM))
+					migcontract.IPFamily(parsedDest), migcontract.IPFamily(parsedVM))
 			}
 		}
 		// In pod mode the VM IP is resolved inside the source binary at
 		// runtime, so we can't validate IP family vs --dest-ip here. The
 		// resolver enforces it itself before opening the migration
 		// listener.
-		if *downtimeLimit < 1 || *downtimeLimit > migration.MaxDowntimeMS {
-			return usageError(stderr, "--downtime must be between 1 and %d, got %d", migration.MaxDowntimeMS, *downtimeLimit)
+		if *downtimeLimit < 1 || *downtimeLimit > migcontract.MaxDowntimeMS {
+			return usageError(stderr, "--downtime must be between 1 and %d, got %d", migcontract.MaxDowntimeMS, *downtimeLimit)
 		}
 		cfg.DestIP = parsedDest
 		cfg.VMIP = parsedVM

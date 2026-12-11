@@ -29,6 +29,7 @@ import (
 	"encoding/json"
 	"expvar"
 	"fmt"
+	"github.com/maci0/katamaran/internal/migcontract"
 	"log/slog"
 	"maps"
 	"math"
@@ -50,7 +51,6 @@ import (
 
 	"github.com/maci0/katamaran/internal/adopt"
 	"github.com/maci0/katamaran/internal/logging"
-	"github.com/maci0/katamaran/internal/migration"
 	"github.com/maci0/katamaran/internal/orchestrator"
 )
 
@@ -329,9 +329,9 @@ func NewReconciler(dyn dynamic.Interface, kube kubernetes.Interface, orch orches
 		// Must outlive every budget the migration Jobs themselves allow,
 		// or the watch dies mid-transfer and a healthy migration gets
 		// marked Failed. Shares its value with the rendered Jobs'
-		// activeDeadlineSeconds (migration.JobActiveDeadline) so the
+		// activeDeadlineSeconds (migcontract.JobActiveDeadline) so the
 		// two budgets cannot drift apart.
-		StatusTimeout: migration.JobActiveDeadline,
+		StatusTimeout: migcontract.JobActiveDeadline,
 		tracking:      map[types.NamespacedName]*track{},
 		workers:       make(chan struct{}, maxConcurrentMigrations),
 		pending:       newPendingAdoptionRegistry(),

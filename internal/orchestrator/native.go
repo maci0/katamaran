@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/maci0/katamaran/internal/migcontract"
 	"log/slog"
 	"math"
 	"runtime/debug"
@@ -19,8 +20,6 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
-
-	"github.com/maci0/katamaran/internal/migration"
 )
 
 // native is the client-go implementation of Orchestrator. It renders the
@@ -449,10 +448,10 @@ func injectReplayFromPod(destJob *batchv1.Job, srcPod PodRef) (*batchv1.Job, err
 	// Defense-in-depth: the ref is interpolated into a /bin/sh -c command
 	// string, so both halves must pass the same DNS-1123 validation the
 	// dest side applies when it later parses and URL-escapes the value.
-	if !migration.ValidateDNSLabel(srcPod.Namespace) {
+	if !migcontract.ValidateDNSLabel(srcPod.Namespace) {
 		return nil, fmt.Errorf("invalid source pod namespace %q: must be a DNS-1123 label", srcPod.Namespace)
 	}
-	if !migration.ValidateDNSSubdomain(srcPod.Name) {
+	if !migcontract.ValidateDNSSubdomain(srcPod.Name) {
 		return nil, fmt.Errorf("invalid source pod name %q: must be a DNS-1123 subdomain", srcPod.Name)
 	}
 	out := destJob.DeepCopy()

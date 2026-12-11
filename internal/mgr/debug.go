@@ -1,4 +1,4 @@
-package main
+package mgr
 
 import (
 	"context"
@@ -30,24 +30,24 @@ const readinessDependencyTimeout = 2 * time.Second
 // every published counter as JSON, and the same endpoint on the dashboard
 // stays behind --enable-debug. Failure to listen is fatal because
 // Kubernetes uses these probes for liveness.
-func serveDebug(ctx context.Context, addr string, enableDebug bool, ready dependencyCheck) {
+func ServeDebug(ctx context.Context, addr string, enableDebug bool, ready DependencyCheck, fail func(error)) {
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           securityHeaders(debugMux(ctx, enableDebug, ready)),
+		Handler:           securityHeaders(DebugMux(ctx, enableDebug, ready)),
 		ReadHeaderTimeout: 5 * time.Second,
 		MaxHeaderBytes:    64 << 10, // same cap as the dashboard server; bounds header memory on the long-lived listener
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
-	if err := serveHTTP(ctx, srv, srv.ListenAndServe); err != nil {
+	if err := ServeHTTP(ctx, srv, srv.ListenAndServe); err != nil {
 		fail(fmt.Errorf("debug server: %w", err))
 	}
 }
 
-// dependencyCheck reports whether a dependency the controller needs is
+// DependencyCheck reports whether a dependency the controller needs is
 // usable right now. A nil check means "no dependency to verify".
-type dependencyCheck func(context.Context) error
+type DependencyCheck func(context.Context) error
 
 // securityHeaders sets headers on handlers that otherwise emit none.
 // The debug listener is plain HTTP on the pod network, so HSTS is
@@ -62,15 +62,15 @@ func securityHeaders(next http.Handler) http.Handler {
 	})
 }
 
-// readinessFailuresTotal counts /readyz dependency failures on the mgr
+// ReadinessFailuresTotal counts /readyz dependency failures on the mgr
 // debug listener. The log line escalates via TransientLevel (Debug until
 // the 10th consecutive failure), so without this counter a long apiserver
 // outage is invisible in /metrics during exactly the window the pod is
 // out of the webhook Service. Named to match the dashboard's
 // dashboard_readiness_failures_total.
-var readinessFailuresTotal = expvar.NewInt("katamaran_readiness_failures_total")
+var ReadinessFailuresTotal = expvar.NewInt("katamaran_readiness_failures_total")
 
-func debugMux(ctx context.Context, enableDebug bool, ready dependencyCheck) *http.ServeMux {
+func DebugMux(ctx context.Context, enableDebug bool, ready DependencyCheck) *http.ServeMux {
 	mux := http.NewServeMux()
 	// Probes arrive concurrently, so the escalation counter is atomic.
 	var consecutiveReadinessFailures atomic.Int64
@@ -102,7 +102,7 @@ func debugMux(ctx context.Context, enableDebug bool, ready dependencyCheck) *htt
 				// outage would otherwise log a warning continuously. Escalate
 				// on the consecutive-failure count instead.
 				n := int(consecutiveReadinessFailures.Add(1))
-				readinessFailuresTotal.Add(1)
+				ReadinessFailuresTotal.Add(1)
 				slog.Log(r.Context(), logging.TransientLevel(n),
 					"Readiness check failed: dependency unavailable",
 					"consecutive_failures", n,
@@ -120,7 +120,7 @@ func debugMux(ctx context.Context, enableDebug bool, ready dependencyCheck) *htt
 		// in Prometheus text without the runtime dump.
 		mux.Handle("GET /debug/vars", expvar.Handler())
 	}
-	mux.HandleFunc("GET /metrics", servePrometheusMetrics)
+	mux.HandleFunc("GET /metrics", ServePrometheusMetrics)
 
 	return mux
 }
@@ -133,7 +133,7 @@ const httpShutdownTimeout = 15 * time.Second
 // down puts a pod in the webhook Service's endpoints that answers every
 // request with an error. GET (not HEAD) because the apiserver answers
 // /readyz with a body whose verb differs by version.
-func apiServerReachable(kube kubernetes.Interface) dependencyCheck {
+func APIServerReachable(kube kubernetes.Interface) DependencyCheck {
 	if kube == nil {
 		return nil
 	}
@@ -146,7 +146,7 @@ func apiServerReachable(kube kubernetes.Interface) dependencyCheck {
 	}
 }
 
-func serveHTTP(ctx context.Context, srv *http.Server, serve func() error) error {
+func ServeHTTP(ctx context.Context, srv *http.Server, serve func() error) error {
 	done := make(chan error, 1)
 	go func() { done <- serve() }()
 	select {
@@ -166,9 +166,9 @@ func serveHTTP(ctx context.Context, srv *http.Server, serve func() error) error 
 	return err
 }
 
-// servePrometheusMetrics writes controller expvar counters in Prometheus
+// ServePrometheusMetrics writes controller expvar counters in Prometheus
 // text-exposition format without adding a metrics dependency.
-func servePrometheusMetrics(w http.ResponseWriter, _ *http.Request) {
+func ServePrometheusMetrics(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 
@@ -212,7 +212,7 @@ func servePrometheusMetrics(w http.ResponseWriter, _ *http.Request) {
 	writeLabeledExpvarMap(w, "katamaran_migrations_duration_ms_bucket_total", "Completed migration duration bucket counts.", "bucket", "katamaran_migrations_duration_ms_buckets")
 	writeLabeledExpvarMap(w, "katamaran_migrations_results_total", "Completed migrations by outcome.", "outcome", "katamaran_migrations_results_by_outcome")
 
-	writeProgressMetrics(w, controller.MigrationProgressSnapshot())
+	WriteProgressMetrics(w, controller.MigrationProgressSnapshot())
 }
 
 // writeLabeledExpvarMap renders one expvar.Map as a labeled Prometheus
@@ -231,7 +231,7 @@ func writeLabeledExpvarMap(w io.Writer, name, help, labelName, expvarName string
 	})
 }
 
-func writeProgressMetrics(w io.Writer, snap map[string]controller.MigrationProgressEntry) {
+func WriteProgressMetrics(w io.Writer, snap map[string]controller.MigrationProgressEntry) {
 	if len(snap) == 0 {
 		return
 	}
@@ -260,7 +260,7 @@ func writeProgressMetrics(w io.Writer, snap map[string]controller.MigrationProgr
 		func(e controller.MigrationProgressEntry) int64 { return e.RTTMS })
 }
 
-func validListenAddr(addr string) bool {
+func ValidListenAddr(addr string) bool {
 	_, port, err := net.SplitHostPort(addr)
 	if err != nil || port == "" {
 		return false

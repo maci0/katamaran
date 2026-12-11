@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/maci0/katamaran/internal/migcontract"
 	"io"
 	"log/slog"
 	"os"
@@ -59,7 +60,7 @@ func RunDestination(ctx context.Context, cfg DestConfig) (retErr error) {
 		// Override both an empty QMPSocket and the templated default,
 		// since the orchestrator can't know the real sandbox UUID up front
 		// and bakes the well-known placeholder into the dest Job spec.
-		cfg.QMPSocket = overrideQMPSocket(cfg.QMPSocket, DestDefaultQMPSocket, res.Sandbox)
+		cfg.QMPSocket = overrideQMPSocket(cfg.QMPSocket, migcontract.DestDefaultQMPSocket, res.Sandbox)
 	}
 
 	// Validate all cheap config invariants before any side effects. In

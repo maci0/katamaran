@@ -44,6 +44,7 @@ import (
 	"github.com/maci0/katamaran/internal/clispec"
 	"github.com/maci0/katamaran/internal/controller"
 	"github.com/maci0/katamaran/internal/logging"
+	"github.com/maci0/katamaran/internal/mgr"
 	"github.com/maci0/katamaran/internal/orchestrator"
 	"github.com/maci0/katamaran/internal/signalctx"
 )
@@ -155,12 +156,12 @@ func main() {
 	if code, handled := common.Act(fs, "katamaran-mgr", os.Stdout, os.Stderr, printUsage); handled {
 		exitCLI(code)
 	}
-	if !validListenAddr(*addr) {
+	if !mgr.ValidListenAddr(*addr) {
 		fmt.Fprintf(os.Stderr, "Error: invalid --addr %q (expected host:port, for example :8081 or 0.0.0.0:8081)\n\n", *addr)
 		printUsage(os.Stderr)
 		exitCLI(2)
 	}
-	if !*disableWebhook && !validListenAddr(*webhookAddr) {
+	if !*disableWebhook && !mgr.ValidListenAddr(*webhookAddr) {
 		fmt.Fprintf(os.Stderr, "Error: invalid --webhook-addr %q (expected host:port, for example :9443 or 0.0.0.0:9443)\n\n", *webhookAddr)
 		printUsage(os.Stderr)
 		exitCLI(2)
@@ -285,7 +286,7 @@ func main() {
 		stop()
 		servers.Wait()
 	}()
-	servers.Go(func() { serveDebug(ctx, *addr, *enableDebug, apiServerReachable(kube)) })
+	servers.Go(func() { mgr.ServeDebug(ctx, *addr, *enableDebug, mgr.APIServerReachable(kube), fail) })
 	// Cert is generated per-process. The serving cert is used by
 	// serveWebhook below; the matching CA bundle is patched onto
 	// the ValidatingWebhookConfiguration only by the leader (see
@@ -295,7 +296,7 @@ func main() {
 	// the cluster usable in that gap.
 	var webhookCABundle []byte
 	if !*disableWebhook {
-		cert, caBundle, err := generateWebhookCert(*webhookService, *webhookNamespace)
+		cert, caBundle, err := mgr.GenerateWebhookCert(*webhookService, *webhookNamespace)
 		if err != nil {
 			fail(fmt.Errorf("generate webhook cert: %w", err))
 		}
@@ -306,7 +307,7 @@ func main() {
 			// create that can no longer be denied. No probe covers :9443 and
 			// webhook_fail_open_total never moves, so exit and let the kubelet
 			// restart rather than run ready with a blind webhook.
-			if err := serveWebhook(ctx, *webhookAddr, cert, rec); err != nil {
+			if err := mgr.ServeWebhook(ctx, *webhookAddr, cert, rec); err != nil {
 				fail(fmt.Errorf("webhook server: %w", err))
 			}
 		})
@@ -359,7 +360,7 @@ func main() {
 				// leader doesn't present: silent admission failure under
 				// failurePolicy=Ignore.
 				if webhookCABundle != nil {
-					if err := patchWebhookConfigCABundle(leaderCtx, kube, webhookConfigName, webhookCABundle); err != nil {
+					if err := mgr.PatchWebhookConfigCABundle(leaderCtx, kube, mgr.WebhookConfigName, webhookCABundle); err != nil {
 						slog.Warn("Leader caBundle patch failed (admission may silently allow)", "error", err)
 					}
 				}

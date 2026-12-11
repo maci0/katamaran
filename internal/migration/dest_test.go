@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"github.com/maci0/katamaran/internal/migcontract"
 	"io"
 	"net"
 	"net/http"
@@ -75,17 +76,17 @@ func TestRunDestination_ReplayFromPod_RemovesTempCmdlineFile(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(tmp) })
 
-	prevSandboxRoot, prevSharedRoot, prevCmdlineDir := sandboxRoot, kataSharedSandboxRoot, CmdlineHostDir
+	prevSandboxRoot, prevSharedRoot, prevCmdlineDir := sandboxRoot, kataSharedSandboxRoot, migcontract.CmdlineHostDir
 	sandboxRoot = filepath.Join(tmp, "vm")
 	kataSharedSandboxRoot = filepath.Join(tmp, "sandboxes")
-	CmdlineHostDir = filepath.Join(tmp, "cmdlines")
-	if err := os.MkdirAll(CmdlineHostDir, 0o700); err != nil {
+	migcontract.CmdlineHostDir = filepath.Join(tmp, "cmdlines")
+	if err := os.MkdirAll(migcontract.CmdlineHostDir, 0o700); err != nil {
 		t.Fatalf("mkdir cmdline dir: %v", err)
 	}
 	t.Cleanup(func() {
 		sandboxRoot = prevSandboxRoot
 		kataSharedSandboxRoot = prevSharedRoot
-		CmdlineHostDir = prevCmdlineDir
+		migcontract.CmdlineHostDir = prevCmdlineDir
 	})
 
 	prevSpawn, prevWait, prevTap := spawnDetachedProcess, waitForSocket, setupTapIface
@@ -104,7 +105,7 @@ func TestRunDestination_ReplayFromPod_RemovesTempCmdlineFile(t *testing.T) {
 	})
 
 	cmdlineBody := "qemu-system-x86_64\n-machine q35\n"
-	marker := CmdlineB64Marker + base64.StdEncoding.EncodeToString([]byte(cmdlineBody))
+	marker := migcontract.CmdlineB64Marker + base64.StdEncoding.EncodeToString([]byte(cmdlineBody))
 	setupAPIServer(t, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = io.WriteString(w, marker+"\n")
@@ -118,7 +119,7 @@ func TestRunDestination_ReplayFromPod_RemovesTempCmdlineFile(t *testing.T) {
 		t.Fatalf("RunDestination replay-from-pod happy path: %v", err)
 	}
 
-	entries, err := os.ReadDir(CmdlineHostDir)
+	entries, err := os.ReadDir(migcontract.CmdlineHostDir)
 	if err != nil {
 		t.Fatalf("read cmdline dir after run: %v", err)
 	}
@@ -127,7 +128,7 @@ func TestRunDestination_ReplayFromPod_RemovesTempCmdlineFile(t *testing.T) {
 		for _, e := range entries {
 			names = append(names, e.Name())
 		}
-		t.Fatalf("temporary cmdline files left behind in %s: %v", CmdlineHostDir, names)
+		t.Fatalf("temporary cmdline files left behind in %s: %v", migcontract.CmdlineHostDir, names)
 	}
 }
 

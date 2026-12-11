@@ -96,10 +96,11 @@ func FuzzFindSandboxPersist(f *testing.F) {
 		// loader consumes MarshalVMConfig output by these field names).
 		// An empty HypervisorConfig is an error with no blob, never a
 		// null-carrying blob a caller could serve as usable; a decoded
-		// persist can carry it absent. Any other error is unexpected.
-		vm, merr := MarshalVMConfig(got.Config.HypervisorType, got.Config.HypervisorConfig, got.Config.KataAgentConfig)
+		// persist can carry it absent. Any other error is unexpected,
+		// and no blob may be served on error either.
+		vm, err := MarshalVMConfig(got.Config.HypervisorType, got.Config.HypervisorConfig, got.Config.KataAgentConfig)
 		if len(want.Config.HypervisorConfig) == 0 {
-			if merr == nil {
+			if err == nil {
 				t.Fatalf("MarshalVMConfig with empty HypervisorConfig = %s, want error", vm)
 			}
 			if vm != nil {
@@ -107,8 +108,8 @@ func FuzzFindSandboxPersist(f *testing.F) {
 			}
 			return
 		}
-		if merr != nil {
-			t.Fatalf("MarshalVMConfig: %v (blob %s), want only empty-config rejection with nil blob", merr, vm)
+		if err != nil {
+			t.Fatalf("MarshalVMConfig to error on decoded persist: %v (blob %s, %+v)", err, vm, want)
 		}
 		var m map[string]json.RawMessage
 		if err := json.Unmarshal(vm, &m); err != nil {

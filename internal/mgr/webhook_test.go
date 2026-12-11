@@ -1,4 +1,4 @@
-package main
+package mgr
 
 import (
 	"bytes"
@@ -34,7 +34,7 @@ func postAdmitWithContentType(t *testing.T, body []byte, contentType string) (ad
 		req.Header.Set("Content-Type", contentType)
 	}
 	rr := httptest.NewRecorder()
-	handleAdmit(rr, req, rec)
+	HandleAdmit(rr, req, rec)
 
 	var out admissionv1.AdmissionReview
 	if err := json.Unmarshal(rr.Body.Bytes(), &out); err != nil {
@@ -168,7 +168,7 @@ func FuzzHandleAdmit(f *testing.F) {
 	f.Fuzz(func(t *testing.T, body []byte) {
 		req := httptest.NewRequest(http.MethodPost, "/admit", bytes.NewReader(body))
 		rr := httptest.NewRecorder()
-		handleAdmit(rr, req, rec) // must not panic
+		HandleAdmit(rr, req, rec) // must not panic
 
 		if rr.Code != http.StatusOK {
 			t.Fatalf("status = %d, want 200 (webhook must always answer)", rr.Code)

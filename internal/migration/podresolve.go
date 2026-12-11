@@ -126,8 +126,8 @@ func sandboxQMPSocket(sandboxID string) string {
 // overrideQMPSocket applies the QMP-socket override rule shared by both
 // ends of a migration: an empty socket or the role's well-known
 // placeholder means "no explicit override", and the resolved
-// sandbox-specific path wins. placeholder is DefaultQMPSocket on the
-// source and DestDefaultQMPSocket on the dest; keeping the comparison
+// sandbox-specific path wins. placeholder is migcontract.DefaultQMPSocket on the
+// source and migcontract.DestDefaultQMPSocket on the dest; keeping the comparison
 // in one function keeps the "empty or placeholder" contract from
 // drifting between the two call sites.
 func overrideQMPSocket(socket, placeholder, sandboxID string) string {

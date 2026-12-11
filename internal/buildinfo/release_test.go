@@ -148,7 +148,7 @@ func TestUnreleasedBreakingChangesPresent(t *testing.T) {
 	}
 	for _, want := range []string{"multifd", "KATAMARAN_ALLOWED_NAMESPACES"} {
 		if !strings.Contains(breaking, want) {
-			t.Errorf("[Unreleased] Breaking changes does not mention %q; see migration.DefaultMultifdChannels and newNamespaceScope", want)
+			t.Errorf("[Unreleased] Breaking changes does not mention %q; see migcontract.DefaultMultifdChannels and newNamespaceScope", want)
 		}
 	}
 }

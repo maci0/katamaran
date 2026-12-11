@@ -136,7 +136,7 @@ spec:
                 description: |
                   Parallel TCP channels for RAM migration. Zero disables
                   multifd. Matches the katamaran CLI default
-                  (migration.DefaultMultifdChannels).
+                  (migcontract.DefaultMultifdChannels).
                 type: integer
                 minimum: 0
                 default: 4

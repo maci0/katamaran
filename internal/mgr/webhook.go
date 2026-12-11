@@ -1,4 +1,8 @@
-package main
+// Package mgr holds the katamaran-mgr HTTP servers that are not part of
+// the reconciler itself: the validating admission webhook and the
+// health/metrics debug server. cmd/katamaran-mgr wires them up, the same
+// thin-main split internal/dashboard uses.
+package mgr
 
 import (
 	"bytes"
@@ -70,11 +74,11 @@ func recordWebhookDuration(d time.Duration) {
 	webhookDurationBuckets.Add(bucket, 1)
 }
 
-// generateWebhookCert returns a self-signed TLS cert + the PEM-encoded
+// GenerateWebhookCert returns a self-signed TLS cert + the PEM-encoded
 // CA bundle suitable for the ValidatingWebhookConfiguration's caBundle
 // field. SAN includes the full Service DNS form so the apiserver can
 // dial https://<service>.<namespace>.svc:9443.
-func generateWebhookCert(serviceName, namespace string) (tls.Certificate, []byte, error) {
+func GenerateWebhookCert(serviceName, namespace string) (tls.Certificate, []byte, error) {
 	// startup validation trims before checking DNS shape; trim here too
 	// so a padded flag value can never mint a SAN no Service matches.
 	serviceName = strings.TrimSpace(serviceName)
@@ -125,7 +129,7 @@ func generateWebhookCert(serviceName, namespace string) (tls.Certificate, []byte
 // patchWebhookConfigCABundle updates a ValidatingWebhookConfiguration's
 // clientConfig.caBundle field to caBundle for every webhook entry.
 // Idempotent; called once per leader-election win.
-func patchWebhookConfigCABundle(ctx context.Context, kube kubernetes.Interface, configName string, caBundle []byte) error {
+func PatchWebhookConfigCABundle(ctx context.Context, kube kubernetes.Interface, configName string, caBundle []byte) error {
 	cfg, err := kube.AdmissionregistrationV1().ValidatingWebhookConfigurations().Get(ctx, configName, metav1.GetOptions{})
 	if err != nil {
 		if apierrors.IsNotFound(err) {
@@ -152,10 +156,10 @@ func patchWebhookConfigCABundle(ctx context.Context, kube kubernetes.Interface, 
 	return nil
 }
 
-// webhookConfigName is the name of the ValidatingWebhookConfiguration
+// WebhookConfigName is the name of the ValidatingWebhookConfiguration
 // shipped in deploy/manager.yaml. Hard-coded because the patch is
 // install-time, not user-configurable.
-const webhookConfigName = "katamaran-mgr"
+const WebhookConfigName = "katamaran-mgr"
 
 // serveWebhook starts the admission HTTPS server on addr using the
 // supplied cert. Blocks until ctx cancel.
@@ -168,9 +172,9 @@ const webhookConfigName = "katamaran-mgr"
 // OnStartedLeading callback), not serveWebhook's, so multi-replica
 // mgr deployments don't have followers overwriting the leader's
 // caBundle with their own (unused) cert.
-func serveWebhook(ctx context.Context, addr string, cert tls.Certificate, rec *controller.Reconciler) error {
+func ServeWebhook(ctx context.Context, addr string, cert tls.Certificate, rec *controller.Reconciler) error {
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /admit", func(w http.ResponseWriter, r *http.Request) { handleAdmit(w, r, rec) })
+	mux.HandleFunc("POST /admit", func(w http.ResponseWriter, r *http.Request) { HandleAdmit(w, r, rec) })
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
@@ -194,18 +198,18 @@ func serveWebhook(ctx context.Context, addr string, cert tls.Certificate, rec *c
 		},
 	}
 	slog.Info("Admission webhook listening", "addr", addr)
-	if err := serveHTTP(ctx, srv, func() error { return srv.ListenAndServeTLS("", "") }); err != nil {
+	if err := ServeHTTP(ctx, srv, func() error { return srv.ListenAndServeTLS("", "") }); err != nil {
 		return fmt.Errorf("webhook server: %w", err)
 	}
 	return nil
 }
 
-// handleAdmit decodes the AdmissionReview, asks the reconciler whether
+// HandleAdmit decodes the AdmissionReview, asks the reconciler whether
 // the incoming Pod is a race-window replacement that must be denied,
 // and writes the AdmissionReview response. failurePolicy=Ignore on the
 // webhook config means decode/internal errors fall through to "allow",
 // so the cluster never wedges on a busted webhook.
-func handleAdmit(w http.ResponseWriter, r *http.Request, rec *controller.Reconciler) {
+func HandleAdmit(w http.ResponseWriter, r *http.Request, rec *controller.Reconciler) {
 	start := time.Now()
 	// A panic here must not vanish into net/http's per-connection recovery
 	// (std-log line outside the slog stream, no counter): with

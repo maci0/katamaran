@@ -3,13 +3,12 @@ package orchestrator
 import (
 	"errors"
 	"fmt"
+	"github.com/maci0/katamaran/internal/migcontract"
 	"net/netip"
 	"strings"
 	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
-
-	"github.com/maci0/katamaran/internal/migration"
 )
 
 // maxPodWaitTimeoutSeconds caps spec.podWaitTimeoutSeconds. Matches the CRD
@@ -99,8 +98,8 @@ func Validate(req Request) error {
 	if req.TunnelMode != "" && req.TunnelMode != "ipip" && req.TunnelMode != "gre" && req.TunnelMode != "none" {
 		return fmt.Errorf("tunnelMode must be one of ipip, gre, or none, got %q", req.TunnelMode)
 	}
-	if req.DowntimeMS < 0 || req.DowntimeMS > migration.MaxDowntimeMS {
-		return fmt.Errorf("downtimeMS must be between 0 and %d, got %d", migration.MaxDowntimeMS, req.DowntimeMS)
+	if req.DowntimeMS < 0 || req.DowntimeMS > migcontract.MaxDowntimeMS {
+		return fmt.Errorf("downtimeMS must be between 0 and %d, got %d", migcontract.MaxDowntimeMS, req.DowntimeMS)
 	}
 	if req.MultifdChannels < 0 {
 		return fmt.Errorf("multifdChannels must be non-negative, got %d", req.MultifdChannels)
@@ -110,8 +109,8 @@ func Validate(req Request) error {
 	// the same unit and budget as DowntimeMS and shares its upper bound. A floor
 	// above MaxDowntimeMS would pause the guest longer than the fixed-downtime
 	// path ever allows, defeating the tool's purpose.
-	if req.AutoDowntimeFloorMS < 0 || req.AutoDowntimeFloorMS > migration.MaxDowntimeMS {
-		return fmt.Errorf("autoDowntimeFloorMS must be between 0 and %d, got %d", migration.MaxDowntimeMS, req.AutoDowntimeFloorMS)
+	if req.AutoDowntimeFloorMS < 0 || req.AutoDowntimeFloorMS > migcontract.MaxDowntimeMS {
+		return fmt.Errorf("autoDowntimeFloorMS must be between 0 and %d, got %d", migcontract.MaxDowntimeMS, req.AutoDowntimeFloorMS)
 	}
 	// CNIConvergenceDelaySeconds is rendered into the source Job as
 	// --cni-convergence-delay <N>s, which the katamaran CLI parses with
@@ -176,19 +175,19 @@ func Validate(req Request) error {
 	// IPv4-mapped IPv6 dest (::ffff:10.0.0.2) matches an IPv4 VM, exactly
 	// as the CLI treats them.
 	if destIP.IsValid() && vmIP.IsValid() && destIP.Is4() != vmIP.Is4() {
-		return fmt.Errorf("destIP and vmIP address family mismatch (%s vs %s)", migration.IPFamily(destIP), migration.IPFamily(vmIP))
+		return fmt.Errorf("destIP and vmIP address family mismatch (%s vs %s)", migcontract.IPFamily(destIP), migcontract.IPFamily(vmIP))
 	}
 	// Tap values are rendered verbatim into the dest Job's --tap /
 	// --tap-netns flags, whose CLI validates them with the same rules.
 	// Reuse those validators so a request the dest binary would reject
 	// at startup fails validation instead.
 	if req.TapIface != "" {
-		if err := migration.ValidateTapIface(req.TapIface); err != nil {
+		if err := migcontract.ValidateTapIface(req.TapIface); err != nil {
 			return fmt.Errorf("tapIface: %w", err)
 		}
 	}
 	if req.TapNetns != "" {
-		if err := migration.ValidateTapNetns(req.TapNetns); err != nil {
+		if err := migcontract.ValidateTapNetns(req.TapNetns); err != nil {
 			return fmt.Errorf("tapNetns: %w", err)
 		}
 	}

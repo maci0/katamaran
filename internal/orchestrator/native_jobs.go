@@ -5,6 +5,7 @@ import (
 	"context"
 	_ "embed"
 	"fmt"
+	"github.com/maci0/katamaran/internal/migcontract"
 	"strconv"
 	"strings"
 
@@ -15,8 +16,6 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/yaml"
-
-	"github.com/maci0/katamaran/internal/migration"
 )
 
 // Embedded copies of the runtime templates so the Native orchestrator does
@@ -56,9 +55,9 @@ func renderDestJob(req Request, id MigrationID, extraArgs string) (*batchv1.Job,
 	job, err := renderJob(destJobTemplate, map[string]string{
 		"NODE_NAME": norm.NFC.String(req.DestNode),
 		"IMAGE":     req.Image,
-		// migration.DestDefaultQMPSocket must stay the placeholder
+		// migcontract.DestDefaultQMPSocket must stay the placeholder
 		// RunDestination overrides with the real sandbox-derived path.
-		"QMP_SOCKET":             cmp.Or(req.DestQMP, migration.DestDefaultQMPSocket),
+		"QMP_SOCKET":             cmp.Or(req.DestQMP, migcontract.DestDefaultQMPSocket),
 		"EXTRA_ARGS":             extraArgs,
 		"KATAMARAN_MIGRATION_ID": string(id),
 		"JOB_SUFFIX":             string(id),

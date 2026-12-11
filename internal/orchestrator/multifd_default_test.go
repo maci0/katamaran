@@ -1,18 +1,17 @@
 package orchestrator
 
 import (
+	"github.com/maci0/katamaran/internal/migcontract"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	k8syaml "k8s.io/apimachinery/pkg/util/yaml"
-
-	"github.com/maci0/katamaran/internal/migration"
 )
 
 // TestMultifdCRDDefaultMatchesCLI pins the CRD's multifdChannels default to
-// migration.DefaultMultifdChannels. The schema used to default 0, so every
+// migcontract.DefaultMultifdChannels. The schema used to default 0, so every
 // Migration CR that omitted the field silently disabled multifd while the
 // katamaran CLI defaulted 4.
 func TestMultifdCRDDefaultMatchesCLI(t *testing.T) {
@@ -55,7 +54,7 @@ func TestMultifdCRDDefaultMatchesCLI(t *testing.T) {
 			break
 		}
 	}
-	if want := int64(migration.DefaultMultifdChannels); got != want {
-		t.Errorf("CRD multifdChannels default = %d, want %d (migration.DefaultMultifdChannels)", got, want)
+	if want := int64(migcontract.DefaultMultifdChannels); got != want {
+		t.Errorf("CRD multifdChannels default = %d, want %d (migcontract.DefaultMultifdChannels)", got, want)
 	}
 }

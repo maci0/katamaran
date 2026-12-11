@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/maci0/katamaran/internal/migcontract"
 	"io"
 	"log/slog"
 	"math"
@@ -68,7 +69,7 @@ func resolveSourcePod(ctx context.Context, cfg *SourceConfig) (pid int, sandboxI
 		return 0, "", err
 	}
 	cfg.VMIP = addr
-	cfg.QMPSocket = overrideQMPSocket(cfg.QMPSocket, DefaultQMPSocket, res.Sandbox)
+	cfg.QMPSocket = overrideQMPSocket(cfg.QMPSocket, migcontract.DefaultQMPSocket, res.Sandbox)
 	// Remove the kata-installed tc mirred ingress filter on the pod's eth0,
 	// which redirects ALL ingress to tap0_kata and breaks QEMU's outbound
 	// TCP migration stream. Best-effort: a pod without the filter (e.g.
@@ -146,8 +147,8 @@ func RunSource(ctx context.Context, cfg SourceConfig) error {
 		// survives log re-formatting (slog writes to stderr in this binary).
 		// Both cmdline markers are load-bearing: without them the dest only
 		// discovers the gap after the guest is paused, so fail here instead.
-		if err := writeMarker(out, "%s%s\n", CmdlineAtMarker, cfg.EmitCmdlineTo); err != nil {
-			return fmt.Errorf("emitting %s marker: %w", CmdlineAtMarker, err)
+		if err := writeMarker(out, "%s%s\n", migcontract.CmdlineAtMarker, cfg.EmitCmdlineTo); err != nil {
+			return fmt.Errorf("emitting %s marker: %w", migcontract.CmdlineAtMarker, err)
 		}
 		// Also emit the cmdline file's contents as a single base64 line on
 		// stdout. The dest binary scrapes the source pod's log via the
@@ -155,13 +156,13 @@ func RunSource(ctx context.Context, cfg SourceConfig) error {
 		// staging step for in-cluster orchestration.
 		if cmdlineBytes, err := os.ReadFile(cfg.EmitCmdlineTo); err != nil {
 			// Fail here, before any QMP work or dest sleep: the comment on
-			// CmdlineAtMarker above already establishes both markers are
+			// migcontract.CmdlineAtMarker above already establishes both markers are
 			// load-bearing, and warning-then-continuing only moves the
 			// failure to dest's 5-minute pod-log fetch timeout.
-			return fmt.Errorf("read captured cmdline file %s for %s marker: %w", cfg.EmitCmdlineTo, CmdlineB64Marker, err)
+			return fmt.Errorf("read captured cmdline file %s for %s marker: %w", cfg.EmitCmdlineTo, migcontract.CmdlineB64Marker, err)
 		} else {
-			if err := writeMarker(out, "%s%s\n", CmdlineB64Marker, base64.StdEncoding.EncodeToString(cmdlineBytes)); err != nil {
-				return fmt.Errorf("emitting %s marker: %w", CmdlineB64Marker, err)
+			if err := writeMarker(out, "%s%s\n", migcontract.CmdlineB64Marker, base64.StdEncoding.EncodeToString(cmdlineBytes)); err != nil {
+				return fmt.Errorf("emitting %s marker: %w", migcontract.CmdlineB64Marker, err)
 			}
 		}
 		slog.Info("Captured source QEMU cmdline", "path", cfg.EmitCmdlineTo, "qemu_pid", resolvedQEMUPID)
@@ -300,7 +301,7 @@ func RunSource(ctx context.Context, cfg SourceConfig) error {
 			if clamped {
 				slog.Warn("Auto-calculated downtime limit capped",
 					"downtime_ms", calculatedDowntime, "rtt_ms", rttMS, "floor_ms", floorMS,
-					"cap_ms", MaxDowntimeMS)
+					"cap_ms", migcontract.MaxDowntimeMS)
 			}
 			slog.Info("Auto-calculated downtime limit", "downtime_ms", calculatedDowntime, "rtt_ms", rttMS, "floor_ms", floorMS)
 			downtimeLimitMS = calculatedDowntime
@@ -315,7 +316,7 @@ func RunSource(ctx context.Context, cfg SourceConfig) error {
 	// fallback is programmed and auto stays false so consumers don't
 	// mistake spec.downtimeMS for an auto-derived limit.
 	if err := writeMarker(out, "%s applied_ms=%d rtt_ms=%d auto=%t\n",
-		DowntimeLimitMarker, downtimeLimitMS, rttMS, downtimeFromRTT); err != nil {
+		migcontract.DowntimeLimitMarker, downtimeLimitMS, rttMS, downtimeFromRTT); err != nil {
 		slog.Warn("Failed to emit downtime limit marker; orchestrator will not stamp spec.downtimeMS", "error", err)
 	}
 
@@ -377,7 +378,7 @@ func RunSource(ctx context.Context, cfg SourceConfig) error {
 	// traffic is now buffered/redirected, so the downtime window is open. The
 	// orchestrator scrapes this from the pod log and surfaces it as the
 	// PhaseCutover status update.
-	if err := writeMarker(out, "%sphase=cutover\n", PhaseMarker); err != nil {
+	if err := writeMarker(out, "%sphase=cutover\n", migcontract.PhaseMarker); err != nil {
 		slog.Warn("Failed to emit cutover marker; orchestrator will not surface PhaseCutover", "error", err)
 	}
 	slog.Info("Waiting for migration to complete")
@@ -387,7 +388,7 @@ func RunSource(ctx context.Context, cfg SourceConfig) error {
 	if migrationErr == nil && info.Status == qmp.MigrateStatusCompleted {
 		slog.Info("Migration completed", "actual_downtime_ms", info.Downtime, "total_time_ms", info.TotalTime, "setup_time_ms", info.SetupTime, "ram_transferred", info.RAM.Transferred, "ram_total", info.RAM.Total)
 		if err := writeMarker(out, "%sdowntime_ms=%d total_time_ms=%d ram_transferred=%d ram_total=%d\n",
-			ResultMarker, info.Downtime, info.TotalTime, info.RAM.Transferred, info.RAM.Total); err != nil {
+			migcontract.ResultMarker, info.Downtime, info.TotalTime, info.RAM.Transferred, info.RAM.Total); err != nil {
 			slog.Warn("Failed to emit result marker; orchestrator will not record the migration result", "error", err)
 		}
 	}
@@ -557,7 +558,7 @@ func migrationProgressChanged(lastStatus qmp.MigrateStatus, lastRemaining int64,
 // autoDowntimeMS derives the auto-calculated downtime limit from the measured
 // round-trip time and the caller's floor, rounding the RTT budget up to the
 // next whole millisecond so a sub-millisecond RTT still contributes a unit.
-// The sum is capped at MaxDowntimeMS: floorMS alone is validated against that
+// The sum is capped at migcontract.MaxDowntimeMS: floorMS alone is validated against that
 // cap at every entry point, but the RTT budget is added on top here, and
 // QEMU holds the guest stopped for up to downtime-limit after pre-copy, so an
 // uncapped total would stall a VM for minutes on a converging migration.
@@ -572,7 +573,7 @@ func autoDowntimeMS(rtt time.Duration, floorMS int) (downtimeMS int, clamped boo
 		rtt = 0
 	}
 	if rtt > time.Duration(math.MaxInt64/rttMultiplier) {
-		return MaxDowntimeMS, true
+		return migcontract.MaxDowntimeMS, true
 	}
 	budget := rtt * rttMultiplier
 	budgetMS := budget.Milliseconds()
@@ -583,8 +584,8 @@ func autoDowntimeMS(rtt time.Duration, floorMS int) (downtimeMS int, clamped boo
 	if total < 0 {
 		total = 0
 	}
-	if total > MaxDowntimeMS {
-		return MaxDowntimeMS, true
+	if total > migcontract.MaxDowntimeMS {
+		return migcontract.MaxDowntimeMS, true
 	}
 	return int(total), false
 }
@@ -902,7 +903,7 @@ func waitForMigrationComplete(ctx context.Context, client *qmp.Client, out io.Wr
 				// scrapes from pod logs to surface RAM transfer progress
 				// without depending on slog's text/json layout.
 				if err := writeMarker(out, "%sstatus=%s ram_transferred=%d ram_total=%d ram_remaining=%d\n",
-					ProgressMarker, info.Status, info.RAM.Transferred, info.RAM.Total, info.RAM.Remaining); err != nil {
+					migcontract.ProgressMarker, info.Status, info.RAM.Transferred, info.RAM.Total, info.RAM.Remaining); err != nil {
 					slog.Warn("Failed to emit progress marker; orchestrator will not see RAM transfer progress", "error", err)
 				}
 				prevStatus = info.Status
@@ -983,11 +984,11 @@ func emitVMConfigFrom(raw []byte, qemuPID int, sandboxID string, out io.Writer) 
 		slog.Warn("Cannot build VMConfig from Kata persist.json; emitting no VMConfig markers, factory adoption will fall back to cold start", "sandbox", sandboxID, "error", err)
 		return true
 	}
-	if _, err := fmt.Fprintf(out, "%s%s\n", VMConfigB64Marker, base64.StdEncoding.EncodeToString(vmCfg)); err != nil {
+	if _, err := fmt.Fprintf(out, "%s%s\n", migcontract.VMConfigB64Marker, base64.StdEncoding.EncodeToString(vmCfg)); err != nil {
 		slog.Warn("Failed to write VMConfig marker", "sandbox", sandboxID, "error", err)
 		return true
 	}
-	if _, err := fmt.Fprintf(out, "%s%s\n", AgentConfigB64Marker, base64.StdEncoding.EncodeToString(persist.Config.KataAgentConfig)); err != nil {
+	if _, err := fmt.Fprintf(out, "%s%s\n", migcontract.AgentConfigB64Marker, base64.StdEncoding.EncodeToString(persist.Config.KataAgentConfig)); err != nil {
 		slog.Warn("Failed to write AgentConfig marker", "sandbox", sandboxID, "error", err)
 		return true
 	}

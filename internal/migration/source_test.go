@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/maci0/katamaran/internal/migcontract"
 	"io"
 	"net"
 	"net/netip"
@@ -575,7 +576,7 @@ func TestRunSource_SharedStorage_HappyPath(t *testing.T) {
 	if got := polls.Load(); got != 1 {
 		t.Fatalf("migration queries = %d, want 1", got)
 	}
-	if want := ResultMarker + "downtime_ms=15 total_time_ms=1200 ram_transferred=1000 ram_total=1000\n"; !strings.Contains(out.String(), want) {
+	if want := migcontract.ResultMarker + "downtime_ms=15 total_time_ms=1200 ram_transferred=1000 ram_total=1000\n"; !strings.Contains(out.String(), want) {
 		t.Fatalf("output = %q, want result %q", out.String(), want)
 	}
 }
@@ -1121,8 +1122,8 @@ func TestRunSource_AutoDowntime_FractionalRTT(t *testing.T) {
 		{name: "fractional millisecond", rtt: 1500 * time.Microsecond, wantMS: 28},
 		{name: "round budget up", rtt: 1500*time.Microsecond + time.Nanosecond, wantMS: 29},
 		{name: "custom floor", rtt: 1500 * time.Microsecond, floorMS: 40, wantMS: 43},
-		{name: "cap from floor", floorMS: MaxDowntimeMS, wantMS: MaxDowntimeMS},
-		{name: "cap from rtt", rtt: time.Minute, floorMS: 25, wantMS: MaxDowntimeMS},
+		{name: "cap from floor", floorMS: migcontract.MaxDowntimeMS, wantMS: migcontract.MaxDowntimeMS},
+		{name: "cap from rtt", rtt: time.Minute, floorMS: 25, wantMS: migcontract.MaxDowntimeMS},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			origMeasureRTT := measureRTTFunc

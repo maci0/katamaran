@@ -66,7 +66,7 @@ also needs `CGO_ENABLED=1` + a C compiler (`-race`).
   except CRD-group kinds (`katamaran.io`, `monitoring.coreos.com`,
   CRD kind, kind configs); CRDs use `TestCRDsAreWellFormed`.
 - Migration timeouts/buffers are named constants, never literals. One
-  budget: `migration.JobActiveDeadline` (4h) = controller `StatusTimeout`
+  budget: `migcontract.JobActiveDeadline` (4h) = controller `StatusTimeout`
   (`reconciler.go`, set from it) = both Jobs' `activeDeadlineSeconds`;
   must exceed `storageSyncTimeout` (2h) + `migrationTimeout` (1h) with
   startup/CNI headroom. Pinned by `TestJobDeadlineAgreesWithTemplates` +

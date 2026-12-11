@@ -267,7 +267,7 @@ fuzz-long:
 	go test ./internal/dashboard/ -fuzz=FuzzHandleStatus -fuzztime=30s
 	go test ./internal/sandboxpersist/ -fuzz=FuzzFindSandboxPersist -fuzztime=30s
 	go test ./cmd/katamaran-orchestrator/ -fuzz=FuzzReadRequest -fuzztime=30s
-	go test ./cmd/katamaran-mgr/ -fuzz=FuzzHandleAdmit -fuzztime=30s
+	go test ./internal/mgr/ -fuzz=FuzzHandleAdmit -fuzztime=30s
 	go test ./cmd/containerd-shim-katamaran-adopted-v2/ -fuzz=FuzzValidAdoptedSandboxID -fuzztime=30s
 	go test ./cmd/containerd-shim-katamaran-adopted-v2/ -fuzz=FuzzDecodeAdoptedSandboxID -fuzztime=30s
 
