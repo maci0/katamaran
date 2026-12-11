@@ -100,18 +100,30 @@ func NewServer() *Server {
 // migration-meta.json appears. The queue is capped at maxQueuedVMs;
 // when full, the oldest offer is dropped (same pattern as the QMP
 // client's bounded event buffer).
+//
+// A migration re-offered under the same ID (retry after a failed
+// GetBaseVM handoff, or the source re-running its offer) replaces its
+// queued entry in place instead of queueing a second copy: GetBaseVM
+// pops FIFO with no identity check, so a duplicate would let a stale
+// entry (dead QEMU pid, older hypervisor state) be handed out for the
+// same migration after the newer one was served.
 func (s *Server) OfferVM(state MigrationState) {
 	droppedID := ""
 	s.mu.Lock()
-	// A re-offer of a VM already queued is a duplicate delivery (watcher
-	// rescan after a lost stat), not a second VM: one migrated QEMU can
-	// be adopted once. Queueing it twice would hand the same QEMUPid to
-	// two shims.
+	// A re-offer of a VM already queued (watcher rescan after a lost
+	// stat, or a reused sandbox path republished with new content) is
+	// not a second VM: one migrated QEMU can be adopted once. Replace
+	// its queued entry in place instead of queueing a second copy that
+	// would hand the same VM to two shims; an identical re-offer
+	// replaces with the same content.
 	if state.ID != "" {
-		for _, q := range s.queue {
-			if q.ID == state.ID {
+		for i := range s.queue {
+			if s.queue[i].ID == state.ID {
+				s.queue[i] = state
+				depth := len(s.queue)
 				s.mu.Unlock()
-				slog.Info("Duplicate VM offer ignored", "id", state.ID, "qemu_pid", state.QEMUPid)
+				fOffered.Add(1)
+				slog.Info("VM offered to factory", "id", state.ID, "qemu_pid", state.QEMUPid, "queue_depth", depth)
 				return
 			}
 		}

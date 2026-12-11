@@ -889,12 +889,17 @@ func (r *Reconciler) recover(ctx context.Context, key types.NamespacedName, obj 
 			}
 			return
 		}
-		// Watch-cache read: this loop re-lists every PollInterval for the
-		// full recovery budget (up to 4h). Terminal Job conditions land in
-		// the watch cache within moments of etcd; on a 5s polling loop the
-		// staleness is invisible, while quorum reads would sustain one etcd
-		// round-trip per tick per recovering migration (same rationale as
-		// native.poll's cacheRead).
+		// Watch-cache read while migrations are live: this loop re-lists
+		// every PollInterval for the full recovery budget (up to 4h).
+		// Terminal Job conditions land in the watch cache within moments
+		// of etcd; on a 5s polling loop a tick of staleness is invisible,
+		// while quorum reads would sustain one etcd round-trip per tick
+		// per recovering migration (same rationale as native.poll's
+		// cacheRead). The terminal branches below are the exception: they
+		// patch CR status Failed/Succeeded and run post-success side
+		// effects, so each one revalidates under a fresh (quorum) List
+		// before acting (see freshJobs below). A stale empty list must
+		// never be the sole evidence for "jobs disappeared".
 		jobs, err := r.Kube.BatchV1().Jobs(orchestrator.DefaultJobNamespace).List(jobCtx, metav1.ListOptions{
 			LabelSelector:   selector,
 			ResourceVersion: "0",
@@ -907,17 +912,55 @@ func (r *Reconciler) recover(ctx context.Context, key types.NamespacedName, obj 
 			continue
 		}
 		listJobErrs = 0
-		var src, dest *batchv1.Job
-		for i := range jobs.Items {
-			j := &jobs.Items[i]
-			switch j.Labels["app.kubernetes.io/component"] {
-			case "source":
-				src = j
-			case "dest":
-				dest = j
+		// Terminal decisions revalidate fresh: the watch-cache list above
+		// is only a cheap per-tick probe. Before patching CR status
+		// Failed/Succeeded or running post-success side effects, confirm
+		// the condition under a quorum read, so a stale cache entry
+		// cannot kill a healthy migration or adopt a VM whose dest Job
+		// has not actually completed. Non-terminal ticks keep the cheap
+		// read, so the quorum cost is paid once per recovery, not per tick.
+		freshJobs := func() (*batchv1.JobList, error) {
+			return r.Kube.BatchV1().Jobs(orchestrator.DefaultJobNamespace).List(jobCtx, metav1.ListOptions{
+				LabelSelector: selector,
+			})
+		}
+		classify := func(list *batchv1.JobList) (src, dest *batchv1.Job) {
+			for i := range list.Items {
+				j := &list.Items[i]
+				switch j.Labels["app.kubernetes.io/component"] {
+				case "source":
+					src = j
+				case "dest":
+					dest = j
+				}
 			}
+			return src, dest
+		}
+		src, dest := classify(jobs)
+		freshSrcDest := func() (freshSrc, freshDest *batchv1.Job, ok bool) {
+			list, ferr := freshJobs()
+			if ferr != nil {
+				slog.Warn("recover: fresh revalidation of jobs failed; will retry next tick", "migration", key.String(), "migration_id", id, "error", ferr)
+				return nil, nil, false
+			}
+			fSrc, fDest := classify(list)
+			return fSrc, fDest, true
 		}
 		if dest != nil {
+			if cond := orchestrator.TerminalJobCondition(dest); cond != "" {
+				// Revalidate before acting on a terminal condition (see
+				// freshJobs): a vanished or un-terminal fresh view means
+				// the watch-cache entry was stale, so retry next tick
+				// instead of patching terminal status from it.
+				fSrc, fDest, ok := freshSrcDest()
+				if !ok {
+					continue
+				}
+				if fDest == nil || orchestrator.TerminalJobCondition(fDest) != cond {
+					continue
+				}
+				src, dest = fSrc, fDest
+			}
 			if cond := orchestrator.TerminalJobCondition(dest); cond == batchv1.JobComplete {
 				slog.Info("Recovery completed from destination job", "migration", key.String(), "migration_id", id, "dest_job", dest.Name)
 				r.patchStatusTerminal(jobCtx, key, id, string(orchestrator.PhaseSucceeded), "recovered: dest job complete", "")
@@ -940,12 +983,25 @@ func (r *Reconciler) recover(ctx context.Context, key types.NamespacedName, obj 
 				return
 			}
 		}
+		// Revalidate a Failed source terminal the same way (see above);
+		// a fresh live source means the cache was stale, so fall through
+		// to the Resume branch on the fresh view instead of failing.
 		if dest == nil && src != nil && orchestrator.TerminalJobCondition(src) == batchv1.JobFailed {
-			detail, attrs := jobFailureDetails(src)
-			attrs = append([]any{"migration", key.String(), "migration_id", id, "source_job", src.Name}, attrs...)
-			slog.Error("Recovery failed from source job before destination started", attrs...)
-			r.patchStatusTerminal(jobCtx, key, id, string(orchestrator.PhaseFailed), "recovered: source job failed before dest started", detail)
-			return
+			fSrc, fDest, ok := freshSrcDest()
+			if !ok {
+				continue
+			}
+			stale := fDest != nil || fSrc == nil || orchestrator.TerminalJobCondition(fSrc) != batchv1.JobFailed
+			if stale {
+				src, dest = fSrc, fDest
+			} else {
+				src = fSrc
+				detail, attrs := jobFailureDetails(src)
+				attrs = append([]any{"migration", key.String(), "migration_id", id, "source_job", src.Name}, attrs...)
+				slog.Error("Recovery failed from source job before destination started", attrs...)
+				r.patchStatusTerminal(jobCtx, key, id, string(orchestrator.PhaseFailed), "recovered: source job failed before dest started", detail)
+				return
+			}
 		}
 		// Source still running but dest never got created: the orchestrator
 		// staging goroutine died with the previous controller leader. Re-attempt
@@ -986,6 +1042,17 @@ func (r *Reconciler) recover(ctx context.Context, key types.NamespacedName, obj 
 			}
 		}
 		if dest == nil && src == nil {
+			// An empty watch-cache list is not proof the Jobs are gone:
+			// confirm under a fresh read before declaring the migration
+			// failed, otherwise a cache blip kills a healthy migration.
+			fSrc, fDest, ok := freshSrcDest()
+			if !ok {
+				continue
+			}
+			if fSrc != nil || fDest != nil {
+				src, dest = fSrc, fDest
+				continue
+			}
 			slog.Error("Recovery failed: source and destination jobs disappeared", "migration", key.String(), "migration_id", id)
 			r.patchStatusTerminal(jobCtx, key, id, string(orchestrator.PhaseFailed), "recovered: source/dest jobs disappeared", "")
 			return

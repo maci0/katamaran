@@ -68,9 +68,13 @@ func stampSourcePod(job *batchv1.Job, req Request) {
 // (and, in the dest-first branches, wedging the caller into Fatal even
 // though a migration for this pod is running fine) or, worse, proceeding
 // to create the second Job and running a duplicate storage sync over the
-// same live VM. Re-listing uses a fresh read (ResourceVersion "0" in
-// inflightForSourcePod) so a create that just succeeded server-side but
-// lagged the watch cache is still found.
+// same live VM. The guard List and the re-list after a collision are both
+// fresh (quorum) reads: a watch-cache read that misses the winner would let
+// a duplicate through on the first pass, and a duplicate that is already a
+// different-ID Job name would never collide in Create to trigger the
+// re-list. This is a once-per-migration cold-path guard, not a poll loop,
+// so the etcd cost the watch-cache reads elsewhere avoid is immaterial
+// here.
 func (n *native) createUnlessInFlight(ctx context.Context, req Request, job *batchv1.Job) (MigrationID, error) {
 	n.dedupMu.Lock()
 	defer n.dedupMu.Unlock()
@@ -159,6 +163,10 @@ func (n *native) inflightForSourcePod(ctx context.Context, req Request) (Migrati
 	// Pod mode matches on the pod pair; legacy mode matches on the VM
 	// digest alone (a legacy Job never carries pod labels and a pod-mode
 	// Job never carries the digest, so the two selectors cannot cross).
+	// Fresh (quorum) read, deliberately not ResourceVersion "0": this List
+	// is the cross-process duplicate guard. A watch-cache miss of a
+	// just-created winner Job would admit a second migration against the
+	// same live VM. See createUnlessInFlight.
 	var selector string
 	if qmpDigest != "" {
 		selector = SourceQMPLabel + "=" + qmpDigest
@@ -166,8 +174,7 @@ func (n *native) inflightForSourcePod(ctx context.Context, req Request) (Migrati
 		selector = SourcePodLabel + "=" + podName + "," + SourcePodNamespaceLabel + "=" + podNamespace
 	}
 	jobs, err := n.client.BatchV1().Jobs(n.namespace).List(ctx, metav1.ListOptions{
-		LabelSelector:   selector,
-		ResourceVersion: "0",
+		LabelSelector: selector,
 	})
 	if err != nil {
 		// A guard that cannot read the cluster must not silently hand out a
