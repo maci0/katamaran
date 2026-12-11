@@ -621,7 +621,7 @@ func (n *native) Resume(ctx context.Context, id MigrationID, req Request) (bool,
 }
 
 func (n *native) Stop(ctx context.Context, id MigrationID) error {
-	if id == "" {
+	if !wellFormedID(id) {
 		return ErrUnknownID
 	}
 	n.mu.Lock()

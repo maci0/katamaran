@@ -32,6 +32,7 @@ import (
 
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/util/validation"
 )
 
 // Orchestrator runs a single live migration to completion.
@@ -128,10 +129,17 @@ const SourcePodLabel = "katamaran.io/source-pod"
 // the running migration of "web" in another.
 const SourcePodNamespaceLabel = "katamaran.io/source-pod-namespace"
 
-// maxLabelValueLen is the Kubernetes limit for a label value. Pod names
-// may be longer, so a source pod whose name does not fit is simply left
-// unlabeled and gets no duplicate-submission protection.
-const maxLabelValueLen = 63
+// labelValueOrEmpty returns v when it is a valid Kubernetes label value.
+// Length alone is not enough: a pod name is a DNS subdomain, so a name
+// like "-vm-a" or "vm-a." fits the 63-byte budget yet is rejected as a
+// label value (it must start and end alphanumeric), which would make the
+// apiserver refuse the Job create and the dedup selector unparseable.
+func labelValueOrEmpty(v string) string {
+	if len(validation.IsValidLabelValue(v)) > 0 {
+		return ""
+	}
+	return v
+}
 
 // sourcePodLabelValue returns the SourcePodLabel value for req, or "" when
 // the request has no source pod or its name is not a valid label value.
@@ -141,25 +149,17 @@ func sourcePodLabelValue(req Request) string {
 	}
 	// NFC-canonicalize: duplicate-submission lookup compares label bytes
 	// against apiserver (NFC) values; an NFD spelling must not miss.
-	name := norm.NFC.String(req.SourcePod.Name)
-	if name == "" || len(name) > maxLabelValueLen {
-		return ""
-	}
-	return name
+	return labelValueOrEmpty(norm.NFC.String(req.SourcePod.Name))
 }
 
 // sourcePodNamespaceLabelValue returns the SourcePodNamespaceLabel value for
-// req, or "" when the request has no source pod or no namespace. A namespace
-// is always a DNS-1123 label, so any non-empty value fits a label.
+// req, or "" when the request has no source pod, no namespace, or the
+// namespace is not a valid label value.
 func sourcePodNamespaceLabelValue(req Request) string {
 	if req.SourcePod == nil {
 		return ""
 	}
-	ns := norm.NFC.String(req.SourcePod.Namespace)
-	if ns == "" || len(ns) > maxLabelValueLen {
-		return ""
-	}
-	return ns
+	return labelValueOrEmpty(norm.NFC.String(req.SourcePod.Namespace))
 }
 
 // DrainInBackground consumes ch until it closes. Callers that abandon a
