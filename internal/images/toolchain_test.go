@@ -50,8 +50,14 @@ func TestBuilderPinsMicroarchAndWorkspace(t *testing.T) {
 					t.Errorf("%s: go mod download step must pin %s (mirrors Makefile build-%%): %s", name, pin, strings.TrimSpace(line))
 				}
 			}
-			if strings.Contains(line, "go mod download") && !strings.Contains(line, "download -mod=") {
-				t.Errorf("%s: go mod download step must pin -mod=readonly so a go.mod/go.sum mismatch fails instead of editing (mirrors Makefile build-%%): %s", name, strings.TrimSpace(line))
+			// `go mod download` has no -mod flag (it exits "flag provided but
+			// not defined"); the go.mod/go.sum mismatch check lives on the
+			// build step, which must pin -mod=readonly.
+			if strings.Contains(line, "go mod download") && strings.Contains(line, "-mod=") {
+				t.Errorf("%s: go mod download takes no -mod flag; pin -mod=readonly on go build instead: %s", name, strings.TrimSpace(line))
+			}
+			if strings.Contains(line, "go build") && !strings.Contains(line, "-mod=readonly") {
+				t.Errorf("%s: go build must pin -mod=readonly so a go.mod/go.sum mismatch fails instead of editing (mirrors Makefile build-%%): %s", name, strings.TrimSpace(line))
 			}
 			// The download step fetches over the network (unlike the
 			// GOPROXY=off build step): pin the proxy/sumdb literals and
