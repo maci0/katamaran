@@ -193,7 +193,7 @@ func stopGRPCServer(srv gracefulStopper, timeout time.Duration) {
 	select {
 	case <-done:
 	case <-timer.C:
-		slog.Warn("gRPC graceful stop timed out; forcing stop", "timeout", timeout)
+		slog.Warn("gRPC graceful stop timed out; forcing stop", "timeout_ms", logging.DurationMS(timeout))
 		srv.Stop()
 	}
 }
@@ -482,11 +482,12 @@ func main() {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				offered, served, dropped, emptyQueue, configMisses, scanErrors, scanPanics, panics, factoryErrors := factory.CountersSnapshot()
+				offered, served, dropped, expired, emptyQueue, configMisses, scanErrors, scanPanics, panics, factoryErrors := factory.CountersSnapshot()
 				slog.Info("katamaran-factory counters",
 					"vm_offered", offered,
 					"vm_served", served,
 					"vm_dropped", dropped,
+					"vm_expired", expired,
 					"vm_empty_queue", emptyQueue,
 					"vmconfig_unavailable", configMisses,
 					"watch_scan_errors", scanErrors,
@@ -523,11 +524,12 @@ func main() {
 	// its adoption counters reach an operator. Without them the expvar
 	// counters die with the process and a factory that dropped every offer
 	// or went blind to scan errors looks identical to a healthy idle one.
-	offered, served, dropped, emptyQueue, configMisses, scanErrors, scanPanics, panics, factoryErrors := factory.CountersSnapshot()
+	offered, served, dropped, expired, emptyQueue, configMisses, scanErrors, scanPanics, panics, factoryErrors := factory.CountersSnapshot()
 	slog.Info("katamaran-factory shut down",
 		"vm_offered", offered,
 		"vm_served", served,
 		"vm_dropped", dropped,
+		"vm_expired", expired,
 		"vm_empty_queue", emptyQueue,
 		"vmconfig_unavailable", configMisses,
 		"watch_scan_errors", scanErrors,

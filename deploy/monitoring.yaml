@@ -270,7 +270,7 @@ spec:
     # /metrics endpoint (node-local Unix-socket gRPC daemon), so
     # factory_errors_total in its periodic "katamaran-factory counters"
     # log line is the emitted series. The field is the aggregate of
-    # watcher scan errors, watcher scan panics, and queue-full drops
+    # watcher scan errors, watcher scan panics, and queue-full/TTL-expiry drops
     # (see internal/factory/server.go); a sustained advance means the
     # factory on that node is blind to migration-meta.json files or is
     # dropping migrated VMs before adoption. Point a log-based rule
@@ -285,5 +285,5 @@ spec:
         component: factory
       annotations:
         summary: "katamaran-factory error counter advancing (watcher blind or queue dropping)"
-        description: "factory_errors_total (katamaran-factory counters log line, aggregate of watcher scan errors/panics, queue-full VM drops, and panics_total handler/poller recoveries) advanced repeatedly. Check the
+        description: "factory_errors_total (katamaran-factory counters log line, aggregate of watcher scan errors/panics, queue-full VM drops, TTL-expired VM offers, and panics_total handler/poller recoveries) advanced repeatedly. Check the
           factory pod logs on the node: a blind watcher never offers migrated VMs, and queue-full drops shrink the adoptable set. Pivot by migration_id in the factory log."

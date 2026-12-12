@@ -7,6 +7,7 @@ import (
 	"runtime/debug"
 	"time"
 
+	"github.com/maci0/katamaran/internal/logging"
 	"github.com/maci0/katamaran/internal/sandboxpersist"
 )
 
@@ -33,7 +34,7 @@ func LoadVMConfigFromNode(ctx context.Context, srv *Server, sbsDir string) {
 		return
 	}
 
-	slog.Info("VMConfig not yet available; starting background poller", "sandbox_dir", sbsDir, "interval", defaultPollInterval.String())
+	slog.Info("VMConfig not yet available; starting background poller", "sandbox_dir", sbsDir, "interval_ms", logging.DurationMS(defaultPollInterval))
 	go func() {
 		ticker := time.NewTicker(defaultPollInterval)
 		defer ticker.Stop()

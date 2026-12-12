@@ -548,7 +548,7 @@ func RunSource(ctx context.Context, cfg SourceConfig) error {
 			if delay <= 0 {
 				delay = postMigrationTunnelDelay
 			}
-			slog.Info("Waiting for CNI convergence", "delay", delay)
+			slog.Info("Waiting for CNI convergence", "delay_ms", logging.DurationMS(delay))
 			timer := time.NewTimer(delay)
 			select {
 			case <-ctx.Done():
@@ -1062,11 +1062,11 @@ func waitForMigrationComplete(ctx context.Context, client *qmp.Client, out io.Wr
 			}
 			if migrationNow().Sub(firstStallAt) > postActiveStallGrace {
 				slog.Info("Source QMP stalled past grace window; assuming completed (kata-shim teardown)",
-					"last_status", prevStatus, "stall", migrationNow().Sub(firstStallAt).Round(time.Millisecond))
+					"last_status", prevStatus, "stall_ms", logging.DurationMS(migrationNow().Sub(firstStallAt)))
 				return qmp.MigrateInfo{}, nil
 			}
 			slog.Warn("query-migrate stalled (will retry; assume completed if grace exceeded)",
-				"error", err, "last_status", prevStatus, "stall", migrationNow().Sub(firstStallAt).Round(time.Millisecond))
+				"error", err, "last_status", prevStatus, "stall_ms", logging.DurationMS(migrationNow().Sub(firstStallAt)))
 		} else {
 			firstStallAt = time.Time{} // reset on any successful query
 			if migrationProgressChanged(prevStatus, lastLoggedRemaining, info) {

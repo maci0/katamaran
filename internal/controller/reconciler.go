@@ -927,7 +927,7 @@ func (r *Reconciler) handleMigrationOutcome(key types.NamespacedName, req orches
 		adoptName := "adopted-" + idPrefix
 		// Wait for the factory to load VMConfig from the migration
 		// state or a sandbox persist.json before creating the pod.
-		slog.Info("Waiting for factory VMConfig before adoption", "migration", key.String(), "migration_id", id, "delay", adoptionVMConfigDelay.String())
+		slog.Info("Waiting for factory VMConfig before adoption", "migration", key.String(), "migration_id", id, "delay_ms", logging.DurationMS(adoptionVMConfigDelay))
 		timer := time.NewTimer(adoptionVMConfigDelay)
 		select {
 		case <-adoptCtx.Done():
@@ -1042,7 +1042,7 @@ func (r *Reconciler) recover(ctx context.Context, key types.NamespacedName, obj 
 		}
 		if jobCtx.Err() != nil {
 			if jobCtx.Err() == context.DeadlineExceeded && ctx.Err() == nil {
-				slog.Error("Recovery timed out waiting for jobs", "migration", key.String(), "migration_id", id, "timeout", r.StatusTimeout)
+				slog.Error("Recovery timed out waiting for jobs", "migration", key.String(), "migration_id", id, "timeout_ms", logging.DurationMS(r.StatusTimeout))
 				patchCtx, patchCancel := context.WithTimeout(ctx, statusPatchTimeout)
 				defer patchCancel()
 				r.patchStatusTerminal(patchCtx, key, id, string(orchestrator.PhaseFailed), "recovery timed out waiting for jobs", "")

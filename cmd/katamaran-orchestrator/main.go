@@ -241,7 +241,7 @@ func main() {
 		case <-drained:
 		case <-timer.C:
 			slog.Warn("Status stream did not close after signal; exiting and leaving migration Jobs to their natural end",
-				"migration_id", string(id), "grace", signalExitGrace)
+				"migration_id", string(id), "grace_ms", logging.DurationMS(signalExitGrace))
 			exitCLI(130)
 		}
 	}()

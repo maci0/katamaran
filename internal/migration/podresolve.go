@@ -26,6 +26,7 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 
+	"github.com/maci0/katamaran/internal/logging"
 	"github.com/maci0/katamaran/internal/migcontract"
 )
 
@@ -674,7 +675,7 @@ func LookupPodIP(ctx context.Context, ns, name string) (string, error) {
 		}
 		// Empty IP: sleep before the next attempt unless this was the last.
 		if i < len(lookupBackoffs) {
-			slog.Debug("Pod has no IP yet; will retry", "pod", ns+"/"+name, "attempt", i+1, "backoff", lookupBackoffs[i])
+			slog.Debug("Pod has no IP yet; will retry", "pod", ns+"/"+name, "attempt", i+1, "backoff_ms", logging.DurationMS(lookupBackoffs[i]))
 			timer := time.NewTimer(lookupBackoffs[i])
 			select {
 			case <-ctx.Done():

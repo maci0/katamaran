@@ -72,11 +72,11 @@ func TestRecoverUnaryInterceptor_PanicCounted(t *testing.T) {
 	// Not parallel: asserts on process-global panic counter deltas, and
 	// TestRecoverUnaryInterceptor_PanicBecomesInternal (parallel) also
 	// records a panic — running concurrently would double the delta.
-	_, _, _, _, _, _, _, panicsBefore, aggBefore := factory.CountersSnapshot()
+	_, _, _, _, _, _, _, _, panicsBefore, aggBefore := factory.CountersSnapshot()
 	info := &grpc.UnaryServerInfo{FullMethod: "/cachepb.CacheService/GetBaseVM"}
 	_, _ = recoverUnaryInterceptor(context.Background(), &emptypb.Empty{}, info,
 		func(context.Context, any) (any, error) { panic("synthetic handler panic") })
-	_, _, _, _, _, _, _, panics, agg := factory.CountersSnapshot()
+	_, _, _, _, _, _, _, _, panics, agg := factory.CountersSnapshot()
 	if panics-panicsBefore != 1 || agg-aggBefore != 1 {
 		t.Fatalf("panics delta %d agg delta %d, want 1/1", panics-panicsBefore, agg-aggBefore)
 	}

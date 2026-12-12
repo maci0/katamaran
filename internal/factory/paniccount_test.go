@@ -19,7 +19,7 @@ func TestRecordPanicMirrorsIntoAggregate(t *testing.T) {
 	}
 	// Snapshot order is load-bearing for cmd/katamaran-factory's log
 	// fields: panics sits between scanPanics and the aggregate.
-	_, _, _, _, _, _, _, panics, agg := CountersSnapshot()
+	_, _, _, _, _, _, _, _, panics, agg := CountersSnapshot()
 	if panics != fPanics.Value() || agg != factoryErrorsTotal.Value() {
 		t.Fatalf("snapshot panics=%d agg=%d, want %d/%d", panics, agg, fPanics.Value(), factoryErrorsTotal.Value())
 	}

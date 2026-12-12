@@ -822,7 +822,7 @@ Key series for incident response:
 - `katamaran_migrations_inflight` — dispatch/recover goroutines currently running; capped by the 32-slot worker pool, so it stays below the count of non-terminal Migration CRs when the pool is saturated.
 - `katamaran_migrations_watch_lost_total`, `katamaran_migrations_terminal_status_patch_exhausted_total`, `katamaran_migrations_worker_panics_total` — blind-spot counters: the watch closed without a terminal phase, a terminal status patch exhausted its retries (the CR stays non-terminal), or a worker goroutine panicked and was recovered.
 
-Logs are structured (`slog`): set `--log-format json` on the long-running binaries to emit one JSON object per line with `@timestamp`, `log.level`, `message`, and `component` fields, plus `migration_id` correlation on the migration path. Text mode carries the same field names. The katamaran-factory daemon has no metrics endpoint; it logs its `katamaran_factory_vm_*` counters (offered/served/dropped, empty-queue fallbacks, unavailable VMConfig) plus watcher scan errors/panics every five minutes and again at shutdown.
+Logs are structured (`slog`): set `--log-format json` on the long-running binaries to emit one JSON object per line with `@timestamp`, `log.level`, `message`, and `component` fields, plus `migration_id` correlation on the migration path. Text mode carries the same field names. The katamaran-factory daemon has no metrics endpoint; it logs its `katamaran_factory_vm_*` counters (offered/served/dropped/expired, empty-queue fallbacks, unavailable VMConfig) plus watcher scan errors/panics every five minutes and again at shutdown.
 
 ### Using the Dashboard
 

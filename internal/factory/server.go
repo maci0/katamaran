@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/maci0/katamaran/internal/factory/cachepb"
+	"github.com/maci0/katamaran/internal/logging"
 	"github.com/maci0/katamaran/internal/migrationmeta"
 	"golang.org/x/text/unicode/norm"
 	"google.golang.org/grpc/codes"
@@ -100,20 +101,25 @@ func (s *Server) expiryLocked(now time.Time) []MigrationState {
 // paged nobody until a human read the node logs. Every other counter's
 // Add site mirrors here, so one PrometheusRule alert on this series
 // (monitoring.yaml, emitted via the factory's periodic counters line as
-// factory_errors_total) covers scan errors, scan panics, queue-full
-// drops, and recovered handler/poller panics (RecordPanic) — the failure
-// modes, not the healthy offered/served flow.
+// factory_errors_total) covers scan errors, scan panics, queue-full and
+// TTL-expiry drops, and recovered handler/poller panics (RecordPanic) —
+// the failure modes, not the healthy offered/served flow.
 var (
-	// factoryErrorsTotal mirrors fScanErrors+fScanPanics+fDropped+fPanics: see
+	// factoryErrorsTotal mirrors fScanErrors+fScanPanics+fDropped+fExpired+fPanics: see
 	// the block comment above.
 	factoryErrorsTotal = expvar.NewInt("katamaran_factory_errors_total")
 	fOffered           = expvar.NewInt("katamaran_factory_vm_offered_total")
 	fServed            = expvar.NewInt("katamaran_factory_vm_served_total")
 	fDropped           = expvar.NewInt("katamaran_factory_vm_dropped_total")
-	fEmptyQueue        = expvar.NewInt("katamaran_factory_vm_empty_queue_total")
-	fConfigMisses      = expvar.NewInt("katamaran_factory_vmconfig_unavailable_total")
-	fScanErrors        = expvar.NewInt("katamaran_factory_watch_scan_errors_total")
-	fScanPanics        = expvar.NewInt("katamaran_factory_watch_scan_panics_total")
+	// fExpired counts queue entries dropped by TTL expiry in logExpired.
+	// Those Warn lines existed but counted nothing, so the periodic line
+	// could not distinguish "queue never drains (vm_cache off)" from
+	// "offers expire before any shim adopts" and the alert never fired.
+	fExpired      = expvar.NewInt("katamaran_factory_vm_expired_total")
+	fEmptyQueue   = expvar.NewInt("katamaran_factory_vm_empty_queue_total")
+	fConfigMisses = expvar.NewInt("katamaran_factory_vmconfig_unavailable_total")
+	fScanErrors   = expvar.NewInt("katamaran_factory_watch_scan_errors_total")
+	fScanPanics   = expvar.NewInt("katamaran_factory_watch_scan_panics_total")
 	// fPanics counts recovered panics outside the watcher scan (the gRPC
 	// handler interceptor in cmd/katamaran-factory and the VMConfig poller
 	// in nodeconfig.go). Those sites logged at Error but counted nothing, so
@@ -139,8 +145,8 @@ func RecordPanic() {
 // scan/handler failures with the watcher logs. panics counts RecordPanic
 // recoveries outside the watcher scan (handler interceptor, VMConfig
 // poller); scanPanics is the watcher-only subset.
-func CountersSnapshot() (offered, served, dropped, emptyQueue, configMisses, scanErrors, scanPanics, panics, errors int64) {
-	return fOffered.Value(), fServed.Value(), fDropped.Value(),
+func CountersSnapshot() (offered, served, dropped, expired, emptyQueue, configMisses, scanErrors, scanPanics, panics, errors int64) {
+	return fOffered.Value(), fServed.Value(), fDropped.Value(), fExpired.Value(),
 		fEmptyQueue.Value(), fConfigMisses.Value(), fScanErrors.Value(), fScanPanics.Value(), fPanics.Value(), factoryErrorsTotal.Value()
 }
 
@@ -342,7 +348,9 @@ func (s *Server) RetractVM(byID, byPath string) []string {
 // without s.mu held so a slow log consumer cannot stall handlers.
 func (s *Server) logExpired(dropped []MigrationState) {
 	for _, st := range dropped {
-		slog.Warn("Factory VM queue entry expired before adoption", "sandbox_id", st.ID, "migration_id", st.MigrationID, "ttl", queuedVMTTL.String())
+		fExpired.Add(1)
+		factoryErrorsTotal.Add(1)
+		slog.Warn("Factory VM queue entry expired before adoption", "sandbox_id", st.ID, "migration_id", st.MigrationID, "ttl_ms", logging.DurationMS(queuedVMTTL))
 	}
 }
 

@@ -13,6 +13,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/maci0/katamaran/internal/logging"
+
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -1007,12 +1009,12 @@ func (n *native) poll(ctx context.Context, id MigrationID, run *nativeRun) {
 			if srcCond, ok := LatestTerminalJobCondition(srcJob); ok && srcCond.Type == batchv1.JobFailed {
 				if sourceFailedAt.IsZero() {
 					sourceFailedAt = n.clockOrReal()
-					attrs := []any{"migration_id", id, "source_job", run.srcJob, "dest_job", run.destJob, "grace", sourceFailGrace}
+					attrs := []any{"migration_id", id, "source_job", run.srcJob, "dest_job", run.destJob, "grace_ms", logging.DurationMS(sourceFailGrace)}
 					attrs = append(attrs, jobConditionAttrs(srcCond)...)
 					slog.Warn("Migration source job failed; waiting for destination grace window", attrs...)
 				}
 				if n.clockOrReal().Sub(sourceFailedAt) > sourceFailGrace {
-					attrs := []any{"migration_id", id, "source_job", run.srcJob, "dest_job", run.destJob, "grace", sourceFailGrace}
+					attrs := []any{"migration_id", id, "source_job", run.srcJob, "dest_job", run.destJob, "grace_ms", logging.DurationMS(sourceFailGrace)}
 					attrs = append(attrs, jobConditionAttrs(srcCond)...)
 					slog.Error("Migration source job failed and destination did not complete", attrs...)
 					run.send(StatusUpdate{ID: id, Phase: PhaseFailed, When: n.clockOrReal(), Error: jobFailedError("source job failed and dest did not complete within grace window", srcCond)})
