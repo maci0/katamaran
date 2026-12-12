@@ -244,6 +244,37 @@ func TestAdoptedTaskServiceWaitCancelDropsChannel(t *testing.T) {
 	}
 }
 
+// TestAdoptedTaskServiceWatchExitExitsOnShutdown pins the shutdown arm:
+// a still-running adopted QEMU would otherwise keep the /proc poller
+// alive after Shutdown, leaking its goroutine for the shim's life.
+func TestAdoptedTaskServiceWatchExitExitsOnShutdown(t *testing.T) {
+	t.Parallel()
+
+	svc := newAdoptedTaskService(func(string, ...any) {})
+	svc.mu.Lock()
+	svc.qemuPid = os.Getpid() // alive: poller would run forever without the arm
+	svc.mu.Unlock()
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		svc.watchExit()
+	}()
+	if _, err := svc.Shutdown(context.Background(), &taskAPI.ShutdownRequest{}); err != nil {
+		t.Fatalf("Shutdown: %v", err)
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("watchExit did not exit after Shutdown with QEMU still running")
+	}
+	svc.mu.Lock()
+	if svc.exited {
+		t.Fatal("watchExit recorded an exit on the shutdown path; QEMU is still running")
+	}
+	svc.mu.Unlock()
+}
+
 // waitForWaiters blocks until the service has registered at least n waiters.
 func waitForWaiters(t *testing.T, svc *adoptedTaskService, n int) {
 	t.Helper()

@@ -896,6 +896,15 @@ func (s *adoptedTaskService) watchExit() {
 	pid := s.qemuPid
 	s.mu.Unlock()
 	for {
+		// Shutdown closes shutdownCh: without this arm the poller leaks
+		// one goroutine for the life of a still-running adopted QEMU
+		// (Delete marks the task exited but does not kill QEMU), holding
+		// the service alive after runServer has returned.
+		select {
+		case <-s.shutdownCh:
+			return
+		default:
+		}
 		if !pidAlive(pid) {
 			s.mu.Lock()
 			// First terminal record wins: if Delete already recorded
@@ -916,7 +925,11 @@ func (s *adoptedTaskService) watchExit() {
 			}
 			return
 		}
-		time.Sleep(watchExitPollInterval)
+		select {
+		case <-s.shutdownCh:
+			return
+		case <-time.After(watchExitPollInterval):
+		}
 	}
 }
 
