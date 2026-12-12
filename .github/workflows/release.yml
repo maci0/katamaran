@@ -87,8 +87,10 @@ jobs:
             echo "CHANGELOG.md has no \"## [$version]\" section for tag $REF_NAME" >&2
             exit 1
           fi
-      - name: Verify go modules
-        run: GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=https://proxy.golang.org,direct GOSUMDB=sum.golang.org GOPRIVATE=off GOTOOLCHAIN=local go mod verify
+      - name: Download and verify go modules
+        run: |
+          GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=https://proxy.golang.org,direct GOSUMDB=sum.golang.org GOPRIVATE=off GOTOOLCHAIN=local go mod download
+          GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=https://proxy.golang.org,direct GOSUMDB=sum.golang.org GOPRIVATE=off GOTOOLCHAIN=local go mod verify
       - name: Record build toolchain
         run: |
           {

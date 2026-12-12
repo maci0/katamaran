@@ -301,6 +301,27 @@ func TestNodeSetupPrecedesTests(t *testing.T) {
 	}
 }
 
+// TestModuleDownloadPrecedesOfflineGo requires every job that runs an
+// offline (GOPROXY=off) Go make target to fetch modules first. setup-go's
+// cache misses whenever go.sum changes, and `go mod verify` only checks
+// modules already in the cache, so without the download vet/build fail
+// with "module lookup disabled by GOPROXY=off".
+func TestModuleDownloadPrecedesOfflineGo(t *testing.T) {
+	offlineRe := regexp.MustCompile(`make (-j\d+ )?(vet|test|fuzz|fuzz-long|repro-check|smoke)\b`)
+	for _, rel := range workflowFiles {
+		for job, chunk := range jobBlocks(readRepoFile(t, rel)) {
+			loc := offlineRe.FindStringIndex(chunk)
+			if loc == nil {
+				continue
+			}
+			downloadAt := strings.Index(chunk, "go mod download")
+			if downloadAt < 0 || downloadAt > loc[0] {
+				t.Errorf("%s job %q: %q runs without a preceding go mod download step", rel, job, chunk[loc[0]:loc[1]])
+			}
+		}
+	}
+}
+
 // TestShellcheckIsPinned requires the shellcheck job (CI) and the
 // release verify job to install the pinned, checksum-verified binary
 // instead of the runner's preinstalled one.

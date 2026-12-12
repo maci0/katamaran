@@ -21,7 +21,7 @@ func TestGoInvocationsPinFetchEnv(t *testing.T) {
 		body := readRepoFile(t, rel)
 		for _, line := range strings.Split(body, "\n") {
 			trimmed := strings.TrimSpace(line)
-			if !strings.Contains(trimmed, "go build") && !strings.Contains(trimmed, "go vet") && !strings.Contains(trimmed, "go mod verify") {
+			if !strings.Contains(trimmed, "go build") && !strings.Contains(trimmed, "go vet") && !strings.Contains(trimmed, "go mod verify") && !strings.Contains(trimmed, "go mod download") {
 				continue
 			}
 			if strings.Contains(trimmed, "GOFLAGS=") && strings.Contains(trimmed, "GOENV=off") && strings.Contains(trimmed, "GOTOOLCHAIN=local") && strings.Contains(trimmed, "GOPROXY=https://proxy.golang.org") && strings.Contains(trimmed, "GOSUMDB=sum.golang.org") && strings.Contains(trimmed, "GOPRIVATE=off") {
