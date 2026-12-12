@@ -68,6 +68,15 @@ export GOENV := off
 # inputs. GOOS is pinned empty (= host default) in build-%; there is no
 # cross-OS local build.
 export GOARCH ?= $(shell go env GOARCH)
+# Shipped microarchitecture levels, exported likewise: build-% re-pins the
+# same literals per-command, but vet/test/fuzz/smoke build without them, so
+# an ambient GOAMD64=v3/GOARM64=v9.0 (shell env or `go env -w`) otherwise
+# builds the gate's test binaries for the build machine's CPU while the
+# shipped binaries run GOAMD64=v1/GOARM64=v8.0. Pinning here makes every
+# go invocation inherit the shipped level; `make build-x GOARCH=arm64`
+# still selects the target arch (GOARM64 applies only to arm64 builds).
+export GOAMD64 := v1
+export GOARM64 := v8.0
 
 # SOURCE_DATE_EPOCH: commit time, else epoch 0 (same derivation the image
 # targets and CI/release use). Exported so every recipe inherits it, and

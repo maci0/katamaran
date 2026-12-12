@@ -114,6 +114,28 @@ var goPinRe = regexp.MustCompile(`(?m)^GO_PIN (?:\?=|:=) (\d+)\.(\d+)\.(\d+)`)
 // GOFIPS140=latest breaks the build or silently changes the shipped
 // binary's hash (all three verified locally); without the CI pin the
 // same host state could reach darwin/windows vet/build there.
+// TestMakefileExportsShipLevelMicroarch pins the instruction-set level the
+// gate's test and vet binaries are built for. build-% and every Dockerfile
+// builder pin GOAMD64=v1 GOARM64=v8.0 (the shipped level, so an ambient
+// GOAMD64=v3 cannot fault the binary on older CPUs), but the Makefile
+// previously exported only GOARCH: a hostile ambient GOAMD64=v3 (go env -w
+// or shell env) reached `make test`/`make vet` unpinned, so the gate,
+// benchmark and fuzz binaries were built and measured on the build
+// machine's level while shipped binaries run the baseline. Exporting the
+// pins here makes every recipe that builds (vet/test/fuzz/smoke) inherit
+// them; a recipe line may still re-pin the same literals explicitly.
+func TestMakefileExportsShipLevelMicroarch(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "Makefile"))
+	if err != nil {
+		t.Fatalf("read Makefile: %v", err)
+	}
+	for _, pin := range []string{"export GOAMD64 := v1", "export GOARM64 := v8.0"} {
+		if !strings.Contains(string(raw), pin) {
+			t.Errorf("Makefile: does not %q (shipped-level pin inherited by test/vet binaries)", pin)
+		}
+	}
+}
+
 func TestHostileGoEnvPinnedInMakefileAndCI(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "Makefile"))
 	if err != nil {

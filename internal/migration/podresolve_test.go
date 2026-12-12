@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -42,6 +43,28 @@ func (f *fakeProc) NetnsHasIP(_ context.Context, pid int, _ string) (bool, error
 		}
 	}
 	return f.hasIP[pid], nil
+}
+
+// countingProc wraps fakeProc and records NetnsHasIP calls per PID under a
+// mutex, so the concurrent-probe test can prove every sandbox is probed
+// exactly once. resolveSandbox fans the probes out to one goroutine per
+// sandbox (each writing its own probe slot); the returned match alone
+// cannot show a skipped or duplicated probe, so the count is the proof.
+type countingProc struct {
+	fakeProc
+
+	mu    sync.Mutex
+	calls map[int]int
+}
+
+func (c *countingProc) NetnsHasIP(ctx context.Context, pid int, ip string) (bool, error) {
+	c.mu.Lock()
+	if c.calls == nil {
+		c.calls = map[int]int{}
+	}
+	c.calls[pid]++
+	c.mu.Unlock()
+	return c.fakeProc.NetnsHasIP(ctx, pid, ip)
 }
 
 // makeSandboxRoot creates a temp directory with empty subdirectories named
@@ -128,6 +151,89 @@ func TestResolveSandboxByPodIP_AmbiguousMatch(t *testing.T) {
 	if !strings.Contains(err.Error(), "ambiguous") {
 		t.Errorf("error should mention 'ambiguous'; got: %v", err)
 	}
+}
+
+// TestResolveSandboxByPodIP_ConcurrentProbesEverySandboxOnce pins the
+// fork-join in resolveSandbox: NetnsHasIP runs on one goroutine per
+// sandbox, each writing its own probe slot. The match result alone
+// would also pass if a loop-bound fault probed the first sandbox twice
+// and skipped the matching one (or fell back to a serial scan), so this
+// counts calls per PID over batch sizes that include 1, an odd count,
+// and a count with no PID at all. A planted fault that starts probing
+// one sandbox late (skipping probes[0]) fails the count for that PID.
+func TestResolveSandboxByPodIP_ConcurrentProbesEverySandboxOnce(t *testing.T) {
+	t.Parallel()
+
+	for _, n := range []int{1, 2, 3, 7} {
+		t.Run("n="+itoa(n), func(t *testing.T) {
+			t.Parallel()
+			uuids := make([]string, n)
+			pids := make(map[string]int, n)
+			hasIP := make(map[int]bool, n)
+			pidOf := make(map[int]string, n)
+			// The match is the LAST sandbox, the one a truncated fan-out
+			// drops first.
+			for i := range n {
+				uuid := "sb-probe-" + itoa(i)
+				uuids[i] = uuid
+				pid := 5000 + i
+				pids[uuid] = pid
+				hasIP[pid] = i == n-1
+				pidOf[pid] = uuid
+			}
+			root := makeSandboxRoot(t, uuids...)
+			cp := &countingProc{fakeProc: fakeProc{pids: pids, hasIP: hasIP}}
+
+			got, err := resolveSandbox(context.Background(), root, cp, "10.0.0.9")
+			if err != nil {
+				t.Fatalf("resolveSandbox n=%d: %v", n, err)
+			}
+			if want := uuids[n-1]; got.Sandbox != want || got.PID != 5000+n-1 {
+				t.Fatalf("resolveSandbox n=%d = %+v, want %s pid %d", n, got, want, 5000+n-1)
+			}
+			cp.mu.Lock()
+			defer cp.mu.Unlock()
+			if len(cp.calls) != n {
+				t.Fatalf("n=%d: NetnsHasIP called for %d distinct pids %v, want %d", n, len(cp.calls), cp.calls, n)
+			}
+			for pid, c := range cp.calls {
+				if c != 1 {
+					t.Fatalf("n=%d: NetnsHasIP(%d) for %s called %d times, want exactly once", n, pid, pidOf[pid], c)
+				}
+			}
+		})
+	}
+
+	// A sandbox with no QEMU PID is skipped before the fan-out: it must
+	// never be probed, and the remaining probes still run exactly once.
+	t.Run("no-pid-sandbox-never-probed", func(t *testing.T) {
+		t.Parallel()
+		root := makeSandboxRoot(t, "sb-gone", "sb-a", "sb-b")
+		cp := &countingProc{fakeProc: fakeProc{
+			pids:  map[string]int{"sb-a": 6101, "sb-b": 6102},
+			hasIP: map[int]bool{6101: false, 6102: true},
+		}}
+		got, err := resolveSandbox(context.Background(), root, cp, "10.0.0.9")
+		if err != nil {
+			t.Fatalf("resolveSandbox: %v", err)
+		}
+		if got.Sandbox != "sb-b" {
+			t.Fatalf("Sandbox = %q, want sb-b", got.Sandbox)
+		}
+		cp.mu.Lock()
+		defer cp.mu.Unlock()
+		if cp.calls[6101] != 1 || cp.calls[6102] != 1 || len(cp.calls) != 2 {
+			t.Fatalf("calls = %v, want exactly one probe each for 6101 and 6102", cp.calls)
+		}
+	})
+}
+
+func itoa(i int) string {
+	// Small local label helper; avoids an import used only for subtest names.
+	if i < 10 {
+		return string(rune('0' + i))
+	}
+	return "many"
 }
 
 // writeFile is a small helper that writes content to path or fails the test.
