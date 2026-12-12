@@ -184,6 +184,13 @@ type Server struct {
 	// working).
 	clock func() time.Time
 
+	// pidSource supplies the factory PID Status reports to the shim.
+	// Production is os.Getpid (see NewServer); a replay substitutes a
+	// fixed PID so a scripted Status reply replays byte-identically
+	// instead of leaking the host process identity into the reply.
+	// Nil means os.Getpid (zero-value Servers keep working).
+	pidSource func() int64
+
 	// dequeueAttempts counts entries into the locked section of GetBaseVM.
 	// Tests use it to cancel a caller after it has passed the pre-lock
 	// context check and is blocked on s.mu; it is not part of the protocol.
@@ -194,9 +201,19 @@ type Server struct {
 // gRPC requests from Kata shims.
 func NewServer() *Server {
 	return &Server{
-		quit:  make(chan struct{}),
-		clock: time.Now,
+		quit:      make(chan struct{}),
+		clock:     time.Now,
+		pidSource: func() int64 { return int64(os.Getpid()) },
 	}
+}
+
+// pidOrReal returns the factory PID Status reports (os.Getpid unless a
+// replay script substituted pidSource). See the pidSource field.
+func (s *Server) pidOrReal() int64 {
+	if s.pidSource != nil {
+		return s.pidSource()
+	}
+	return int64(os.Getpid())
 }
 
 // clockOrReal returns the Server clock reading (time.Now unless a replay
@@ -525,7 +542,7 @@ func (s *Server) Status(ctx context.Context, _ *emptypb.Empty) (*cachepb.GrpcSta
 	s.mu.Unlock()
 	s.logExpired(dropped)
 	return &cachepb.GrpcStatus{
-		Pid:      int64(os.Getpid()),
+		Pid:      s.pidOrReal(),
 		Vmstatus: vms,
 	}, nil
 }

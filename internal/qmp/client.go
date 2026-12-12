@@ -173,7 +173,14 @@ func (c *Client) readLine() ([]byte, error) {
 func ioDeadlineAt(now time.Time, ctx context.Context, budget time.Duration) time.Time {
 	deadline := now.Add(budget)
 	if d, ok := ctx.Deadline(); ok {
-		if rem := time.Until(d); rem < budget {
+		// Remaining is measured from now, never time.Until(d): a
+		// scripted replay clock must decide the deadline alone, so the
+		// same script replays byte-identically instead of leaking the
+		// real remaining budget into a socket deadline anchored at the
+		// scripted reading. In production now is time.Now carrying the
+		// monotonic reading, so d.Sub(now) keeps the wall-step immunity
+		// time.Until gave (both readings carry monotonic).
+		if rem := d.Sub(now); rem < budget {
 			deadline = now.Add(rem)
 		}
 	}
