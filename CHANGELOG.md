@@ -12,6 +12,8 @@ workflow refuses to publish a tag that has no section below.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-12
+
 ### Added
 
 - Manifest hygiene: every shipped workload now carries the full recommended-label set (`app.kubernetes.io/name|version|component|part-of|managed-by`, version pinned to `buildinfo.Version`), the privileged NFS e2e fixture gains a `preStop` drain hook with a covering grace period and drops unused capabilities, and `internal/manifests` pins both floors so a dropped label or hook fails the gate.
@@ -1095,7 +1097,8 @@ through QMP, driven from a CRD or a web dashboard.
   `crypto/tls` and `crypto/x509` (GO-2026-4870 / GO-2026-4946 /
   GO-2026-4947).
 
-[Unreleased]: https://github.com/maci0/katamaran/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/maci0/katamaran/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/maci0/katamaran/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/maci0/katamaran/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/maci0/katamaran/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/maci0/katamaran/compare/v0.7.0...v0.8.0

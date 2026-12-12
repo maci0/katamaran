@@ -1,6 +1,6 @@
 # Roadmap
 
-Current release: **v0.9.0** (2026-11-13)
+Current release: **v0.10.0** (2026-12-12)
 
 ---
 

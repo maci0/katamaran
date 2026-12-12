@@ -15,8 +15,8 @@ current line only; there is no long-term support branch.
 
 | Version | Supported |
 |---|---|
-| 0.9.x (current) | yes |
-| 0.8.x and older | no |
+| 0.10.x (current) | yes |
+| 0.9.x and older | no |
 
 ## What counts as a security issue
 

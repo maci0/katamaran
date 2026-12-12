@@ -8,7 +8,7 @@ metadata:
   namespace: kube-system
   labels:
     app.kubernetes.io/name: katamaran
-    app.kubernetes.io/version: v0.9.0
+    app.kubernetes.io/version: v0.10.0
     app.kubernetes.io/component: dashboard
     app.kubernetes.io/part-of: katamaran
     app.kubernetes.io/managed-by: kubectl
@@ -20,7 +20,7 @@ metadata:
   namespace: kube-system
   labels:
     app.kubernetes.io/name: katamaran
-    app.kubernetes.io/version: v0.9.0
+    app.kubernetes.io/version: v0.10.0
     app.kubernetes.io/component: dashboard
     app.kubernetes.io/part-of: katamaran
     app.kubernetes.io/managed-by: kubectl
@@ -39,7 +39,7 @@ metadata:
   namespace: kube-system
   labels:
     app.kubernetes.io/name: katamaran
-    app.kubernetes.io/version: v0.9.0
+    app.kubernetes.io/version: v0.10.0
     app.kubernetes.io/component: dashboard
     app.kubernetes.io/part-of: katamaran
     app.kubernetes.io/managed-by: kubectl
@@ -58,7 +58,7 @@ metadata:
   name: katamaran-dashboard-cluster
   labels:
     app.kubernetes.io/name: katamaran
-    app.kubernetes.io/version: v0.9.0
+    app.kubernetes.io/version: v0.10.0
     app.kubernetes.io/component: dashboard
     app.kubernetes.io/part-of: katamaran
     app.kubernetes.io/managed-by: kubectl
@@ -76,7 +76,7 @@ metadata:
   name: katamaran-dashboard-cluster-binding
   labels:
     app.kubernetes.io/name: katamaran
-    app.kubernetes.io/version: v0.9.0
+    app.kubernetes.io/version: v0.10.0
     app.kubernetes.io/component: dashboard
     app.kubernetes.io/part-of: katamaran
     app.kubernetes.io/managed-by: kubectl
@@ -96,7 +96,7 @@ metadata:
   namespace: kube-system
   labels:
     app.kubernetes.io/name: katamaran
-    app.kubernetes.io/version: v0.9.0
+    app.kubernetes.io/version: v0.10.0
     app.kubernetes.io/component: dashboard
     app.kubernetes.io/part-of: katamaran
     app.kubernetes.io/managed-by: kubectl
@@ -115,7 +115,7 @@ metadata:
   namespace: kube-system
   labels:
     app.kubernetes.io/name: katamaran
-    app.kubernetes.io/version: v0.9.0
+    app.kubernetes.io/version: v0.10.0
     app.kubernetes.io/component: dashboard
     app.kubernetes.io/part-of: katamaran
     app.kubernetes.io/managed-by: kubectl
@@ -129,7 +129,7 @@ spec:
       labels:
         app: katamaran-dashboard
         app.kubernetes.io/name: katamaran
-        app.kubernetes.io/version: v0.9.0
+        app.kubernetes.io/version: v0.10.0
         app.kubernetes.io/component: dashboard
         app.kubernetes.io/part-of: katamaran
         app.kubernetes.io/managed-by: kubectl
