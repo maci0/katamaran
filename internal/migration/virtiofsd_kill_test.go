@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/maci0/katamaran/internal/testutil"
 )
 
 // TestStartVirtiofsd_KillsSpawnOnSocketTimeout pins the orphan fix: when
@@ -23,7 +25,7 @@ func TestStartVirtiofsd_KillsSpawnOnSocketTimeout(t *testing.T) {
 	}
 	killDetachedProcess = func(pid int64) { killed = pid }
 
-	_, err := startVirtiofsd(context.Background(), filepath.Join(t.TempDir(), "v.sock"), t.TempDir())
+	_, err := startVirtiofsd(context.Background(), filepath.Join(testutil.ShortTempDir(t), "v.sock"), testutil.ShortTempDir(t))
 	if err == nil {
 		t.Fatal("startVirtiofsd succeeded despite socket timeout")
 	}

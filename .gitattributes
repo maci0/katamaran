@@ -30,6 +30,10 @@ LICENSE-*     text eol=lf
 Makefile       text eol=lf
 Dockerfile     text eol=lf
 Dockerfile.*   text eol=lf
+# Go fuzz corpus seeds are extensionless text files; without an explicit
+# rule they get only * text=auto and a Windows CRLF checkout rewrites
+# their line endings, corrupting the seed literals.
+**/testdata/fuzz/** text eol=lf
 
 # Binary artifacts: never normalize. A binary that only gets
 # `* text=auto` is still a CRLF-corruption risk on a Windows checkout

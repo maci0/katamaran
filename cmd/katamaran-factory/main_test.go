@@ -217,7 +217,7 @@ func TestFactoryGateLeavesProbeForDispatch(t *testing.T) {
 // survive untouched, while a genuine stale socket is removed.
 func TestRemoveStaleSocket(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
+	dir := testutil.ShortTempDir(t)
 
 	// Missing path: no-op.
 	if err := removeStaleSocket(filepath.Join(dir, "missing.sock")); err != nil {

@@ -146,7 +146,7 @@ extract_metrics() {
 }
 
 # Write TSV header
-echo -e "downtime_limit_ms\tactual_downtime_ms\ttotal_time_ms\tsetup_time_ms\tresult" > "$TSV_FILE"
+printf '%s\t%s\t%s\t%s\t%s\n' "downtime_limit_ms" "actual_downtime_ms" "total_time_ms" "setup_time_ms" "result" > "$TSV_FILE"
 
 log "Environment ready. Starting sweep..."
 
@@ -190,7 +190,7 @@ for DOWNTIME in "${DOWNTIMES[@]}"; do
 
     if [[ "$SRC_NODE" == "$DEST_NODE" ]]; then
         error "Source and destination are on the same node ($SRC_NODE). Migration requires different nodes."
-        echo -e "${DOWNTIME}\t-\t-\t-\tERROR (same node)" >> "$TSV_FILE"
+        printf '%s\t%s\t%s\t%s\t%s\n' "${DOWNTIME}" "-" "-" "-" "ERROR (same node)" >> "$TSV_FILE"
         continue
     fi
 
@@ -198,7 +198,7 @@ for DOWNTIME in "${DOWNTIMES[@]}"; do
     SRC_QMP=$(get_qmp_socket "kata-src" "$SRC_NODE")
     if [[ -z "$SRC_QMP" ]]; then
         error "Could not find QMP socket for kata-src"
-        echo -e "${DOWNTIME}\t-\t-\t-\tERROR (no SRC_QMP)" >> "$TSV_FILE"
+        printf '%s\t%s\t%s\t%s\t%s\n' "${DOWNTIME}" "-" "-" "-" "ERROR (no SRC_QMP)" >> "$TSV_FILE"
         continue
     fi
 
@@ -219,7 +219,7 @@ for DOWNTIME in "${DOWNTIMES[@]}"; do
         HELPER_MACHINE="q35,accel=kvm,kernel_irqchip=split"
     else
         error "Unsupported destination architecture '${DEST_ARCH}' (want x86_64 or aarch64/arm64)."
-        echo -e "${DOWNTIME}\t-\t-\t-\tERROR (unsupported DEST_ARCH=${DEST_ARCH})" >> "$TSV_FILE"
+        printf '%s\t%s\t%s\t%s\t%s\n' "${DOWNTIME}" "-" "-" "-" "ERROR (unsupported DEST_ARCH=${DEST_ARCH})" >> "$TSV_FILE"
         continue
     fi
 
@@ -272,7 +272,7 @@ for DOWNTIME in "${DOWNTIMES[@]}"; do
         error "Migration with downtime ${DOWNTIME} FAILED (exit $MIG_EXIT)"
     fi
 
-    echo -e "${DOWNTIME}\t${ACTUAL_DT}\t${TOTAL_T}\t${SETUP_T}\t${RESULT}" >> "$TSV_FILE"
+    printf '%s\t%s\t%s\t%s\t%s\n' "${DOWNTIME}" "${ACTUAL_DT}" "${TOTAL_T}" "${SETUP_T}" "${RESULT}" >> "$TSV_FILE"
 
     # 7. Clean up QEMU on dest
     node_exec "$DEST_NODE" "${SUDO} kill -9 \$(cat /tmp/qemu-dest.pid) 2>/dev/null || true; ${SUDO} rm -f /tmp/qmp-dest.sock /tmp/qemu-dest.pid /tmp/qemu.log"
