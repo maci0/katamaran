@@ -5,7 +5,7 @@ metadata:
   namespace: default
   labels:
     app.kubernetes.io/name: mig-helper
-    app.kubernetes.io/version: v0.10.0
+    app.kubernetes.io/version: v0.11.0
     app.kubernetes.io/component: pause
     app.kubernetes.io/part-of: katamaran-e2e
     app.kubernetes.io/managed-by: kubectl

@@ -614,7 +614,7 @@ metadata:
   labels:
     app: katamaran-cmdline-stager
     app.kubernetes.io/name: katamaran
-    app.kubernetes.io/version: v0.10.0
+    app.kubernetes.io/version: v0.11.0
     app.kubernetes.io/component: cmdline-stager
     app.kubernetes.io/part-of: katamaran
     app.kubernetes.io/managed-by: kubectl

@@ -12,6 +12,8 @@ workflow refuses to publish a tag that has no section below.
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-12
+
 ### Changed
 
 - All four runtime images move from alpine 3.24 to alpine 3.25, with the
@@ -1114,7 +1116,8 @@ through QMP, driven from a CRD or a web dashboard.
   `crypto/tls` and `crypto/x509` (GO-2026-4870 / GO-2026-4946 /
   GO-2026-4947).
 
-[Unreleased]: https://github.com/maci0/katamaran/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/maci0/katamaran/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/maci0/katamaran/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/maci0/katamaran/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/maci0/katamaran/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/maci0/katamaran/compare/v0.8.0...v0.8.1
