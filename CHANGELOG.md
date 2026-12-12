@@ -12,6 +12,23 @@ workflow refuses to publish a tag that has no section below.
 
 ## [Unreleased]
 
+### Changed
+
+- All four runtime images move from alpine 3.24 to alpine 3.25, with the
+  `apk` pins updated to the 3.25 versions: `iproute2` 7.3.0-r0, `kmod`
+  34.4-r0, `util-linux-misc` 2.42.4-r3 (`iputils` and `ca-certificates`
+  unchanged).
+
+### Fixed
+
+- CI and the release `verify` job download Go modules before the offline
+  (`GOPROXY=off`) vet, build, and test steps. A setup-go cache miss
+  otherwise failed every Go job, which is why the 0.9.0 and 0.10.0 release
+  runs published no images.
+- The `setup-yamllint` action installs the hash-pinned yamllint into a venv
+  with `pip`; `pipx` rejected the `-r`/`--require-hashes` install on every
+  cache miss.
+
 ## [0.10.0] - 2026-12-12
 
 ### Added
