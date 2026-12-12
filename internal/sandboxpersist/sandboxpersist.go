@@ -19,6 +19,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // MaxPersistBytes caps one persist.json read. A real persist.json (hypervisor
@@ -66,6 +67,12 @@ type KataPersistConfig struct {
 type SandboxPersist struct {
 	// Path is the file the struct was parsed from.
 	Path string
+	// Size and ModTime are the stat observed at read time, so a poller
+	// retrying an unusable VMConfig (no HypervisorConfig) can skip
+	// re-reading and re-parsing the same unchanged file every tick.
+	// Zero when the stat failed.
+	Size    int64
+	ModTime time.Time
 	// HypervisorState is Kata's hypervisor state blob, passed through
 	// uninterpreted into migration-meta.json.
 	HypervisorState json.RawMessage   `json:"HypervisorState"`
@@ -113,6 +120,9 @@ func FindSandboxPersist(root string) *SandboxPersist {
 			continue
 		}
 		p.Path = path
+		if fi, serr := os.Stat(path); serr == nil {
+			p.Size, p.ModTime = fi.Size(), fi.ModTime()
+		}
 		return &p
 	}
 	return nil

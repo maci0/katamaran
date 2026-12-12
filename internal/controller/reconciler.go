@@ -326,6 +326,16 @@ func (r *Reconciler) reconcileAll(ctx context.Context) error {
 					r.releaseWorker()
 					continue
 				}
+				// DeepCopy only for the goroutine hand-off: dispatch
+				// and recover read obj.Object (specToRequest, status
+				// anchors) for the rest of the migration, while the
+				// next List reuses this pass's list buffer — a retry
+				// would corrupt the in-flight spec under the
+				// goroutine's feet. Every other branch above (tracked,
+				// terminal, saturated) discards the object this tick,
+				// so copying here would deep-copy every Migration CR
+				// on every 5s pass for nothing.
+				snapshot := obj.DeepCopy()
 				go func() {
 					defer r.releaseWorker()
 					r.dispatch(ctx, key, snapshot)
@@ -343,6 +353,7 @@ func (r *Reconciler) reconcileAll(ctx context.Context) error {
 					r.releaseWorker()
 					continue
 				}
+				snapshot := obj.DeepCopy()
 				go func() {
 					defer r.releaseWorker()
 					r.recover(ctx, key, snapshot)

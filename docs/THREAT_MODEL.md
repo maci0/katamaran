@@ -216,11 +216,11 @@ Secrets flow (where credentials enter, live, and leave):
   `scripts/minikube-test.sh`) run with the operator's node/kubeconfig
   credentials; `scripts/e2e.sh` also fetches third-party Helm charts and
   a Flannel manifest from the network at test time
-  (`scripts/e2e.sh:336` for the pinned OVN `git clone`, HEAD-checked against
-  `OVN_KUBERNETES_COMMIT` at `scripts/e2e.sh:53`; `scripts/e2e.sh:357` for
-  the version-pinned Cilium OCI chart; `scripts/e2e.sh:370` for the
-  Flannel manifest URL, SHA-256-checked at `scripts/e2e.sh:373` against
-  `FLANNEL_MANIFEST_SHA256` (`scripts/e2e.sh:46`); `scripts/e2e.sh:398` for the Kata chart)
+  (`scripts/e2e.sh:363` for the pinned OVN `git clone`, HEAD-checked against
+  `OVN_KUBERNETES_COMMIT` at `scripts/e2e.sh:53`; `scripts/e2e.sh:384` for
+  the version-pinned Cilium OCI chart; `scripts/e2e.sh:398` for the
+  Flannel manifest URL, SHA-256-checked at `scripts/e2e.sh:400` against
+  `FLANNEL_MANIFEST_SHA256` (`scripts/e2e.sh:46`); `scripts/e2e.sh:425` for the Kata chart)
   into a throwaway test cluster. Treat that dev-only fetch path as part
   of the build/test trust boundary, not the shipped runtime.
 
@@ -460,9 +460,9 @@ now sanitizes it (`transformCmdline` at `internal/migration/destspawn.go:568`). 
 pinned to the configured absolute override or the bundled Kata QEMU, never
 the captured argv[0]
 (`destReplayQEMUBinary` at `internal/migration/destspawn.go:90`,
-`spawnReplayedQEMU` at `internal/migration/destspawn.go:1305`); the nvdimm copy refuses symlinks
+`spawnReplayedQEMU` at `internal/migration/destspawn.go:1304`); the nvdimm copy refuses symlinks
 (`O_NOFOLLOW`) and non-regular files
-(`copyNvdimmImage` at `internal/migration/destspawn.go:1506`, `O_NOFOLLOW` at `internal/migration/destspawn.go:1506`); and `sanitizeCapturedOptValue`
+(`copyNvdimmImage` at `internal/migration/destspawn.go:1505`, `O_NOFOLLOW` at `internal/migration/destspawn.go:1505`); and `sanitizeCapturedOptValue`
 drops `file=`/`path=`/`socket=`/`mem-path=` pairs whose host path is outside
 the Kata roots or dest sandbox dir (RAM under `/dev/shm` excepted for
 `mem-path=` only) and forces tap `script=`/`downscript=` to `no` — QEMU would
@@ -594,7 +594,7 @@ or cluster-wide secret disclosure through pod logs.
 | Security headers and a same-origin CSP, with `'unsafe-inline'` because the page uses inline scripts | Browser confinement of the dashboard UI | `internal/dashboard/middleware.go:274` |
 | Cross-namespace pod reference rejection | Keeps B9 inside the CR's namespace | `specToRequest` at `internal/controller/reconciler.go:1346`, checks at `internal/controller/reconciler.go:1366` and `internal/controller/reconciler.go:1376` |
 | One-migration-per-source-pod guard, fail-closed when the Job list fails | Stops a second destructive copy of a live VM | `internal/orchestrator/inflight.go:78` (`createUnlessInFlight`, list-error fail-closed at `internal/orchestrator/inflight.go:82`), `internal/orchestrator/inflight.go:165` (`inflightForSourcePod`) |
-| QEMU binary pinned (never captured argv[0]); nvdimm copy uses `O_NOFOLLOW` and requires a regular file; captured host paths allowlisted to Kata roots/dest sandbox dir (`/dev/shm` RAM exception for `mem-path=` only) with symlink-resolved roots, tap `script=`/`downscript=` forced off, host-device `driver=`/`listen=`/dotted `*.filename`/`*.path` keys dropped, single-dash long options normalized (`canonicalCapturedOption`) so `-chardev`/`-netdev` spellings cannot evade the denylist, `-plugin`/`-spice`/disk shorthands/`-chardev file`/`-monitor`/`-pidfile`/non-Unix `-qmp`/early-exit `-incoming`/bare absolute positionals dropped; `stripFDKeys` drops `fd=`/`fds=`/`vhostfd=`/`vhostfds=` and `host=`/`port=`/`listen=` keys from captured option values, and `readonly=` clauses are stripped on every rewritten token (not only drive flags) | The arbitrary-exec, arbitrary-host-file, tap-script-exec, symlink-read, inherited-fd, and capture-chosen-TCP-listener variants of T7; residual attacker choice among path-free QEMU flags remains | `internal/migration/destspawn.go:90`, `internal/migration/destspawn.go:1506`, `internal/migration/destspawn.go:131`, `internal/migration/destspawn.go:160`, `internal/migration/destspawn.go:220`, `internal/migration/destspawn.go:398`, `internal/migration/destspawn.go:568`, `internal/migration/destspawn.go:297`, `internal/migration/destspawn.go:1099`, `internal/migration/destspawn.go:288` |
+| QEMU binary pinned (never captured argv[0]); nvdimm copy uses `O_NOFOLLOW` and requires a regular file; captured host paths allowlisted to Kata roots/dest sandbox dir (`/dev/shm` RAM exception for `mem-path=` only) with symlink-resolved roots, tap `script=`/`downscript=` forced off, host-device `driver=`/`listen=`/dotted `*.filename`/`*.path` keys dropped, single-dash long options normalized (`canonicalCapturedOption`) so `-chardev`/`-netdev` spellings cannot evade the denylist, `-plugin`/`-spice`/disk shorthands/`-chardev file`/`-monitor`/`-pidfile`/non-Unix `-qmp`/early-exit `-incoming`/bare absolute positionals dropped; `stripFDKeys` drops `fd=`/`fds=`/`vhostfd=`/`vhostfds=` and `host=`/`port=`/`listen=` keys from captured option values, and `readonly=` clauses are stripped on every rewritten token (not only drive flags) | The arbitrary-exec, arbitrary-host-file, tap-script-exec, symlink-read, inherited-fd, and capture-chosen-TCP-listener variants of T7; residual attacker choice among path-free QEMU flags remains | `internal/migration/destspawn.go:90`, `internal/migration/destspawn.go:1505`, `internal/migration/destspawn.go:131`, `internal/migration/destspawn.go:160`, `internal/migration/destspawn.go:220`, `internal/migration/destspawn.go:398`, `internal/migration/destspawn.go:568`, `internal/migration/destspawn.go:297`, `internal/migration/destspawn.go:1099`, `internal/migration/destspawn.go:288` |
 | Job template injection rejected in `renderJob` before typed decode (forbidden characters in rendered values) | CR/dashboard values cannot smuggle template syntax into privileged Job manifests (B4/B9) | `internal/orchestrator/native_jobs.go:98` |
 | `Resume` re-runs `validateRequestShellArgs` on the CR-rebuilt request before rendering the dest Job | Shell injection via CR fields on the controller recovery path (B9/B4); `Apply` runs the same subset inside full `Validate` | `internal/orchestrator/native.go:855`, `internal/orchestrator/validation.go:200`, `internal/orchestrator/resume_shell_test.go:17` |
 | NFC canonicalization of node/pod/namespace names before same-node and duplicate checks | NFD-spelled dest/source names cannot slip past byte-equality same-node rejection or the dedup label lookup (B9, A3 adjacent) | `internal/orchestrator/validation.go:54`, `internal/migcontract/migcontract.go:268` |
