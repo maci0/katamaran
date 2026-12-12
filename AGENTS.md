@@ -1,15 +1,16 @@
 # katamaran
 
-Live migration for Kata Containers on Kubernetes. `CLAUDE.md` links to this file;
-edit `AGENTS.md`.
+Live migration for Kata Containers on Kubernetes. `CLAUDE.md` is a symlink
+to this file; edit `AGENTS.md` only.
 
 ## Gate
 
-`make check` (`check-go`, `go mod verify`, vet, test, smoke, fuzz,
-lint-shell, lint-js, lint-yaml, build all binaries) must pass before a
-change is done. Fix failures without weakening the gate. `make vuln` and
-`make repro-check` are not in `check`; run `repro-check` before release
-changes.
+`make check` (`go mod verify`, vet, race tests + Node harness, smoke,
+fuzz seeds, lint-shell, lint-js, lint-yaml, build all binaries; `test`
+also needs `CGO_ENABLED=1` + a C compiler — see below) must pass before a
+change is done. Fix failures; never weaken the gate. `make vuln` (needs
+network) and `make repro-check` are not in `check`; run `repro-check`
+before release changes.
 
 Exact Go is pinned too: `GO_PIN` in the Makefile (= the `golang:` tag in
 every Dockerfile and every CI `setup-go go-version`; `go.mod`'s `go` is only
@@ -25,27 +26,28 @@ Other pinned tools must be on `PATH` — no `package.json` installs them:
 `shellcheck` (0.9.0, `SHELLCHECK_VERSION` in the `shellcheck` job of
 `.github/workflows/ci.yml` and the `verify` job of
 `.github/workflows/release.yml`). `test`/`lint-js`/`lint-yaml`/
-`lint-shell` fail loud without them. `test` also needs `CGO_ENABLED=1` +
+`lint-shell` fail loud without them, and `test` without `CGO_ENABLED=1` +
 a C compiler (`-race`).
 
 ## Constraints
 
-- Binaries are built by the `build-%` pattern rule in the Makefile: every
-  command under `cmd/` must have a matching name in `BINARIES`, and the flag
-  set lives in that one rule.
+- Binaries are built by the `build-%` pattern rule in the Makefile only:
+  every command under `cmd/` must have a matching name in `BINARIES`, and
+  the flag set lives in that one rule.
 - `cmd/qmp-hotplug-disk` is an E2E tool. `scripts/e2e.sh` builds it and copies
   it to the test node, so the node needs no Python or QEMU tooling. It is in
   `BINARIES` for build and repro coverage only; release.yml ships the other
   four images and must not gain a matrix entry for it.
-- `make repro-check` builds everything twice under a different locale and
-  timezone and diffs the result. The binaries must stay byte-identical; a diff
-  means host state reached the build.
+- `make repro-check` builds everything twice (different locale, timezone,
+  path, and host env) and diffs the result. Binaries must stay
+  byte-identical; a diff means host state reached the build.
 - The four shipped images (`Dockerfile{,.dashboard,.factory,.mgr}`) are
   checked by `internal/images`: digest-pinned bases, exec-form `ENTRYPOINT`;
   exec-form `HEALTHCHECK` where present (required on the three daemons,
   forbidden on the CLI image), `STOPSIGNAL SIGTERM`, pinned
-  `SOURCE_DATE_EPOCH`, OCI title/source/documentation/description/version/
-  licenses labels (exact SPDX per image: `Dockerfile.factory`
+  `SOURCE_DATE_EPOCH`, OCI
+  title/source/documentation/description/version/revision/created/licenses
+  labels (exact SPDX per image: `Dockerfile.factory`
   `GPL-3.0-or-later AND Apache-2.0` [vendored cachepb],
   `Dockerfile.dashboard` `GPL-3.0-or-later AND MIT`,
   `Dockerfile` and `Dockerfile.mgr` `GPL-3.0-or-later` — the node
@@ -61,15 +63,15 @@ a C compiler (`-race`).
 - Dashboard assets are vendored under `internal/dashboard/assets/` and served
   same-origin. No CDN references, no remote script loads.
 - Every vendored bundle under `internal/dashboard/assets/` is third-party
-  code, so it carries a digest in `assets/SHA256SUMS` and an origin, version,
-  and license entry in `assets/ATTRIBUTION.md` (the two manifests themselves
-  carry no digest). Adding or bumping a bundle updates both;
+  code: it carries a digest in `assets/SHA256SUMS` and an origin, version,
+  and license entry in `assets/ATTRIBUTION.md` (the two manifests carry no
+  digest). Adding or bumping a bundle updates both;
   `TestVendoredAssetsMatchSHA256SUMS` enforces the digest list only — it
   exempts both manifests, so an `ATTRIBUTION.md` entry is review-enforced,
   not test-enforced. `newMux` serves each bundle by name, so neither
   manifest has an HTTP route.
-- Every fuzz target added under `internal/` or `cmd/` gets a `fuzz-long` entry
-  in the Makefile.
+- Every fuzz target added under `internal/` or `cmd/` gets a `fuzz-long`
+  entry in the Makefile (pinned by `TestFuzzLongRunsOnSchedule`).
 - Edit Job manifests only in `internal/orchestrator/templates/`: Go embeds them
   and `deploy/migrate.sh` renders the same files. Do not create deploy copies.
 - Every tracked `.yml`/`.yaml` file is linted by `make lint-yaml` against
@@ -92,9 +94,8 @@ a C compiler (`-race`).
   CRD-group kinds (`katamaran.io`, `monitoring.coreos.com`,
   `apiextensions.k8s.io`, `kind.x-k8s.io`); CRDs use
   `TestCRDsAreWellFormed`.
-- Migration timeouts/buffers are named constants, never literals in the
-  migration-budget sense — the budget constants below and their call sites,
-  not every short operational `WithTimeout` (those stay literal).
+- Migration-budget timeouts/buffers are named constants, never literals
+  (short operational `WithTimeout`s stay literal).
   One budget: `migcontract.JobActiveDeadline` (4h) = controller
   `StatusTimeout` (`reconciler.go`, set from it) = dashboard
   `migrateRunTimeout` (`migrate.go`, set from it) = both Jobs'
