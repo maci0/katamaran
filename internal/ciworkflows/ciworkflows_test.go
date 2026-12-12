@@ -322,6 +322,23 @@ func TestModuleDownloadPrecedesOfflineGo(t *testing.T) {
 	}
 }
 
+// TestDockerJobsRunOnHostedRunners keeps image builds off the self-hosted
+// sortie runner, which has no Docker daemon by design but advertises the
+// ubuntu-24.04 label, so `runs-on: ubuntu-24.04` can land there. Only
+// GitHub-hosted runners carry ubuntu-latest.
+func TestDockerJobsRunOnHostedRunners(t *testing.T) {
+	for _, rel := range workflowFiles {
+		for job, chunk := range jobBlocks(readRepoFile(t, rel)) {
+			if !strings.Contains(chunk, "docker/setup-buildx-action") {
+				continue
+			}
+			if !strings.Contains(chunk, "\n    runs-on: ubuntu-latest\n") {
+				t.Errorf("%s job %q: builds images, so it must run on ubuntu-latest (GitHub-hosted, has Docker)", rel, job)
+			}
+		}
+	}
+}
+
 // TestShellcheckIsPinned requires the shellcheck job (CI) and the
 // release verify job to install the pinned, checksum-verified binary
 // instead of the runner's preinstalled one.

@@ -377,7 +377,7 @@ jobs:
           retention-days: 90
 
   docker:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     # cross-build must gate docker: a target that builds on linux but
     # not darwin/windows previously let the image pass while the dev-
