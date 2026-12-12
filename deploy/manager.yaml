@@ -9,7 +9,7 @@ metadata:
   namespace: kube-system
   labels:
     app.kubernetes.io/name: katamaran
-    app.kubernetes.io/version: v0.11.0
+    app.kubernetes.io/version: v0.12.0
     app.kubernetes.io/component: mgr
     app.kubernetes.io/part-of: katamaran
     app.kubernetes.io/managed-by: kubectl
@@ -20,7 +20,7 @@ metadata:
   name: katamaran-mgr
   labels:
     app.kubernetes.io/name: katamaran
-    app.kubernetes.io/version: v0.11.0
+    app.kubernetes.io/version: v0.12.0
     app.kubernetes.io/component: mgr
     app.kubernetes.io/part-of: katamaran
     app.kubernetes.io/managed-by: kubectl
@@ -73,7 +73,7 @@ metadata:
   name: katamaran-mgr
   labels:
     app.kubernetes.io/name: katamaran
-    app.kubernetes.io/version: v0.11.0
+    app.kubernetes.io/version: v0.12.0
     app.kubernetes.io/component: mgr
     app.kubernetes.io/part-of: katamaran
     app.kubernetes.io/managed-by: kubectl
@@ -93,7 +93,7 @@ metadata:
   namespace: kube-system
   labels:
     app.kubernetes.io/name: katamaran
-    app.kubernetes.io/version: v0.11.0
+    app.kubernetes.io/version: v0.12.0
     app.kubernetes.io/component: mgr
     app.kubernetes.io/part-of: katamaran
     app.kubernetes.io/managed-by: kubectl
@@ -116,7 +116,7 @@ metadata:
   namespace: kube-system
   labels:
     app.kubernetes.io/name: katamaran
-    app.kubernetes.io/version: v0.11.0
+    app.kubernetes.io/version: v0.12.0
     app.kubernetes.io/component: mgr
     app.kubernetes.io/part-of: katamaran
     app.kubernetes.io/managed-by: kubectl
@@ -136,7 +136,7 @@ metadata:
   namespace: kube-system
   labels:
     app.kubernetes.io/name: katamaran
-    app.kubernetes.io/version: v0.11.0
+    app.kubernetes.io/version: v0.12.0
     app.kubernetes.io/component: mgr
     app.kubernetes.io/part-of: katamaran
     app.kubernetes.io/managed-by: kubectl
@@ -163,7 +163,7 @@ metadata:
   namespace: kube-system
   labels:
     app.kubernetes.io/name: katamaran
-    app.kubernetes.io/version: v0.11.0
+    app.kubernetes.io/version: v0.12.0
     app.kubernetes.io/component: mgr
     app.kubernetes.io/part-of: katamaran
     app.kubernetes.io/managed-by: kubectl
@@ -187,7 +187,7 @@ spec:
       labels:
         app: katamaran-mgr
         app.kubernetes.io/name: katamaran
-        app.kubernetes.io/version: v0.11.0
+        app.kubernetes.io/version: v0.12.0
         app.kubernetes.io/component: mgr
         app.kubernetes.io/part-of: katamaran
         app.kubernetes.io/managed-by: kubectl
@@ -296,7 +296,7 @@ metadata:
   namespace: kube-system
   labels:
     app.kubernetes.io/name: katamaran
-    app.kubernetes.io/version: v0.11.0
+    app.kubernetes.io/version: v0.12.0
     app.kubernetes.io/component: mgr
     app.kubernetes.io/part-of: katamaran
     app.kubernetes.io/managed-by: kubectl
@@ -322,7 +322,7 @@ metadata:
   name: katamaran-mgr
   labels:
     app.kubernetes.io/name: katamaran
-    app.kubernetes.io/version: v0.11.0
+    app.kubernetes.io/version: v0.12.0
     app.kubernetes.io/component: mgr
     app.kubernetes.io/part-of: katamaran
     app.kubernetes.io/managed-by: kubectl

@@ -12,6 +12,21 @@ workflow refuses to publish a tag that has no section below.
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-12
+
+### Fixed
+
+- Image builds: the Dockerfiles' `go mod download` step passed
+  `-mod=readonly`, a flag that command does not accept, so every image
+  build failed and the 0.11.0 release published no images. The flag stays
+  on each `go build`, where a `go.mod`/`go.sum` mismatch is caught.
+- CI `cross-build` runs one job per darwin/windows target; the four
+  targets in one job never finished inside its 5-minute timeout, which
+  also kept the `docker` job from running.
+- The CI `docker` and release `images` jobs run on `ubuntu-latest`. The
+  self-hosted runner has no Docker daemon but advertises `ubuntu-24.04`,
+  so image jobs pinned to that label could land on it and fail.
+
 ## [0.11.0] - 2026-12-12
 
 ### Changed
@@ -1116,7 +1131,8 @@ through QMP, driven from a CRD or a web dashboard.
   `crypto/tls` and `crypto/x509` (GO-2026-4870 / GO-2026-4946 /
   GO-2026-4947).
 
-[Unreleased]: https://github.com/maci0/katamaran/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/maci0/katamaran/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/maci0/katamaran/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/maci0/katamaran/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/maci0/katamaran/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/maci0/katamaran/compare/v0.8.1...v0.9.0

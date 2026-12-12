@@ -11,7 +11,7 @@ import (
 // prevent drift during releases. Override at build time via ldflags:
 //
 //	go build -ldflags "-X github.com/maci0/katamaran/internal/buildinfo.Version=v1.0.0"
-var Version = "v0.11.0"
+var Version = "v0.12.0"
 
 // WriteVersion writes the version line in text mode or a JSON object in
 // json mode. encoding/json, not %q: %q Go escapes are not valid JSON for
