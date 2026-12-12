@@ -445,7 +445,7 @@ func TestToolFetchesArePinned(t *testing.T) {
 		"6.0.1",
 		"YAMLLINT_PATHSPEC_VERSION:",
 		"1.1.1",
-		"pipx install --require-hashes",
+		"bin/pip\" install --require-hashes",
 	} {
 		if !strings.Contains(yamllint, want) {
 			t.Errorf("setup-yamllint action must pin %q (--require-hashes + exact transitive versions)", want)
@@ -456,7 +456,7 @@ func TestToolFetchesArePinned(t *testing.T) {
 		if !strings.Contains(body, "uses: ./.github/actions/setup-yamllint") {
 			t.Errorf("%s must install yamllint via the setup-yamllint composite", wf)
 		}
-		if strings.Contains(body, "YAMLLINT_VERSION") || strings.Contains(body, "pipx install") {
+		if strings.Contains(body, "YAMLLINT_VERSION") || strings.Contains(body, "pip install") {
 			t.Errorf("%s must not duplicate the yamllint pin/install; setup-yamllint is the single pin site", wf)
 		}
 	}

@@ -289,7 +289,7 @@ lint-yaml: check-yamllint
 check-yamllint:
 	@command -v yamllint >/dev/null 2>&1 || { \
 		printf 'yamllint not found on PATH; the YAML lint requires 1.38.0 (pinned in CI):\n' >&2; \
-		printf '  pipx install --require-hashes \n' >&2; \
+		printf '  in a venv: pip install --require-hashes -r <file> with these lines in <file>:\n' >&2; \
 		printf '    yamllint==1.38.0 --hash=sha256:fc394a5b3be980a4062607b8fdddc0843f4fa394152b6da21722f5d59013c220 \n' >&2; \
 		printf '    pyyaml==6.0.1 --hash=sha256:bfdf460b1736c775f2ba9f6a92bca30bc2095067b8a9d77876d1fad6cc3b4a43 \n' >&2; \
 		printf '    pathspec==1.1.1 --hash=sha256:a00ce642f577bf7f473932318056212bc4f8bfdf53128c78bbd5af0b9b20b189\n' >&2; \
@@ -297,7 +297,7 @@ check-yamllint:
 	@actual=$$(yamllint --version | sed -n 's/^yamllint //p'); \
 	if [ "$$actual" != "1.38.0" ]; then \
 		printf 'yamllint version mismatch: PATH has %s, the gate requires 1.38.0 (pinned in CI):\n' "$$actual" >&2; \
-		printf '  pipx install --require-hashes yamllint==1.38.0 --hash=sha256:fc394a5b3be980a4062607b8fdddc0843f4fa394152b6da21722f5d59013c220   # plus pyyaml/pathspec hashes above\n' >&2; exit 1; fi
+		printf '  reinstall it in a venv with pip install --require-hashes; run make check-yamllint without yamllint on PATH for the hashed lines\n' >&2; exit 1; fi
 
 # Print each step's elapsed seconds so a slow gate step is visible in the
 # log instead of inferred from job totals. Timing only: steps still run in

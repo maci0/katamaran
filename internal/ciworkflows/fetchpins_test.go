@@ -89,6 +89,6 @@ func TestGoInvocationsPinFetchEnv(t *testing.T) {
 	}
 	yamllint := readRepoFile(t, ".github/actions/setup-yamllint/action.yml")
 	if !strings.Contains(yamllint, "PIP_INDEX_URL=https://pypi.org/simple") || !strings.Contains(yamllint, "--index-url https://pypi.org/simple") {
-		t.Error("setup-yamllint action: pipx install must pin PIP_INDEX_URL/--index-url to pypi.org/simple")
+		t.Error("setup-yamllint action: pip install must pin PIP_INDEX_URL/--index-url to pypi.org/simple")
 	}
 }

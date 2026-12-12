@@ -6,12 +6,13 @@
 #
 # This composite is the single pin site for the yamllint job env; callers
 # previously duplicated the six YAMLLINT_* vars and the pipx install in
-# both ci.yml and release.yml, where the copies could drift.
+# both ci.yml and release.yml, where the copies could drift. pipx is not
+# used: its install takes no -r/--require-hashes.
 #
-# The pipx install is cached (venv + bin symlink) under a key derived
+# The venv install is cached (venv + bin symlink) under a key derived
 # from the version and runner arch, like the shellcheck/govulncheck
 # caches in the workflows: without it every lint-yaml job paid a full
-# pipx resolve+install. A cache hit still verifies the binary's
+# resolve+install. A cache hit still verifies the binary's
 # --version below, so a stale or poisoned cache entry fails loud.
 name: Setup yamllint
 description: Install yamllint at the pinned version, verified by SHA-256 hashes
@@ -41,12 +42,12 @@ runs:
       id: cache-yamllint
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        # pipx installs the venv under ~/.local/share/pipx and the
+        # The venv lives under ~/.local/share/yamllint-venv and the
         # console script as a symlink in ~/.local/bin; both must be
         # cached or a restored symlink dangles.
         path: |
           ~/.local/bin/yamllint
-          ~/.local/share/pipx
+          ~/.local/share/yamllint-venv
         key: yamllint-${{ runner.os }}-${{ runner.arch }}-${{ env.YAMLLINT_VERSION }}
     - name: Report yamllint cache verdict
       shell: bash
@@ -54,7 +55,7 @@ runs:
         if [[ "${{ steps.cache-yamllint.outputs.cache-hit }}" == "true" ]]; then
           echo "yamllint cache: hit (exact key yamllint-${{ runner.os }}-${{ runner.arch }}-${{ env.YAMLLINT_VERSION }}); install skipped, version still verified below"
         else
-          echo "yamllint cache: miss (pipx install of the pinned, hash-verified requirements will run)"
+          echo "yamllint cache: miss (venv pip install of the pinned, hash-verified requirements will run)"
         fi
     - name: Install yamllint if the cached binary is missing
       shell: bash
@@ -67,7 +68,10 @@ runs:
             > /tmp/yamllint-requirements.txt
           # --index-url pinned: PIP_INDEX_URL/pip.conf must not redirect
           # the fetch (hashes still gate content, but the source is pinned).
-          PIP_INDEX_URL=https://pypi.org/simple pipx install --require-hashes --index-url https://pypi.org/simple -r /tmp/yamllint-requirements.txt
+          python3 -m venv "$HOME/.local/share/yamllint-venv"
+          PIP_INDEX_URL=https://pypi.org/simple "$HOME/.local/share/yamllint-venv/bin/pip" install --require-hashes --index-url https://pypi.org/simple -r /tmp/yamllint-requirements.txt
+          mkdir -p "$HOME/.local/bin"
+          ln -sf "$HOME/.local/share/yamllint-venv/bin/yamllint" "$HOME/.local/bin/yamllint"
         fi
         # Verify on every run, cached or freshly installed: a cache
         # hit must not skip the pin check the download path performs.
