@@ -23,6 +23,17 @@ func sectionAfter(text, heading string) string {
 	return rest
 }
 
+// releasedNotes returns every numbered release section: the text from the
+// first `## [x.y.z]` heading on. A staged Unreleased pin is moot once its
+// entry ships in any release, not only the latest one.
+func releasedNotes(text string) string {
+	loc := regexp.MustCompile(`(?m)^## \[\d+\.\d+\.\d+\]`).FindStringIndex(text)
+	if loc == nil {
+		return ""
+	}
+	return text[loc[0]:]
+}
+
 // TestSupportedVersionMatchesRelease pins the security-support statement to
 // the released version. SECURITY.md promises fixes on the current line only,
 // and the table is the statement consumers read to learn whether their
@@ -120,8 +131,7 @@ func TestUnreleasedBreakingChangesPresent(t *testing.T) {
 	}
 	// Once the multifd default is released under a numbered heading, the
 	// Unreleased pin no longer applies; the released section carries it.
-	released := regexp.MustCompile(`(?m)^## \[(\d+\.\d+\.\d+)\]`).FindStringSubmatch(string(changelog))
-	if released != nil && strings.Contains(sectionAfter(string(changelog), "## ["+released[1]+"]"), "multifd") {
+	if strings.Contains(releasedNotes(string(changelog)), "multifd") {
 		return
 	}
 	breaking := sectionAfter(unreleased, "### Breaking changes")
@@ -146,8 +156,7 @@ func TestUnreleasedLogKeysMatchSetupLogger(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read CHANGELOG.md: %v", err)
 	}
-	released := regexp.MustCompile(`(?m)^## \[(\d+\.\d+\.\d+)\]`).FindStringSubmatch(string(changelog))
-	if released != nil && strings.Contains(sectionAfter(string(changelog), "## ["+released[1]+"]"), "@timestamp") {
+	if strings.Contains(releasedNotes(string(changelog)), "@timestamp") {
 		return
 	}
 	unreleased := sectionAfter(string(changelog), "## [Unreleased]")
@@ -175,9 +184,8 @@ func TestUnreleasedDocumentsStagedValidations(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read CHANGELOG.md: %v", err)
 	}
-	released := regexp.MustCompile(`(?m)^## \[(\d+\.\d+\.\d+)\]`).FindStringSubmatch(string(changelog))
 	section := sectionAfter(string(changelog), "## [Unreleased]")
-	if released != nil && strings.Contains(sectionAfter(string(changelog), "## ["+released[1]+"]"), "zone") {
+	if strings.Contains(releasedNotes(string(changelog)), "zone") {
 		return
 	}
 	breaking := sectionAfter(section, "### Breaking changes")
@@ -205,9 +213,8 @@ func TestUnreleasedDepVersionsMatchGoMod(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read go.mod: %v", err)
 	}
-	released := regexp.MustCompile(`(?m)^## \[(\d+\.\d+\.\d+)\]`).FindStringSubmatch(string(changelog))
 	section := sectionAfter(string(changelog), "## [Unreleased]")
-	if released != nil && strings.Contains(sectionAfter(string(changelog), "## ["+released[1]+"]"), "golang.org/x/net") {
+	if strings.Contains(releasedNotes(string(changelog)), "golang.org/x/net") {
 		return
 	}
 	for _, mod := range []string{"golang.org/x/net", "golang.org/x/term", "golang.org/x/sys", "golang.org/x/text", "k8s.io/api", "k8s.io/client-go"} {
@@ -246,12 +253,9 @@ func TestUnreleasedAnnouncesCurrentReleaseSurfaces(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read CHANGELOG.md: %v", err)
 	}
-	released := regexp.MustCompile(`(?m)^## \[(\d+\.\d+\.\d+)\]`).FindStringSubmatch(string(changelog))
 	section := sectionAfter(string(changelog), "## [Unreleased]")
-	if released != nil {
-		if rel := sectionAfter(string(changelog), "## ["+released[1]+"]"); strings.Contains(rel, "sourcePodUID") && strings.Contains(rel, "PrometheusRule") {
-			return
-		}
+	if rel := releasedNotes(string(changelog)); strings.Contains(rel, "sourcePodUID") && strings.Contains(rel, "PrometheusRule") {
+		return
 	}
 	for _, want := range []string{"sourcePodUID", "PrometheusRule"} {
 		if !strings.Contains(section, want) {
