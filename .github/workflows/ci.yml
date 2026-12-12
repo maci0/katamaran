@@ -6,7 +6,7 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
-  # fuzz-long (40 targets x 30s) finds parser fault classes the per-push
+  # fuzz-long (44 targets x 30s) finds parser fault classes the per-push
   # seed corpus cannot reach by mutation. It ran only when someone remembered
   # to type `make fuzz-long` locally, so a fuzz-only regression could sit
   # green per-push for months. Run it nightly on main instead; per-push jobs
@@ -351,6 +351,8 @@ jobs:
             cmd/containerd-shim-katamaran-adopted-v2/testdata/fuzz/**/crash-*
             internal/logging/testdata/fuzz/**/crash-*
             internal/migrationmeta/testdata/fuzz/**/crash-*
+            internal/migcontract/testdata/fuzz/**/crash-*
+            internal/httpserve/testdata/fuzz/**/crash-*
           if-no-files-found: warn
           # 90d, not 30: a crasher is the only saved reproducer, and a
           # nightly failure can sit unnoticed past 30 days (weekends,

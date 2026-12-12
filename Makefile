@@ -527,10 +527,10 @@ fuzz: check-go
 
 # Run actual fuzzing for 30s per target. Each target is its own
 # prerequisite so `make -j4 fuzz-long` runs four targets at a time instead
-# of 42 serial 30s runs (~21 min wall). Targets write only their own
+# of 44 serial 30s runs (~22 min wall). Targets write only their own
 # testdata/fuzz/<name>/ corpus on a crasher, so parallel targets never
 # share an output path. Serial `make fuzz-long` still runs every target
-# exactly once; -j only overlaps them. (42 targets)
+# exactly once; -j only overlaps them. (44 targets)
 FUZZ_LONG_TARGETS := fuzz-qmp-ResponseUnmarshal fuzz-qmp-ClientProtocol \
 	fuzz-qmp-BlockJobInfoUnmarshal fuzz-qmp-MigrateInfoUnmarshal \
 	fuzz-qmp-ErrorFormat fuzz-qmp-ArgsSerialization \
@@ -551,7 +551,8 @@ FUZZ_LONG_TARGETS := fuzz-qmp-ResponseUnmarshal fuzz-qmp-ClientProtocol \
 	fuzz-sandboxpersist-FindSandboxPersist fuzz-orchestratorcmd-ReadRequest \
 	fuzz-mgr-HandleAdmit fuzz-shim-ValidAdoptedSandboxID \
 	fuzz-shim-DecodeAdoptedSandboxID fuzz-clispec-TakeOutputAndGate \
-	fuzz-logging-TruncateUTF8Prefix fuzz-migrationmeta-MigrationMetaWriteRead
+	fuzz-logging-TruncateUTF8Prefix fuzz-migrationmeta-MigrationMetaWriteRead \
+	fuzz-migcontract-MigcontractValidators fuzz-httpserve-PromLabelValue
 
 .PHONY: $(FUZZ_LONG_TARGETS)
 fuzz-long: $(FUZZ_LONG_TARGETS)
@@ -640,6 +641,10 @@ fuzz-logging-TruncateUTF8Prefix:
 	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/logging/ -fuzz=FuzzTruncateUTF8Prefix -fuzztime=30s
 fuzz-migrationmeta-MigrationMetaWriteRead:
 	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/migrationmeta/ -fuzz=FuzzMigrationMetaWriteRead -fuzztime=30s
+fuzz-migcontract-MigcontractValidators:
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/migcontract/ -fuzz=FuzzMigcontractValidators -fuzztime=30s
+fuzz-httpserve-PromLabelValue:
+	GOFLAGS= GOENV=off GOWORK=off GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOPRIVATE=off GOTOOLCHAIN=local go test ./internal/httpserve/ -fuzz=FuzzPromLabelValue -fuzztime=30s
 
 CE ?= $(shell command -v podman 2>/dev/null || echo docker)
 # GOARCH is declared and exported at the top of this file (see the
