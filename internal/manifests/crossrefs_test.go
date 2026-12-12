@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/maci0/katamaran/internal/testutil"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 )
@@ -19,7 +20,7 @@ import (
 // spec.sourcePod.namespace must equal the CR's. Pinning default in
 // the manifest makes -n-less apply land where the script reads it.
 func TestScriptManifestsPinTheirNamespace(t *testing.T) {
-	root := repoRoot(t)
+	root := testutil.RepoRoot(t)
 	checked := 0
 	for _, dir := range []string{"scripts/manifests", "scripts"} {
 		entries, err := os.ReadDir(filepath.Join(root, dir))
@@ -80,7 +81,7 @@ func TestScriptManifestsPinTheirNamespace(t *testing.T) {
 // no apply-time error. kata-qemu itself is cluster-provided (Kata
 // install), so only the adopting class declared here is pinned.
 func TestAdoptionRuntimeClassesResolve(t *testing.T) {
-	root := repoRoot(t)
+	root := testutil.RepoRoot(t)
 	src, err := os.ReadFile(filepath.Join(root, "internal", "controller", "reconciler.go"))
 	if err != nil {
 		t.Fatalf("read reconciler.go: %v", err)
@@ -125,7 +126,7 @@ func TestAdoptionRuntimeClassesResolve(t *testing.T) {
 // verb on its own pod). If the stamp loses `patch` on pods, the
 // webhook Service silently routes admission traffic nowhere.
 func TestMgrLeaderLabelRBACMatchesWebhookSelector(t *testing.T) {
-	root := repoRoot(t)
+	root := testutil.RepoRoot(t)
 	mainSrc, err := os.ReadFile(filepath.Join(root, "cmd", "katamaran-mgr", "main.go"))
 	if err != nil {
 		t.Fatalf("read main.go: %v", err)
@@ -179,7 +180,7 @@ func TestMultiContainerPodsNameADefaultContainer(t *testing.T) {
 	const key = "kubectl.kubernetes.io/default-container"
 	checked := 0
 	for _, path := range manifestFiles(t) {
-		rel, _ := filepath.Rel(repoRoot(t), path)
+		rel, _ := filepath.Rel(testutil.RepoRoot(t), path)
 		for _, obj := range decodeAll(t, path) {
 			var containers []any
 			var labels, annotations map[string]string
@@ -230,7 +231,7 @@ func TestMultiContainerPodsNameADefaultContainer(t *testing.T) {
 // create (resourceNames does not restrict create), and no ClusterRole
 // rule in manager.yaml may grant leases.
 func TestMgrLeaseGrantIsNamespaced(t *testing.T) {
-	root := repoRoot(t)
+	root := testutil.RepoRoot(t)
 	namespaced, cluster := 0, 0
 	for _, path := range manifestFiles(t) {
 		rel, _ := filepath.Rel(root, path)

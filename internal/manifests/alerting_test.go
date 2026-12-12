@@ -1,6 +1,7 @@
 package manifests
 
 import (
+	"github.com/maci0/katamaran/internal/testutil"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,7 +21,7 @@ import (
 // contract lives in README.md and in the mgr debug registry, both of
 // which must stay in step with monitoring.yaml.
 func TestPrometheusRulesAlertOnEmittedSeries(t *testing.T) {
-	root := repoRoot(t)
+	root := testutil.RepoRoot(t)
 	monitoring, err := os.ReadFile(filepath.Join(root, "deploy", "monitoring.yaml"))
 	if err != nil {
 		t.Fatalf("read deploy/monitoring.yaml: %v", err)

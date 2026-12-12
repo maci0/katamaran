@@ -14,6 +14,7 @@
 package ciworkflows
 
 import (
+	"github.com/maci0/katamaran/internal/testutil"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -21,27 +22,9 @@ import (
 	"testing"
 )
 
-func repoRoot(t *testing.T) string {
-	t.Helper()
-	dir, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("getwd: %v", err)
-	}
-	for {
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-			return dir
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			t.Fatalf("go.mod not found above %s", dir)
-		}
-		dir = parent
-	}
-}
-
 func readRepoFile(t *testing.T, rel string) string {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), filepath.FromSlash(rel)))
+	raw, err := os.ReadFile(filepath.Join(testutil.RepoRoot(t), filepath.FromSlash(rel)))
 	if err != nil {
 		t.Fatalf("read %s: %v", rel, err)
 	}
@@ -831,7 +814,7 @@ var fuzzEntryRe = regexp.MustCompile(`(?m)^func Fuzz\w+\(f \*testing\.F\)`)
 // fuzzTargetNames walks the tree for Fuzz entry points.
 func fuzzTargetNames(t *testing.T) []string {
 	t.Helper()
-	root := repoRoot(t)
+	root := testutil.RepoRoot(t)
 	var names []string
 	fuzzRe := regexp.MustCompile(`(?m)^func (Fuzz\w+)\(f \*testing\.F\)`)
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
@@ -902,7 +885,7 @@ func TestFuzzLongRunsOnSchedule(t *testing.T) {
 	// file (fuzzTargetNames carries only names), so adding a target in
 	// a new package fails here until its path is listed.
 	fuzzPkgs := map[string]bool{}
-	walkErr := filepath.WalkDir(repoRoot(t), func(path string, d os.DirEntry, err error) error {
+	walkErr := filepath.WalkDir(testutil.RepoRoot(t), func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -921,7 +904,7 @@ func TestFuzzLongRunsOnSchedule(t *testing.T) {
 			return rerr
 		}
 		if fuzzEntryRe.Match(raw) {
-			rel, rerr := filepath.Rel(repoRoot(t), filepath.Dir(path))
+			rel, rerr := filepath.Rel(testutil.RepoRoot(t), filepath.Dir(path))
 			if rerr != nil {
 				return rerr
 			}
@@ -1186,7 +1169,7 @@ func TestDependabotDockerEntriesNameRealDockerfiles(t *testing.T) {
 				break
 			}
 		}
-		matches, _ := filepath.Glob(filepath.Join(repoRoot(t), dir, "Dockerfile*"))
+		matches, _ := filepath.Glob(filepath.Join(testutil.RepoRoot(t), dir, "Dockerfile*"))
 		if len(matches) == 0 {
 			t.Errorf(".github/dependabot.yml: docker entry for %q names no Dockerfile* file; Dependabot would never scan it", dir)
 		}

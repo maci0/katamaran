@@ -20,6 +20,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/maci0/katamaran/internal/testutil"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -38,24 +39,6 @@ var crdGroupKinds = map[string]bool{
 	"kind.x-k8s.io":         true, // kind cluster configs under scripts/manifests
 }
 
-func repoRoot(t *testing.T) string {
-	t.Helper()
-	dir, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("getwd: %v", err)
-	}
-	for {
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-			return dir
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			t.Fatal("could not find go.mod above the working directory")
-		}
-		dir = parent
-	}
-}
-
 // manifestFiles returns every first-party manifest the applier can be
 // pointed at. The orchestrator's Job templates are included: they are
 // rendered with ${VAR} placeholders, but the placeholders are string
@@ -67,7 +50,7 @@ func repoRoot(t *testing.T) string {
 // stay out via the kind filter in decodeAll's callers.
 func manifestFiles(t *testing.T) []string {
 	t.Helper()
-	root := repoRoot(t)
+	root := testutil.RepoRoot(t)
 	var files []string
 	for _, dir := range []string{
 		"deploy",
@@ -135,7 +118,7 @@ func decodeAll(t *testing.T, path string) []*unstructured.Unstructured {
 // fails the decode or the conversion.
 func TestManifestsDecodeTyped(t *testing.T) {
 	for _, path := range manifestFiles(t) {
-		rel, _ := filepath.Rel(repoRoot(t), path)
+		rel, _ := filepath.Rel(testutil.RepoRoot(t), path)
 		for _, obj := range decodeAll(t, path) {
 			gvk := obj.GroupVersionKind()
 			if crdGroupKinds[gvk.Group] {
@@ -275,7 +258,7 @@ func sortedKeys(m map[string]any) []string {
 // rejects on: a name that disagrees with spec.names.plural, a scope that is
 // neither Namespaced nor Cluster, no served version, or no storage version.
 func TestCRDsAreWellFormed(t *testing.T) {
-	root := repoRoot(t)
+	root := testutil.RepoRoot(t)
 	crdDir := filepath.Join(root, "config", "crd")
 	entries, err := os.ReadDir(crdDir)
 	if err != nil {
@@ -371,7 +354,7 @@ func TestCRDsAreWellFormed(t *testing.T) {
 // and the failure surfaces at migration time rather than at apply time, so
 // nothing else in the tree reports it.
 func TestServiceAccountReferencesResolve(t *testing.T) {
-	root := repoRoot(t)
+	root := testutil.RepoRoot(t)
 	declared := map[string][]string{}
 	referenced := map[string][]string{}
 
@@ -438,7 +421,7 @@ func TestServiceAccountReferencesResolve(t *testing.T) {
 // selector that matches no Service scrapes nothing, and Prometheus reports
 // no error, so a rename on one side is invisible until the graph goes flat.
 func TestServiceMonitorsSelectADeclaredService(t *testing.T) {
-	root := repoRoot(t)
+	root := testutil.RepoRoot(t)
 	// A ServiceMonitor selects Services by their metadata.labels, not by
 	// spec.selector (the pod selector). Reading spec.selector passes only
 	// while the two label sets coincide, so a rename on either side alone
@@ -529,7 +512,7 @@ func TestServiceMonitorsSelectADeclaredService(t *testing.T) {
 // the check still fails if the static part of such a selector stops
 // matching.
 func TestServicesSelectAPodTemplate(t *testing.T) {
-	root := repoRoot(t)
+	root := testutil.RepoRoot(t)
 	type workload struct {
 		namespace string
 		labels    map[string]string
@@ -621,7 +604,7 @@ func TestServicesSelectAPodTemplate(t *testing.T) {
 // admission traffic to a blackhole (or, with failurePolicy=Ignore, turns
 // the webhook silently into a no-op).
 func TestWebhookServicesResolve(t *testing.T) {
-	root := repoRoot(t)
+	root := testutil.RepoRoot(t)
 	services := map[string]map[string]bool{} // "ns/name" -> port numbers as strings
 	for _, path := range manifestFiles(t) {
 		for _, obj := range decodeAll(t, path) {
@@ -692,7 +675,7 @@ func TestWebhookServicesResolve(t *testing.T) {
 // produce the same objects, and a CRB subject's namespace cannot drift away
 // from its ServiceAccount's.
 func TestInstallManifestsPinTheirNamespace(t *testing.T) {
-	root := repoRoot(t)
+	root := testutil.RepoRoot(t)
 	clusterScoped := map[schema.GroupKind]bool{
 		{Group: "rbac.authorization.k8s.io", Kind: "ClusterRole"}:                       true,
 		{Group: "rbac.authorization.k8s.io", Kind: "ClusterRoleBinding"}:                true,
@@ -728,7 +711,7 @@ func TestInstallManifestsPinTheirNamespace(t *testing.T) {
 // ServiceAccount it names. A dangling roleRef leaves the binding in place
 // granting nothing, which reads as a working install.
 func TestRoleRefsResolve(t *testing.T) {
-	root := repoRoot(t)
+	root := testutil.RepoRoot(t)
 	roles := map[schema.GroupKind]map[string]bool{
 		{Group: "rbac.authorization.k8s.io", Kind: "Role"}:        {},
 		{Group: "rbac.authorization.k8s.io", Kind: "ClusterRole"}: {},

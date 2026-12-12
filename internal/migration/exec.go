@@ -77,7 +77,7 @@ func (o *cappedCommandOutput) String() string {
 		}
 		s += "... [truncated]"
 	}
-	return sanitizeInvalidUTF8(s)
+	return logging.SanitizeUTF8(s)
 }
 
 // runCmdInNetns executes a command inside the given network namespace.

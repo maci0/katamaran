@@ -1,9 +1,6 @@
 package controller
 
 import (
-	"strings"
-	"unicode/utf8"
-
 	"github.com/maci0/katamaran/internal/logging"
 )
 
@@ -21,9 +18,7 @@ const maxStatusTextBytes = 4096
 // valid text around them) and the result is capped at maxStatusTextBytes
 // on a grapheme boundary.
 func sanitizeStatusText(s string) string {
-	if !utf8.ValidString(s) {
-		s = strings.ToValidUTF8(s, "\uFFFD")
-	}
+	s = logging.SanitizeUTF8(s)
 	if len(s) > maxStatusTextBytes {
 		s = logging.TruncateUTF8Prefix(s, maxStatusTextBytes)
 	}

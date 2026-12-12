@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/maci0/katamaran/internal/testutil"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	k8syaml "k8s.io/apimachinery/pkg/util/yaml"
 )
@@ -34,7 +35,7 @@ func TestHeredocManifestsMeetHardeningFloor(t *testing.T) {
 		filepath.Join("scripts", "minikube-test.sh"),
 		filepath.Join("scripts", "e2e.sh"),
 	}
-	root := repoRoot(t)
+	root := testutil.RepoRoot(t)
 	heredocRe := regexp.MustCompile(`<<-?\s*'?([A-Za-z_][A-Za-z0-9_]*)'?`)
 	substRe := regexp.MustCompile(`\$(\{[A-Za-z_][A-Za-z0-9_]*\}|\{[A-Za-z_][A-Za-z0-9_]*[^}]*\}|[A-Za-z_][A-Za-z0-9_]*)`)
 
@@ -285,7 +286,7 @@ func checkHeredocMigration(t *testing.T, rel, name string, obj *unstructured.Uns
 
 func migrationCRDSchema(t *testing.T) (props, required map[string]bool) {
 	t.Helper()
-	docs := decodeAll(t, filepath.Join(repoRoot(t), "config", "crd", "migration.yaml"))
+	docs := decodeAll(t, filepath.Join(testutil.RepoRoot(t), "config", "crd", "migration.yaml"))
 	if len(docs) == 0 {
 		t.Fatal("CRD decoded no documents")
 	}

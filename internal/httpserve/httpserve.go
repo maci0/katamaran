@@ -2,8 +2,8 @@
 // and mgr servers: listen-address validation, graceful shutdown,
 // Prometheus label quoting, and the plain JSON error envelope the
 // mgr listeners (debug, webhook) answer with. It depends on nothing in
-// this module, so neither server need import the other (or mgr's
-// controller) for a helper.
+// this module apart from the logging leaf helpers, so neither server
+// need import the other (or mgr's controller) for a helper.
 package httpserve
 
 import (
@@ -15,6 +15,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/maci0/katamaran/internal/logging"
 )
 
 // ValidListenAddr reports whether addr is host:port with a resolvable port.
@@ -95,7 +97,7 @@ func Serve(ctx context.Context, srv *http.Server, serve func() error, timeout ti
 // the text parser accepts (\\, \" and \n). Go %q also emits \xNN for
 // control/invalid bytes, which the parser rejects, failing the scrape.
 func PromLabelValue(v string) string {
-	v = strings.ToValidUTF8(v, "�")
+	v = logging.SanitizeUTF8(v)
 	r := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`)
 	return `"` + r.Replace(v) + `"`
 }

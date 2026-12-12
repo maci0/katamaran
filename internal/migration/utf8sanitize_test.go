@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/maci0/katamaran/internal/logging"
 )
 
 func TestSanitizeInvalidUTF8(t *testing.T) {
@@ -20,11 +22,11 @@ func TestSanitizeInvalidUTF8(t *testing.T) {
 		{"genuine � kept", "genuine � kept"},
 		{"", ""},
 	} {
-		if got := sanitizeInvalidUTF8(tc.in); got != tc.want {
-			t.Errorf("sanitizeInvalidUTF8(%q) = %q, want %q", tc.in, got, tc.want)
+		if got := logging.SanitizeUTF8(tc.in); got != tc.want {
+			t.Errorf("logging.SanitizeUTF8(%q) = %q, want %q", tc.in, got, tc.want)
 		}
-		if got := sanitizeInvalidUTF8(tc.in); !utf8.ValidString(got) {
-			t.Errorf("sanitizeInvalidUTF8(%q) = %q invalid", tc.in, got)
+		if got := logging.SanitizeUTF8(tc.in); !utf8.ValidString(got) {
+			t.Errorf("logging.SanitizeUTF8(%q) = %q invalid", tc.in, got)
 		}
 	}
 }

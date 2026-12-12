@@ -15,7 +15,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -1005,9 +1004,7 @@ func (a *App) appendLog(msg string) {
 	// with U+FFFD per-field, but the stored line itself stays invalid and
 	// every consumer re-decides. Sanitize once at ingestion, preserving
 	// valid text around the invalid bytes.
-	if !utf8.ValidString(msg) {
-		msg = strings.ToValidUTF8(msg, "�")
-	}
+	msg = logging.SanitizeUTF8(msg)
 	msg = stripTerminalEscapes(msg)
 	if len(msg) > maxLogLineSize {
 		// Grapheme-safe: a rune-boundary cut can still orphan a combining

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/maci0/katamaran/internal/testutil"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
@@ -25,7 +26,7 @@ func TestThirdPartyImagesArePinnedAndFloored(t *testing.T) {
 	}
 	checkedPods := 0
 	for _, path := range files {
-		rel, _ := filepath.Rel(repoRoot(t), path)
+		rel, _ := filepath.Rel(testutil.RepoRoot(t), path)
 		for _, obj := range decodeAll(t, path) {
 			if crdGroupKinds[obj.GroupVersionKind().Group] {
 				continue
@@ -92,7 +93,7 @@ func TestThirdPartyImagesArePinnedAndFloored(t *testing.T) {
 func TestShippedImagesPullAlways(t *testing.T) {
 	checked := 0
 	for _, path := range manifestFiles(t) {
-		rel, _ := filepath.Rel(repoRoot(t), path)
+		rel, _ := filepath.Rel(testutil.RepoRoot(t), path)
 		for _, obj := range decodeAll(t, path) {
 			if crdGroupKinds[obj.GroupVersionKind().Group] {
 				continue

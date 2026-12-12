@@ -5,6 +5,7 @@
 package images
 
 import (
+	"github.com/maci0/katamaran/internal/testutil"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,28 +26,9 @@ var dockerfiles = map[string]struct {
 
 const rootRationaleMarker = "No USER:"
 
-// repoRoot walks up from the test's working directory to the module root.
-func repoRoot(t *testing.T) string {
-	t.Helper()
-	dir, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("getwd: %v", err)
-	}
-	for {
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-			return dir
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			t.Fatal("go.mod not found above the test working directory")
-		}
-		dir = parent
-	}
-}
-
 func readDockerfile(t *testing.T, name string) string {
 	t.Helper()
-	path := filepath.Join(repoRoot(t), name)
+	path := filepath.Join(testutil.RepoRoot(t), name)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read %s: %v", name, err)

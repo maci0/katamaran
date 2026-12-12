@@ -1,6 +1,7 @@
 package logging
 
 import (
+	"strings"
 	"unicode"
 	"unicode/utf8"
 	"unsafe"
@@ -103,4 +104,17 @@ func IsClusterContinuation(r rune) bool {
 	return unicode.Is(unicode.Mn, r) || unicode.Is(unicode.Me, r) || unicode.Is(unicode.Mc, r) ||
 		(r >= 0xfe00 && r <= 0xfe0f) ||
 		(r >= 0x1f3fb && r <= 0x1f3ff)
+}
+
+// SanitizeUTF8 replaces every run of invalid UTF-8 bytes with a single
+// U+FFFD while preserving valid runes (including a genuine U+FFFD) and
+// the valid text around bad bytes. encoding/json would mangle invalid
+// bytes to U+FFFD anyway; doing it here makes text handlers, JSON
+// output, and log scrapers agree on the same bytes instead of each
+// consumer re-deciding.
+func SanitizeUTF8(s string) string {
+	if utf8.ValidString(s) {
+		return s
+	}
+	return strings.ToValidUTF8(s, "\uFFFD")
 }

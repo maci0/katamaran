@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/maci0/katamaran/internal/testutil"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
@@ -74,7 +75,7 @@ func podTemplates(t *testing.T) []podTemplate {
 	t.Helper()
 	var out []podTemplate
 	for _, path := range manifestFiles(t) {
-		rel, _ := filepath.Rel(repoRoot(t), path)
+		rel, _ := filepath.Rel(testutil.RepoRoot(t), path)
 		for _, obj := range decodeAll(t, path) {
 			if obj.GetKind() == "Pod" {
 				spec, _, _ := unstructured.NestedMap(obj.Object, "spec")
@@ -114,7 +115,7 @@ func TestServiceTargetPortsResolve(t *testing.T) {
 	}
 	checked := 0
 	for _, path := range manifestFiles(t) {
-		rel, _ := filepath.Rel(repoRoot(t), path)
+		rel, _ := filepath.Rel(testutil.RepoRoot(t), path)
 		for _, obj := range decodeAll(t, path) {
 			if obj.GetKind() != "Service" {
 				continue
@@ -209,7 +210,7 @@ func TestPDBAndAffinitySelectorsMatchATemplate(t *testing.T) {
 	}
 	pdbChecked, affChecked := 0, 0
 	for _, path := range manifestFiles(t) {
-		rel, _ := filepath.Rel(repoRoot(t), path)
+		rel, _ := filepath.Rel(testutil.RepoRoot(t), path)
 		for _, obj := range decodeAll(t, path) {
 			if obj.GetKind() == "PodDisruptionBudget" {
 				sel, found, _ := unstructured.NestedMap(obj.Object, "spec", "selector")
@@ -387,7 +388,7 @@ func TestJobsAreBoundedAndUniquelyNamed(t *testing.T) {
 	owners := map[identity][]string{}
 	jobChecked := 0
 	for _, path := range manifestFiles(t) {
-		rel, _ := filepath.Rel(repoRoot(t), path)
+		rel, _ := filepath.Rel(testutil.RepoRoot(t), path)
 		for _, obj := range decodeAll(t, path) {
 			if crdGroupKinds[obj.GroupVersionKind().Group] {
 				continue
@@ -432,7 +433,7 @@ func TestJobsAreBoundedAndUniquelyNamed(t *testing.T) {
 func TestWorkloadSelectorsAreTemplateSubsets(t *testing.T) {
 	checked := 0
 	for _, path := range manifestFiles(t) {
-		rel, _ := filepath.Rel(repoRoot(t), path)
+		rel, _ := filepath.Rel(testutil.RepoRoot(t), path)
 		for _, obj := range decodeAll(t, path) {
 			switch obj.GetKind() {
 			case "Deployment", "DaemonSet", "StatefulSet":

@@ -1,31 +1,13 @@
 package buildinfo
 
 import (
+	"github.com/maci0/katamaran/internal/testutil"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 )
-
-// repoRoot walks up from the test's working directory to the module root.
-func repoRoot(t *testing.T) string {
-	t.Helper()
-	dir, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("getwd: %v", err)
-	}
-	for {
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-			return dir
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			t.Fatal("could not find go.mod above the working directory")
-		}
-		dir = parent
-	}
-}
 
 // sectionAfter returns the text between a markdown heading and the next
 // heading of the same level.
@@ -50,7 +32,7 @@ func sectionAfter(text, heading string) string {
 func TestSupportedVersionMatchesRelease(t *testing.T) {
 	t.Parallel()
 
-	root := repoRoot(t)
+	root := testutil.RepoRoot(t)
 	changelog, err := os.ReadFile(filepath.Join(root, "CHANGELOG.md"))
 	if err != nil {
 		t.Fatalf("read CHANGELOG.md: %v", err)
@@ -127,7 +109,7 @@ func TestSupportedVersionMatchesRelease(t *testing.T) {
 func TestUnreleasedBreakingChangesPresent(t *testing.T) {
 	t.Parallel()
 
-	root := repoRoot(t)
+	root := testutil.RepoRoot(t)
 	changelog, err := os.ReadFile(filepath.Join(root, "CHANGELOG.md"))
 	if err != nil {
 		t.Fatalf("read CHANGELOG.md: %v", err)
@@ -159,7 +141,7 @@ func TestUnreleasedBreakingChangesPresent(t *testing.T) {
 // is released under a numbered heading the pin is moot.
 func TestUnreleasedLogKeysMatchSetupLogger(t *testing.T) {
 	t.Parallel()
-	root := repoRoot(t)
+	root := testutil.RepoRoot(t)
 	changelog, err := os.ReadFile(filepath.Join(root, "CHANGELOG.md"))
 	if err != nil {
 		t.Fatalf("read CHANGELOG.md: %v", err)
@@ -188,7 +170,7 @@ func TestUnreleasedLogKeysMatchSetupLogger(t *testing.T) {
 func TestUnreleasedDocumentsStagedValidations(t *testing.T) {
 	t.Parallel()
 
-	root := repoRoot(t)
+	root := testutil.RepoRoot(t)
 	changelog, err := os.ReadFile(filepath.Join(root, "CHANGELOG.md"))
 	if err != nil {
 		t.Fatalf("read CHANGELOG.md: %v", err)
@@ -214,7 +196,7 @@ func TestUnreleasedDocumentsStagedValidations(t *testing.T) {
 // TestUnreleasedDepVersionsMatchGoMod pins Unreleased dep claims to go.mod.
 func TestUnreleasedDepVersionsMatchGoMod(t *testing.T) {
 	t.Parallel()
-	root := repoRoot(t)
+	root := testutil.RepoRoot(t)
 	changelog, err := os.ReadFile(filepath.Join(root, "CHANGELOG.md"))
 	if err != nil {
 		t.Fatalf("read CHANGELOG.md: %v", err)
@@ -259,7 +241,7 @@ func TestUnreleasedDepVersionsMatchGoMod(t *testing.T) {
 // released under a numbered heading.
 func TestUnreleasedAnnouncesCurrentReleaseSurfaces(t *testing.T) {
 	t.Parallel()
-	root := repoRoot(t)
+	root := testutil.RepoRoot(t)
 	changelog, err := os.ReadFile(filepath.Join(root, "CHANGELOG.md"))
 	if err != nil {
 		t.Fatalf("read CHANGELOG.md: %v", err)

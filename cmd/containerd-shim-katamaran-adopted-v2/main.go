@@ -467,7 +467,7 @@ func writeShimLog(f *os.File, maxBytes int64, record []byte) (err error) {
 	// bad byte from a child diagnostic) it expands while trimming, so the
 	// stored record stays valid UTF-8 without exceeding maxBytes.
 	if !utf8.Valid(record) {
-		record = []byte(strings.ToValidUTF8(string(record), "\uFFFD"))
+		record = []byte(logging.SanitizeUTF8(string(record)))
 	}
 	// Enforce the bound last. The cut can land inside a multi-byte
 	// sequence, leaving the kept window starting on a continuation byte
@@ -480,7 +480,7 @@ func writeShimLog(f *os.File, maxBytes int64, record []byte) (err error) {
 			record = record[1:]
 		}
 		if !utf8.Valid(record) {
-			record = []byte(strings.ToValidUTF8(string(record), "\uFFFD"))
+			record = []byte(logging.SanitizeUTF8(string(record)))
 		}
 	}
 	// Residual invalid bytes (e.g. a lone \xff from a child diagnostic)
@@ -489,7 +489,7 @@ func writeShimLog(f *os.File, maxBytes int64, record []byte) (err error) {
 	// byte bound: U+FFFD is 3 bytes against 1 for a bad byte, so the
 	// cleaned record can exceed maxBytes.
 	if !utf8.Valid(record) {
-		record = []byte(strings.ToValidUTF8(string(record), "�"))
+		record = []byte(logging.SanitizeUTF8(string(record)))
 	}
 	// Sanitizing can expand the record past maxBytes (1 bad byte ->
 	// 3-byte U+FFFD), on either path above: the over-long branch
@@ -527,7 +527,7 @@ func boundLogRecord(record []byte, maxBytes int64) []byte {
 			record = record[1:]
 		}
 		if !utf8.Valid(record) {
-			record = []byte(strings.ToValidUTF8(string(record), "�"))
+			record = []byte(logging.SanitizeUTF8(string(record)))
 			record = boundLogRecord(record, maxBytes)
 		} else {
 			// Drop a leading cluster fragment: a record starting

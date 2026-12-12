@@ -1,10 +1,12 @@
 // Package testutil holds test-only helpers shared across packages
 // without tying them to a feature package (e.g. qmptest for a generic
-// temp directory). Nothing here is imported by production code.
+// temp directory, or a repo-root walk for tests that read files from
+// the module root). Nothing here is imported by production code.
 package testutil
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -23,4 +25,26 @@ func ShortTempDir(t *testing.T) string {
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	return dir
+}
+
+// RepoRoot walks up from the test working directory to the module
+// root (the first directory holding a go.mod). Tests that read repo
+// files (Dockerfiles, workflows, manifests, CHANGELOG.md) use it
+// instead of copying the walk per package.
+func RepoRoot(t *testing.T) string {
+	t.Helper()
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("getwd: %v", err)
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			t.Fatalf("go.mod not found above %s", dir)
+		}
+		dir = parent
+	}
 }

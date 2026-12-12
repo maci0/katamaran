@@ -1680,7 +1680,7 @@ func (w *logWriter) emit(raw []byte) {
 		// record will carry: ToValidUTF8 can expand invalid bytes past
 		// the cap, so cut after sanitizing, not before.
 		if !utf8.Valid(raw) {
-			raw = []byte(sanitizeInvalidUTF8(string(raw)))
+			raw = []byte(logging.SanitizeUTF8(string(raw)))
 		}
 		raw = raw[:logging.TruncateUTF8PrefixBytes(raw, maxChildProcessLogLine)]
 		truncated = true
@@ -1698,7 +1698,7 @@ func (w *logWriter) emit(raw []byte) {
 	// invalid rune preserves the valid prefix and suffix instead of
 	// trimming from the end until nothing remains.
 	if !utf8.Valid(raw) {
-		raw = []byte(sanitizeInvalidUTF8(string(raw)))
+		raw = []byte(logging.SanitizeUTF8(string(raw)))
 		truncated = true
 	}
 	if len(raw) == 0 {

@@ -1,6 +1,7 @@
 package images
 
 import (
+	"github.com/maci0/katamaran/internal/testutil"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -78,7 +79,7 @@ func TestBuilderPinsMicroarchAndWorkspace(t *testing.T) {
 // TestGoPinMatchesDockerBuilderTags below; the go.mod floor stays
 // lower by design.
 func TestBuilderGoNotOlderThanGoMod(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "go.mod"))
+	raw, err := os.ReadFile(filepath.Join(testutil.RepoRoot(t), "go.mod"))
 	if err != nil {
 		t.Fatalf("read go.mod: %v", err)
 	}
@@ -125,7 +126,7 @@ var goPinRe = regexp.MustCompile(`(?m)^GO_PIN (?:\?=|:=) (\d+)\.(\d+)\.(\d+)`)
 // pins here makes every recipe that builds (vet/test/fuzz/smoke) inherit
 // them; a recipe line may still re-pin the same literals explicitly.
 func TestMakefileExportsShipLevelMicroarch(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "Makefile"))
+	raw, err := os.ReadFile(filepath.Join(testutil.RepoRoot(t), "Makefile"))
 	if err != nil {
 		t.Fatalf("read Makefile: %v", err)
 	}
@@ -137,7 +138,7 @@ func TestMakefileExportsShipLevelMicroarch(t *testing.T) {
 }
 
 func TestHostileGoEnvPinnedInMakefileAndCI(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "Makefile"))
+	raw, err := os.ReadFile(filepath.Join(testutil.RepoRoot(t), "Makefile"))
 	if err != nil {
 		t.Fatalf("read Makefile: %v", err)
 	}
@@ -146,7 +147,7 @@ func TestHostileGoEnvPinnedInMakefileAndCI(t *testing.T) {
 			t.Errorf("Makefile: does not %q (hostile host-env pin, mirrors Docker builders)", pin)
 		}
 	}
-	ci, err := os.ReadFile(filepath.Join(repoRoot(t), ".github/workflows/ci.yml"))
+	ci, err := os.ReadFile(filepath.Join(testutil.RepoRoot(t), ".github/workflows/ci.yml"))
 	if err != nil {
 		t.Fatalf("read ci.yml: %v", err)
 	}
@@ -166,7 +167,7 @@ func TestHostileGoEnvPinnedInMakefileAndCI(t *testing.T) {
 // matched --platform/TARGETARCH so a cross-arch binary cannot land in a
 // same-arch image.
 func TestMakefileImageBuildsPullBases(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "Makefile"))
+	raw, err := os.ReadFile(filepath.Join(testutil.RepoRoot(t), "Makefile"))
 	if err != nil {
 		t.Fatalf("read Makefile: %v", err)
 	}
@@ -174,7 +175,7 @@ func TestMakefileImageBuildsPullBases(t *testing.T) {
 	if n := strings.Count(string(raw), pullBuild); n != 4 {
 		t.Errorf("Makefile: %q found %d times, want 4 (image/dashboard/mgr/factory must all --pull bases)", pullBuild, n)
 	}
-	install, err := os.ReadFile(filepath.Join(repoRoot(t), "docs/INSTALL.md"))
+	install, err := os.ReadFile(filepath.Join(testutil.RepoRoot(t), "docs/INSTALL.md"))
 	if err != nil {
 		t.Fatalf("read docs/INSTALL.md: %v", err)
 	}
@@ -194,7 +195,7 @@ func TestMakefileImageBuildsPullBases(t *testing.T) {
 // builds on a compiler no image ships. Bump both together; the go.mod floor
 // stays lower by design.
 func TestGoPinMatchesDockerBuilderTags(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "Makefile"))
+	raw, err := os.ReadFile(filepath.Join(testutil.RepoRoot(t), "Makefile"))
 	if err != nil {
 		t.Fatalf("read Makefile: %v", err)
 	}

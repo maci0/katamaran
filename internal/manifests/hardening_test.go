@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/maci0/katamaran/internal/testutil"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
@@ -79,7 +80,7 @@ var capabilitiesAddAllowlist = map[string]map[string][]string{
 func TestWorkloadsDeclareHardening(t *testing.T) {
 	checked := 0
 	for _, path := range manifestFiles(t) {
-		rel, _ := filepath.Rel(repoRoot(t), path)
+		rel, _ := filepath.Rel(testutil.RepoRoot(t), path)
 		for _, obj := range decodeAll(t, path) {
 			var podSpec map[string]any
 			var lists []string
@@ -215,7 +216,7 @@ func TestPodsWithoutAPIServerMountNoToken(t *testing.T) {
 	}
 	checked := 0
 	for _, path := range manifestFiles(t) {
-		rel, _ := filepath.Rel(repoRoot(t), path)
+		rel, _ := filepath.Rel(testutil.RepoRoot(t), path)
 		if _, ok := tokenFreePods[rel]; !ok {
 			continue
 		}
@@ -246,7 +247,7 @@ func TestPodsWithoutAPIServerMountNoToken(t *testing.T) {
 		t.Fatalf("checked %d token-free pods, want %d declared; a fixture was renamed or dropped",
 			checked, len(tokenFreePods))
 	}
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "scripts", "minikube-test.sh"))
+	raw, err := os.ReadFile(filepath.Join(testutil.RepoRoot(t), "scripts", "minikube-test.sh"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,7 +280,7 @@ func TestWorkloadsDeclareRecommendedLabels(t *testing.T) {
 	required := []string{"app.kubernetes.io/name", "app.kubernetes.io/version", "app.kubernetes.io/component", "app.kubernetes.io/part-of", "app.kubernetes.io/managed-by"}
 	checked := 0
 	for _, path := range manifestFiles(t) {
-		rel, _ := filepath.Rel(repoRoot(t), path)
+		rel, _ := filepath.Rel(testutil.RepoRoot(t), path)
 		if rel == "internal/orchestrator/templates/job-source.yaml" || rel == "internal/orchestrator/templates/job-dest.yaml" {
 			continue
 		}
@@ -324,7 +325,7 @@ func TestWorkloadsDeclareRecommendedLabels(t *testing.T) {
 // internal/buildinfo/buildinfo.go without importing it.
 func readBuildinfoVersion(t *testing.T) string {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "internal", "buildinfo", "buildinfo.go"))
+	raw, err := os.ReadFile(filepath.Join(testutil.RepoRoot(t), "internal", "buildinfo", "buildinfo.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -351,7 +352,7 @@ func TestLongRunningWorkloadsDeclarePreStop(t *testing.T) {
 	checked := 0
 	graceChecked := 0
 	for _, path := range manifestFiles(t) {
-		rel, _ := filepath.Rel(repoRoot(t), path)
+		rel, _ := filepath.Rel(testutil.RepoRoot(t), path)
 		for _, obj := range decodeAll(t, path) {
 			var podSpec map[string]any
 			switch obj.GetKind() {
@@ -433,7 +434,7 @@ var noProbeContainers = map[string]map[string]bool{
 func TestLongRunningWorkloadsDeclareProbes(t *testing.T) {
 	checked := 0
 	for _, path := range manifestFiles(t) {
-		rel, _ := filepath.Rel(repoRoot(t), path)
+		rel, _ := filepath.Rel(testutil.RepoRoot(t), path)
 		for _, obj := range decodeAll(t, path) {
 			switch obj.GetKind() {
 			case "Deployment", "DaemonSet", "Pod":
