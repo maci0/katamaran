@@ -153,6 +153,15 @@ func LoadRESTConfig(kubeconfig string) (*rest.Config, error) {
 	// that fails later with a "no such file" naming neither the flag nor
 	// the padding. Trim and store, so the explicit path outside a pod and
 	// the in-cluster warning below both see the trimmed value.
+	//
+	// A whitespace-only value is not the same as unset: the operator set
+	// the flag (template rendering can pad a value away), so fail fast
+	// naming it instead of silently falling back to in-cluster/default
+	// loading rules, which would run against different credentials than
+	// requested. Empty remains "in-cluster, or default kubeconfig".
+	if strings.TrimSpace(kubeconfig) == "" && kubeconfig != "" {
+		return nil, fmt.Errorf("kubeconfig: value %q is empty after trimming whitespace; pass a path or omit --kubeconfig", kubeconfig)
+	}
 	kubeconfig = strings.TrimSpace(kubeconfig)
 	if cfg, err := rest.InClusterConfig(); err == nil {
 		if kubeconfig != "" {
@@ -240,9 +249,15 @@ func newFromClient(c kubernetes.Interface) *native {
 }
 
 // SetPodWaitTimeout overrides the default timeout for waiting for migration
-// Job pods to appear. Used by the controller flag / env var path.
+// Job pods to appear. Used by the controller flag / env var path. Values
+// above MaxPodWaitTimeout are clamped to it: the mgr startup path already
+// rejects them, so this is defense-in-depth for any other caller, keeping
+// the operator-level default from exceeding the per-CR cap.
 func SetPodWaitTimeout(o Orchestrator, d time.Duration) {
 	if n, ok := o.(*native); ok && d > 0 {
+		if d > MaxPodWaitTimeout {
+			d = MaxPodWaitTimeout
+		}
 		n.podWaitTimeout.Store(int64(d))
 	}
 }

@@ -28,6 +28,7 @@ while [[ $# -gt 0 ]]; do
             echo "Example: $0 --provider kind 10 25 auto"
             echo ""
             echo "Use 'auto' to test RTT-based auto-downtime calculation."
+            echo "Environment: KATAMARAN_IMAGE  Migration Job image (default: localhost/katamaran:dev)"
             exit 0
             ;;
         --*) error "Unknown option: $1"; exit 2 ;;

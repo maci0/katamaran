@@ -67,9 +67,10 @@ Flags:
   --leader-namespace string       Namespace holding the leader-election Lease (default "kube-system")
   --leader-name string            Lease object name for leader election (default "katamaran-mgr")
   --disable-leader-election       Run reconciler without leader election (single-replica development only)
-  --pod-wait-timeout duration     How long to wait for migration Job pods to appear (default 60s;
-                                  KATAMARAN_POD_WAIT_TIMEOUT env overrides the default but loses to an
-                                  explicitly set flag; per-CR spec.podWaitTimeoutSeconds wins over all)
+  --pod-wait-timeout duration     How long to wait for migration Job pods to appear (default 60s,
+                                  must be >0 and at most 1h; KATAMARAN_POD_WAIT_TIMEOUT env overrides
+                                  the default but loses to an explicitly set flag; per-CR
+                                  spec.podWaitTimeoutSeconds wins over all, capped likewise)
   --webhook-addr string           HTTPS listen address for the validating admission webhook (default ":9443")
   --webhook-service string        Name of the Kubernetes Service the apiserver dials to reach the webhook,
                                   used as TLS SAN (default "katamaran-mgr-webhook")
@@ -93,8 +94,8 @@ Environment variables:
   KATAMARAN_POD_WAIT_TIMEOUT   Overrides the --pod-wait-timeout default; an explicitly set
                                flag wins (Go duration, e.g. 90s or 5m; surrounding
                                whitespace is ignored and a whitespace-only value counts
-                               as unset; an invalid or non-positive value exits 2 rather
-                               than falling back to the default; per-CR
+                               as unset; an invalid, non-positive, or over-1h value exits 2
+                               rather than falling back to the default; per-CR
                                spec.podWaitTimeoutSeconds wins over both)
 
 Examples:
@@ -281,6 +282,9 @@ func main() {
 	// fails at startup with the rest of the configuration errors, rather
 	// than after a successful apiserver connection.
 	resolvedPodWait, err := resolvePodWaitTimeout(fs, *podWaitTimeout)
+	if err == nil {
+		err = validatePodWaitTimeout(resolvedPodWait)
+	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n\n", err)
 		printUsage(os.Stderr)
@@ -455,7 +459,25 @@ func resolvePodWaitTimeout(fs *flag.FlagSet, flagValue time.Duration) (time.Dura
 	if d <= 0 {
 		return 0, fmt.Errorf("KATAMARAN_POD_WAIT_TIMEOUT must be greater than 0, got %s", d)
 	}
+	if d > orchestrator.MaxPodWaitTimeout {
+		return 0, fmt.Errorf("KATAMARAN_POD_WAIT_TIMEOUT %s exceeds maximum %s (same cap as spec.podWaitTimeoutSeconds)", d, orchestrator.MaxPodWaitTimeout)
+	}
 	return d, nil
+}
+
+// validatePodWaitTimeout caps the flag value at the same bound
+// resolvePodWaitTimeout applies to the env value. Without it the operator
+// could set --pod-wait-timeout 100000h (when no env is set) and park every
+// migration for days waiting for a Job pod that will never appear, even
+// though the per-CR surface rejects the equivalent seconds value.
+func validatePodWaitTimeout(d time.Duration) error {
+	if d <= 0 {
+		return fmt.Errorf("--pod-wait-timeout must be greater than 0, got %s", d)
+	}
+	if d > orchestrator.MaxPodWaitTimeout {
+		return fmt.Errorf("--pod-wait-timeout %s exceeds maximum %s (same cap as spec.podWaitTimeoutSeconds)", d, orchestrator.MaxPodWaitTimeout)
+	}
+	return nil
 }
 
 // progressSnapshot adapts controller.MigrationProgressSnapshot to the

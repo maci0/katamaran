@@ -3,10 +3,12 @@ package orchestrator
 import (
 	"errors"
 	"fmt"
-	"github.com/maci0/katamaran/internal/migcontract"
 	"net/netip"
 	"strings"
+	"time"
 	"unicode/utf8"
+
+	"github.com/maci0/katamaran/internal/migcontract"
 
 	"golang.org/x/text/unicode/norm"
 )
@@ -17,6 +19,13 @@ import (
 // value it rejects must not be accepted. See the comment on the
 // PodWaitTimeoutSeconds check in Validate for why an upper bound is required.
 const maxPodWaitTimeoutSeconds = 3600
+
+// MaxPodWaitTimeout is the documented pod-wait bound shared by every config
+// source: CR field, --pod-wait-timeout flag, and KATAMARAN_POD_WAIT_TIMEOUT.
+// Exported so cmd/katamaran-mgr can validate its flag/env values against the
+// same cap Validate enforces for CRs, instead of accepting an unbounded
+// duration the CR surface would reject.
+const MaxPodWaitTimeout = maxPodWaitTimeoutSeconds * time.Second
 
 // maxCNIConvergenceDelaySeconds caps spec.cniConvergenceDelaySeconds. Matches
 // the CRD schema's maximum so the two validators cannot disagree; see the

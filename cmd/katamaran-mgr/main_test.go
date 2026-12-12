@@ -115,6 +115,9 @@ func TestResolvePodWaitTimeout(t *testing.T) {
 		{name: "unitless env is an error", env: "300", wantErr: "KATAMARAN_POD_WAIT_TIMEOUT"},
 		{name: "zero env is an error", env: "0s", wantErr: "must be greater than 0"},
 		{name: "negative env is an error", env: "-1m", wantErr: "must be greater than 0"},
+		{name: "over-cap env is an error", env: "2h", wantErr: "exceeds maximum"},
+		{name: "huge env is an error not overflow", env: "100000h", wantErr: "exceeds maximum"},
+		{name: "env at cap is accepted", env: "1h", want: time.Hour},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -140,6 +143,31 @@ func TestResolvePodWaitTimeout(t *testing.T) {
 			}
 			if got != tt.want {
 				t.Fatalf("resolvePodWaitTimeout = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestValidatePodWaitTimeoutCapsFlag(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		d    time.Duration
+		ok   bool
+	}{
+		{"default accepted", 60 * time.Second, true},
+		{"at cap accepted", time.Hour, true},
+		{"over cap rejected", time.Hour + time.Second, false},
+		{"huge rejected", 100000 * time.Hour, false},
+		{"zero rejected", 0, false},
+		{"negative rejected", -time.Minute, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			err := validatePodWaitTimeout(tt.d)
+			if tt.ok && err != nil {
+				t.Fatalf("validatePodWaitTimeout(%v) = %v, want nil", tt.d, err)
+			}
+			if !tt.ok && err == nil {
+				t.Fatalf("validatePodWaitTimeout(%v) = nil, want error", tt.d)
 			}
 		})
 	}
