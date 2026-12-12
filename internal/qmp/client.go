@@ -368,7 +368,7 @@ func (c *Client) ExecuteInto(ctx context.Context, cmd string, args Args, out any
 	if cmd == "" {
 		return errors.New("QMP command is required")
 	}
-	if _, err := c.executeTyped(ctx, cmd, args, out); err != nil {
+	if err := c.executeInto(ctx, cmd, args, out); err != nil {
 		return fmt.Errorf("qmp %s: %w", c.socket, err)
 	}
 	return nil
@@ -384,6 +384,16 @@ var errDecodeReply = errors.New("decode QMP reply")
 // IsDecodeError reports whether err is a reply-decode failure from
 // ExecuteInto, as opposed to a transport/protocol failure.
 func IsDecodeError(err error) bool { return errors.Is(err, errDecodeReply) }
+
+func (c *Client) executeInto(ctx context.Context, cmd string, args Args, out any) error {
+	_, err := c.executeTyped(ctx, cmd, args, out)
+	return err
+}
+
+func (c *Client) execute(ctx context.Context, cmd string, args Args) (json.RawMessage, error) {
+	ret, err := c.executeTyped(ctx, cmd, args, nil)
+	return ret, err
+}
 
 func (c *Client) executeTyped(ctx context.Context, cmd string, args Args, into any) (json.RawMessage, error) {
 	// Hold ioMu for the whole round-trip so concurrent Execute/WaitForEvent

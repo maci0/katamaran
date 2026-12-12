@@ -26,7 +26,14 @@ MINIKUBE_BRANCH="v1.38.1"
 MINIKUBE_COMMIT="c93a4cb9311efc66b90d33ea03f75f2c4120e9b0"
 ISO_OUTPUT="${PROJECT_ROOT}/out/minikube-amd64.iso"
 
-CE="${CE:-$(command -v podman 2>/dev/null || command -v docker)}"
+CE="${CE:-$(command -v podman 2>/dev/null || command -v docker || true)}"
+# Fail loud here: an empty CE would surface 30 minutes later as a bare
+# `make` error inside the minikube tree. Mirrors e2e.sh's probe.
+if [[ -z "${CE}" ]]; then
+    echo "ERROR: neither podman nor docker found on PATH; one is required to build the ISO." >&2
+    exit 1
+fi
+export CE
 
 # The minikube board, auto-pause binary and ISO target used below are all
 # x86_64-only upstream, so the artifact is amd64-only by construction.
@@ -83,14 +90,14 @@ else
 fi
 
 echo ">>> Building ISO build Docker image..."
-make buildroot-image
+make -C "${MINIKUBE_DIR}" buildroot-image
 
 echo ">>> Building auto-pause binary..."
-make out/auto-pause-amd64
+make -C "${MINIKUBE_DIR}" out/auto-pause-amd64
 
 echo ">>> Building custom minikube ISO (this takes ~30 min on first run)..."
 echo "    Output: ${ISO_OUTPUT}"
-make out/minikube-amd64.iso
+make -C "${MINIKUBE_DIR}" out/minikube-amd64.iso
 
 if [[ -f "${MINIKUBE_DIR}/out/minikube-amd64.iso" ]]; then
     mkdir -p "${PROJECT_ROOT}/out"

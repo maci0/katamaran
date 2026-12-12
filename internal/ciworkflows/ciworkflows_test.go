@@ -679,6 +679,52 @@ func TestE2EFetchesArePinned(t *testing.T) {
 	if !strings.Contains(e2e, "kind version") || !strings.Contains(e2e, "kind version mismatch") {
 		t.Errorf("scripts/e2e.sh: must fail loud on a kind version mismatch (kind provider path)")
 	}
+	// Host helm/kubectl pins: helm renders the Kata/Cilium/OVN charts
+	// and kubectl drives every apply/wait, so a presence-only check let
+	// a host upgrade change rendering or API skew with no commit.
+	// kubectl must track the pinned server minor (KUBERNETES_VERSION);
+	// helm is pinned to the 3.x line the harness was vetted against.
+	helmRe := regexp.MustCompile(`HELM_VERSION="\$\{HELM_VERSION:-(v[0-9]+\.[0-9]+\.[0-9]+)\}"`)
+	kubectlRe := regexp.MustCompile(`KUBECTL_VERSION="\$\{KUBECTL_VERSION:-(v[0-9]+\.[0-9]+\.[0-9]+)\}"`)
+	helmVersion, kubectlVersion := "", ""
+	for _, body := range []string{e2e, mkt} {
+		hm := helmRe.FindStringSubmatch(body)
+		if hm == nil {
+			t.Errorf("harness must pin HELM_VERSION with a full vX.Y.Z default")
+		} else if helmVersion == "" {
+			helmVersion = hm[1]
+		} else if hm[1] != helmVersion {
+			t.Errorf("HELM_VERSION drift: %s, want %s (single version across harnesses)", hm[1], helmVersion)
+		}
+		km2 := kubectlRe.FindStringSubmatch(body)
+		if km2 == nil {
+			t.Errorf("harness must pin KUBECTL_VERSION with a full vX.Y.Z default")
+		} else if kubectlVersion == "" {
+			kubectlVersion = km2[1]
+		} else if km2[1] != kubectlVersion {
+			t.Errorf("KUBECTL_VERSION drift: %s, want %s (single version across harnesses)", km2[1], kubectlVersion)
+		}
+		if !strings.Contains(body, "helm version") || !strings.Contains(body, "helm version mismatch") {
+			t.Errorf("harness must fail loud on a helm version mismatch")
+		}
+		if !strings.Contains(body, "kubectl version --client") || !strings.Contains(body, "kubectl version mismatch") {
+			t.Errorf("harness must fail loud on a kubectl version mismatch")
+		}
+	}
+	if kubectlVersion != "" && !strings.Contains(e2e, `KUBERNETES_VERSION="${KUBERNETES_VERSION:-`+kubectlVersion+`}"`) {
+		t.Errorf("KUBECTL_VERSION %s must match KUBERNETES_VERSION in scripts/e2e.sh (bump together)", kubectlVersion)
+	}
+	// build-minikube-iso.sh must fail loud when no container engine is
+	// present (an empty CE otherwise surfaces as a bare make error)
+	// and must drive the minikube tree explicitly, not the caller's cwd.
+	for _, want := range []string{`make -C "${MINIKUBE_DIR}" buildroot-image`, `make -C "${MINIKUBE_DIR}" out/auto-pause-amd64`, `make -C "${MINIKUBE_DIR}" out/minikube-amd64.iso`} {
+		if !strings.Contains(iso, want) {
+			t.Errorf("scripts/build-minikube-iso.sh: must contain %q (explicit minikube tree)", want)
+		}
+	}
+	if !strings.Contains(iso, "neither podman nor docker") {
+		t.Errorf("scripts/build-minikube-iso.sh: must fail loud naming the missing container engine")
+	}
 	// Kata chart version is one knob: e2e, minikube-test, and the
 	// README quickstart must not drift apart (3.24 vs 3.27 shipped
 	// different helm --set shapes and different default config paths).

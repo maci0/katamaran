@@ -77,6 +77,18 @@ KIND_NODE_IMAGE_DIGEST="${KIND_NODE_IMAGE_DIGEST:-sha256:a1ed56cfb0e7b93589bdf97
 # together. Override via env when a newer pin is vetted. Checked after
 # the presence loop below, on the kind provider path only.
 KIND_VERSION="${KIND_VERSION:-v0.33.0}"
+# Pin the host helm and kubectl binaries too, for the same reason as
+# minikube/kind above: helm renders the Kata/Cilium/OVN charts and
+# kubectl drives every apply/wait, so a host upgrade changes CLI flags,
+# chart rendering, or API skew with no commit saying so. Helm is pinned
+# to the current 3.x line (v3.22.2, the last 3.x security patch before
+# the 3.x EOL; v4 changes defaults this harness does not vet). kubectl
+# tracks KUBERNETES_VERSION: official skew policy is ±1 minor, and this
+# harness pins the exact server minor so a drifted client is caught
+# here, not at a failed apply. Override via env when a newer pin is
+# vetted. Checked after the presence loop below.
+HELM_VERSION="${HELM_VERSION:-v3.22.2}"
+KUBECTL_VERSION="${KUBECTL_VERSION:-v1.37.0}"
 CNI="auto"
 STORAGE="none"
 METHOD="job"
@@ -247,6 +259,22 @@ if [[ "${PROVIDER}" == "kind" ]]; then
         error "kind version mismatch: PATH has ${kind_actual:-unknown}, this harness pins ${KIND_VERSION} (matches KIND_NODE_IMAGE_DIGEST above): install ${KIND_VERSION} or override KIND_VERSION when a newer pin is vetted."
         exit 1
     fi
+fi
+
+# Same pin discipline for helm/kubectl (see HELM_VERSION/KUBECTL_VERSION
+# at the pins): helm version prints e.g.
+# `version.BuildInfo{Version:"v3.22.2", ...}` and kubectl version
+# --client prints a gitVersion line, so extract the version field
+# rather than matching the whole output.
+helm_actual="$(helm version 2>/dev/null | sed -n 's/.*Version:"\(v[^"]*\)".*/\1/p' | head -n 1)"
+if [[ "${helm_actual}" != "${HELM_VERSION}" ]]; then
+    error "helm version mismatch: PATH has ${helm_actual:-unknown}, this harness pins ${HELM_VERSION}: install ${HELM_VERSION} or override HELM_VERSION when a newer pin is vetted."
+    exit 1
+fi
+kubectl_actual="$(kubectl version --client -o yaml 2>/dev/null | sed -n 's/^  gitVersion: //p' | head -n 1)"
+if [[ "${kubectl_actual}" != "${KUBECTL_VERSION}" ]]; then
+    error "kubectl version mismatch: PATH has ${kubectl_actual:-unknown}, this harness pins ${KUBECTL_VERSION} (matches KUBERNETES_VERSION above): install ${KUBECTL_VERSION} or override KUBECTL_VERSION when a newer pin is vetted."
+    exit 1
 fi
 
 log "Starting 2-node ${PROVIDER} cluster (CNI: ${CNI})..."

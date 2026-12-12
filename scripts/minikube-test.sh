@@ -40,6 +40,15 @@ readonly KUBERNETES_VERSION
 # together. Override via env when a newer pin is vetted.
 MINIKUBE_VERSION="${MINIKUBE_VERSION:-v1.38.1}"
 readonly MINIKUBE_VERSION
+# Pin helm/kubectl to match scripts/e2e.sh: helm renders the Kata
+# chart and kubectl drives every apply/wait, so a host upgrade changes
+# rendering or API skew with no commit saying so. kubectl tracks
+# KUBERNETES_VERSION above (the official skew policy is ±1 minor; this
+# harness pins the exact server minor). Bump together with e2e.sh.
+HELM_VERSION="${HELM_VERSION:-v3.22.2}"
+readonly HELM_VERSION
+KUBECTL_VERSION="${KUBECTL_VERSION:-v1.37.0}"
+readonly KUBECTL_VERSION
 
 cd "${SCRIPT_DIR}"
 
@@ -129,6 +138,16 @@ else
     exit 1
 fi
 
+# Presence is not the pin (mirrors e2e.sh): a drifted kubectl client
+# skews against the pinned server minor and fails at apply time.
+kubectl_actual="$(kubectl version --client -o yaml 2>/dev/null | sed -n 's/^  gitVersion: //p' | head -n 1)"
+if [[ "${kubectl_actual}" != "${KUBECTL_VERSION}" ]]; then
+    fail "kubectl version mismatch: PATH has ${kubectl_actual:-unknown}, this harness pins ${KUBECTL_VERSION} (matches KUBERNETES_VERSION above)"
+    echo "FATAL: install kubectl ${KUBECTL_VERSION} or override KUBECTL_VERSION when a newer pin is vetted. Aborting."
+    exit 1
+fi
+pass "kubectl ${KUBECTL_VERSION} is installed"
+
 if command -v helm &>/dev/null; then
     pass "helm is installed"
 else
@@ -136,6 +155,16 @@ else
     echo "FATAL: helm is required (kata-deploy is distributed as a Helm chart). Aborting."
     exit 1
 fi
+
+# Presence is not the pin (mirrors e2e.sh): helm renders the Kata
+# chart, so a drifted host helm changes rendering with no commit.
+helm_actual="$(helm version 2>/dev/null | sed -n 's/.*Version:"\(v[^"]*\)".*/\1/p' | head -n 1)"
+if [[ "${helm_actual}" != "${HELM_VERSION}" ]]; then
+    fail "helm version mismatch: PATH has ${helm_actual:-unknown}, this harness pins ${HELM_VERSION} (matches scripts/e2e.sh)"
+    echo "FATAL: install helm ${HELM_VERSION} or override HELM_VERSION when a newer pin is vetted. Aborting."
+    exit 1
+fi
+pass "helm ${HELM_VERSION} is installed"
 
 NESTED_VIRT=false
 if [[ -f /sys/module/kvm_intel/parameters/nested ]]; then
