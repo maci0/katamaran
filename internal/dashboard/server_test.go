@@ -849,7 +849,7 @@ func TestHandleLoadgenStart_UnknownFieldRejected(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			app := &App{}
-			t.Cleanup(app.stopLoadgen)
+			t.Cleanup(func() { stopLoadgenAndWait(t, app) })
 			var body io.Reader
 			if tc.target == "/api/ping" || tc.target == "/api/httpgen" {
 				body = strings.NewReader("target=192.0.2.1&targt=192.0.2.2")
@@ -951,7 +951,7 @@ func TestHandlePingStart_RecordsCLocaleLatency(t *testing.T) {
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("LANG", "zh_CN.UTF-8")
 	app := &App{}
-	t.Cleanup(app.stopLoadgen)
+	t.Cleanup(func() { stopLoadgenAndWait(t, app) })
 
 	r := httptest.NewRequest(http.MethodPost, "/api/ping?target=10.0.0.1", nil)
 	w := httptest.NewRecorder()
@@ -992,7 +992,7 @@ func TestHandlePingStart_IPv6UsesPing6(t *testing.T) {
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	app := &App{}
-	t.Cleanup(app.stopLoadgen)
+	t.Cleanup(func() { stopLoadgenAndWait(t, app) })
 	r := httptest.NewRequest(http.MethodPost, "/api/ping?target=2001:db8::1", nil)
 	w := httptest.NewRecorder()
 	app.handlePingStart(w, r)
@@ -1019,7 +1019,7 @@ func TestHandlePingStart_ValidTarget(t *testing.T) {
 	// IPv4 counterpart of TestHandlePingStart_IPv6UsesPing6 above.
 	t.Parallel()
 	app := &App{}
-	t.Cleanup(app.stopLoadgen)
+	t.Cleanup(func() { stopLoadgenAndWait(t, app) })
 	req := httptest.NewRequest(http.MethodPost, "/api/ping?target=192.0.2.1", nil)
 	w := httptest.NewRecorder()
 	app.handlePingStart(w, req)
@@ -1041,7 +1041,7 @@ func TestHandlePingStart_ValidTarget(t *testing.T) {
 func TestHandlePingStart_StripsPort(t *testing.T) {
 	t.Parallel()
 	app := &App{}
-	t.Cleanup(app.stopLoadgen)
+	t.Cleanup(func() { stopLoadgenAndWait(t, app) })
 	req := httptest.NewRequest(http.MethodPost, "/api/ping?target=192.0.2.1:8080", nil)
 	w := httptest.NewRecorder()
 	app.handlePingStart(w, req)
@@ -1060,7 +1060,7 @@ func TestHandlePingStart_StripsPort(t *testing.T) {
 func TestHandlePingStart_AlreadyRunning(t *testing.T) {
 	t.Parallel()
 	app := &App{}
-	t.Cleanup(app.stopLoadgen)
+	t.Cleanup(func() { stopLoadgenAndWait(t, app) })
 	req := httptest.NewRequest(http.MethodPost, "/api/ping?target=192.0.2.1", nil)
 	w := httptest.NewRecorder()
 	app.handlePingStart(w, req)
@@ -1096,7 +1096,7 @@ func TestHandlePingStart_AlreadyRunning(t *testing.T) {
 func TestHandlePingStop_WhileRunningThenRestart(t *testing.T) {
 	t.Parallel()
 	app := &App{}
-	t.Cleanup(app.stopLoadgen)
+	t.Cleanup(func() { stopLoadgenAndWait(t, app) })
 
 	req := httptest.NewRequest(http.MethodPost, "/api/ping?target=192.0.2.1", nil)
 	w := httptest.NewRecorder()
@@ -1153,7 +1153,7 @@ func TestHandlePingStop_WhileRunningThenRestart(t *testing.T) {
 func TestHandleHTTPStart_AlreadyRunning(t *testing.T) {
 	t.Parallel()
 	app := &App{}
-	t.Cleanup(app.stopLoadgen)
+	t.Cleanup(func() { stopLoadgenAndWait(t, app) })
 	req := httptest.NewRequest(http.MethodPost, "/api/httpgen?target=192.0.2.1", nil)
 	w := httptest.NewRecorder()
 	app.handleHTTPStart(w, req)
@@ -1310,7 +1310,7 @@ func TestHandleHTTPStart_MissingTarget(t *testing.T) {
 func TestHandleHTTPStart_ValidTarget(t *testing.T) {
 	t.Parallel()
 	app := &App{}
-	t.Cleanup(app.stopLoadgen)
+	t.Cleanup(func() { stopLoadgenAndWait(t, app) })
 	req := httptest.NewRequest(http.MethodPost, "/api/httpgen?target=192.0.2.1", nil)
 	w := httptest.NewRecorder()
 	app.handleHTTPStart(w, req)

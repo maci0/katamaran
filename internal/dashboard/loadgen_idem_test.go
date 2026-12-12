@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 )
 
 // A retry of one logical loadgen start (lost 202, double-click) carries
@@ -16,9 +17,16 @@ import (
 // start colliding with a live one (409), not a replay. Concurrent
 // duplicates with one key claim exactly one generator.
 func TestLoadgen_IdempotencyKeySemantics(t *testing.T) {
-	t.Parallel()
+	// Not parallel: t.Setenv(PATH). The stub keeps the generator alive;
+	// a real ping without CAP_NET_RAW exits at once, its resetLoadgen frees
+	// the slot, and the fresh-key start below gets 202 instead of 409.
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "ping"), []byte("#!/bin/sh\nexec sleep 30\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	app := &App{}
-	t.Cleanup(app.stopLoadgen)
+	t.Cleanup(func() { stopLoadgenAndWait(t, app) })
 	start := func(path, key string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodPost, path, nil)
 		if key != "" {
@@ -72,7 +80,7 @@ func TestLoadgen_ConcurrentDuplicateKeyClaimsOnce(t *testing.T) {
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	app := &App{}
-	t.Cleanup(app.stopLoadgen)
+	t.Cleanup(func() { stopLoadgenAndWait(t, app) })
 	const n = 16
 	codes := make([]int, n)
 	var wg sync.WaitGroup
@@ -122,3 +130,26 @@ func TestLoadgen_ConcurrentDuplicateKeyClaimsOnce(t *testing.T) {
 		t.Fatalf("loadgenGen=%d, want 1 (one claim, still running) or 2 (one claim, self-cleared)", gen)
 	}
 }
+
+// stopLoadgenAndWait cancels the running generator and waits for its
+// goroutine to reset the slot. stopLoadgen alone returns before the worker
+// logs its "stopped" line, so that line could land in a later test's
+// swapped slog.Default buffer (a data race under -race).
+func stopLoadgenAndWait(t *testing.T, app *App) {
+	t.Helper()
+	app.stopLoadgen()
+	deadline := time.Now().Add(loadgenStopWait)
+	for time.Now().Before(deadline) {
+		app.loadgenMutex.Lock()
+		running := app.loadgenRunning
+		app.loadgenMutex.Unlock()
+		if !running {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Errorf("load generator still running %v after stop", loadgenStopWait)
+}
+
+// loadgenStopWait covers the ping worker's cmd.WaitDelay (2s) plus slack.
+const loadgenStopWait = 10 * time.Second

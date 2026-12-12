@@ -41,7 +41,7 @@ func TestLoadgenStarts_SiblingTargetEcho(t *testing.T) {
 	t.Run("httpgen ip", func(t *testing.T) {
 		t.Parallel()
 		app := &App{}
-		t.Cleanup(app.stopLoadgen)
+		t.Cleanup(func() { stopLoadgenAndWait(t, app) })
 		req := httptest.NewRequest(http.MethodPost, "/api/httpgen?target=192.0.2.1", nil)
 		w := httptest.NewRecorder()
 		app.handleHTTPStart(w, req)

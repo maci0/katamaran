@@ -12,7 +12,7 @@ import (
 func TestLoadgenIdempotencyKeyMismatchIs422(t *testing.T) {
 	t.Parallel()
 	app := &App{}
-	t.Cleanup(app.stopLoadgen)
+	t.Cleanup(func() { stopLoadgenAndWait(t, app) })
 	do := func(target, key string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodPost, "/api/ping?target="+target, nil)
 		if key != "" {

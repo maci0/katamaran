@@ -89,7 +89,7 @@ func FuzzHandleLoadgenStart(f *testing.F) {
 		for _, h := range handlers {
 			app := &App{}
 			// Fast, bounded exit for a claimed httpgen worker.
-			t.Cleanup(app.stopLoadgen)
+			t.Cleanup(func() { stopLoadgenAndWait(t, app) })
 
 			req := httptest.NewRequest(http.MethodPost, "/api/ping", strings.NewReader(body))
 			req.URL.RawQuery = rawQuery
@@ -238,7 +238,7 @@ func FuzzHandleLoadgenStartTarget(f *testing.F) {
 		}
 		for _, h := range handlers {
 			app := &App{}
-			t.Cleanup(app.stopLoadgen)
+			t.Cleanup(func() { stopLoadgenAndWait(t, app) })
 
 			body := "target=" + url.QueryEscape(target)
 			req := httptest.NewRequest(http.MethodPost, "/api/ping", strings.NewReader(body))

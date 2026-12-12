@@ -55,7 +55,7 @@ func stopLoadgen(app *App) {
 func TestHandleHTTPStart_IdempotencyKeyReplayAfterStop(t *testing.T) {
 	t.Parallel()
 	app := &App{}
-	t.Cleanup(app.stopLoadgen)
+	t.Cleanup(func() { stopLoadgenAndWait(t, app) })
 
 	w1 := startHTTPGen(app, "192.0.2.1", "key-A")
 	if w1.Code != http.StatusAccepted {
@@ -86,7 +86,7 @@ func TestHandleHTTPStart_IdempotencyKeyReplayAfterStop(t *testing.T) {
 func TestHandleHTTPStart_IdempotencyKeyMismatchRejected(t *testing.T) {
 	t.Parallel()
 	app := &App{}
-	t.Cleanup(app.stopLoadgen)
+	t.Cleanup(func() { stopLoadgenAndWait(t, app) })
 
 	w1 := startHTTPGen(app, "192.0.2.1", "key-B")
 	if w1.Code != http.StatusAccepted {
@@ -109,7 +109,7 @@ func TestHandleHTTPStart_IdempotencyKeyMismatchRejected(t *testing.T) {
 func TestHandleHTTPStart_NewKeyStartsAfterPreviousStops(t *testing.T) {
 	t.Parallel()
 	app := &App{}
-	t.Cleanup(app.stopLoadgen)
+	t.Cleanup(func() { stopLoadgenAndWait(t, app) })
 
 	if w := startHTTPGen(app, "192.0.2.1", "key-C1"); w.Code != http.StatusAccepted {
 		t.Fatalf("first start: status=%d, want 202 (body=%s)", w.Code, w.Body.String())

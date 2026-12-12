@@ -65,7 +65,7 @@ func TestHandleMigrate_RepeatedFieldRejected(t *testing.T) {
 func TestHandleLoadgenStart_TargetInQueryAndBodyRejected(t *testing.T) {
 	t.Parallel()
 	app := &App{}
-	t.Cleanup(app.stopLoadgen)
+	t.Cleanup(func() { stopLoadgenAndWait(t, app) })
 	req := httptest.NewRequest(http.MethodPost, "/api/ping?target=192.0.2.1", strings.NewReader("target=192.0.2.2"))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()
