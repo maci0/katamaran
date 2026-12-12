@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -132,9 +133,13 @@ func TestWriteMigrationMetaFileMissingDir(t *testing.T) {
 
 // TestWriteMigrationMetaFileConcurrentRewrites republishes the metadata from
 // many goroutines. The factory watcher polls the same directory, so every
-// observer must see one complete version and never a half-written file: the
-// temp name is shared, so a torn publish would show up here as a parse failure
-// or a leaked temp file.
+// observer must see one complete version and never a half-written file.
+// Each write encodes its writer+sequence twice — QEMUPid and a QMPSocket
+// path derived from that pid — so the observer can detect a torn publish
+// that still parses as JSON: two writers interleaving one staging file
+// would splice one writer's pid onto another's socket (or truncate the
+// document), and an ID-only check, which is constant across writers,
+// would wave it through.
 func TestWriteMigrationMetaFileConcurrentRewrites(t *testing.T) {
 	t.Parallel()
 
@@ -152,9 +157,11 @@ func TestWriteMigrationMetaFileConcurrentRewrites(t *testing.T) {
 					return
 				default:
 				}
+				pid := int64(w*100000 + i)
 				if _, err := WriteMigrationMetaFile(dir, MigrationMeta{
-					ID:      "sandbox-1",
-					QEMUPid: int64(w*100000 + i),
+					ID:        "sandbox-1",
+					QEMUPid:   pid,
+					QMPSocket: fmt.Sprintf("/run/vc/vm/sandbox-1/qmp-%d.sock", pid),
 				}); err != nil {
 					t.Errorf("WriteMigrationMetaFile: %v", err)
 					return
@@ -165,7 +172,7 @@ func TestWriteMigrationMetaFileConcurrentRewrites(t *testing.T) {
 	// A reader standing in for the factory watcher's poll loop. It yields
 	// between reads so the publishers are not starved on a loaded machine.
 	readDone := make(chan struct{})
-	reads := 0
+	var reads atomic.Int64
 	go func() {
 		defer close(readDone)
 		for {
@@ -191,15 +198,43 @@ func TestWriteMigrationMetaFileConcurrentRewrites(t *testing.T) {
 				t.Errorf("observer read metadata for %q, want sandbox-1: %s", got.ID, raw)
 				return
 			}
-			reads++
+			if want := fmt.Sprintf("/run/vc/vm/sandbox-1/qmp-%d.sock", got.QEMUPid); got.QMPSocket != want {
+				t.Errorf("observer read a torn publish: pid=%d socket=%q, want %q: %s", got.QEMUPid, got.QMPSocket, want, raw)
+				return
+			}
+			reads.Add(1)
 		}
 	}()
-	time.Sleep(500 * time.Millisecond)
+	// Poll instead of sleeping a fixed window: on a loaded host 500ms
+	// could elapse with the observer starved (test then fails for
+	// scheduling reasons, not behaviour), and on a fast host the sleep
+	// is dead time. Stop once the observer has genuinely raced the
+	// publishers; the deadline only bounds a truly stuck observer.
+	deadline := time.Now().Add(30 * time.Second)
+	for reads.Load() < 100 {
+		if time.Now().After(deadline) {
+			close(stop)
+			wg.Wait()
+			<-readDone
+			t.Fatalf("observer read %d publishes in 30s, want >= 100 (publish path not exercised)", reads.Load())
+		}
+		time.Sleep(time.Millisecond)
+	}
 	close(stop)
 	wg.Wait()
 	<-readDone
 
-	if reads == 0 {
-		t.Fatal("the observer never read the file; the test did not exercise the publish path")
+	if got := reads.Load(); got < 100 {
+		t.Fatalf("observer read %d publishes, want >= 100", got)
+	}
+	// No staging file may survive the concurrent publishes.
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if e.Name() != MigrationMetaFile {
+			t.Fatalf("staging file %q left behind after concurrent publishes", e.Name())
+		}
 	}
 }

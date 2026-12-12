@@ -146,6 +146,15 @@ func TestNativeRun_DispatchToLateWatcherAfterTerminal(t *testing.T) {
 // updates than the old 16-slot subscriber buffer, a late joiner's
 // preload must retain the terminal update instead of silently
 // truncating it (closed channel with no terminal phase).
+//
+// The dispatcher is started explicitly and the test polls recorded
+// history until the terminal lands, mirroring
+// TestNativeRun_DispatchToLateWatcherAfterTerminal above. Sleeping a
+// fixed 50ms instead raced the dispatcher goroutine on loaded hosts
+// (subscribe could preload a prefix with no terminal yet) and, because
+// run.updates was never closed, drainUpdates burned its full 5s
+// deadline on every pass — the suite's slowest orchestrator test for
+// no behavioural reason.
 func TestNativeRun_LateWatcherSeesTerminalPastPreloadBuffer(t *testing.T) {
 	t.Parallel()
 	n := newFromClient(fake.NewSimpleClientset())
@@ -160,6 +169,7 @@ func TestNativeRun_LateWatcherSeesTerminalPastPreloadBuffer(t *testing.T) {
 	n.mu.Lock()
 	n.inflight[MigrationID("late-many")] = run
 	n.mu.Unlock()
+	run.ensureDispatcher()
 	go func() {
 		run.send(StatusUpdate{ID: "late-many", Phase: PhaseSubmitted})
 		for range 40 {
@@ -167,13 +177,42 @@ func TestNativeRun_LateWatcherSeesTerminalPastPreloadBuffer(t *testing.T) {
 		}
 		run.send(StatusUpdate{ID: "late-many", Phase: PhaseSucceeded})
 	}()
-	time.Sleep(50 * time.Millisecond)
+	historyLen := func() int {
+		run.dispatchMu.Lock()
+		defer run.dispatchMu.Unlock()
+		return len(run.history)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for historyLen() < 42 {
+		if time.Now().After(deadline) {
+			t.Fatalf("dispatcher recorded %d history entries, want 42 (submitted + 40 transferring + succeeded)", historyLen())
+		}
+		time.Sleep(time.Millisecond)
+	}
 	ch, err := n.Watch(context.Background(), "late-many")
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := drainUpdates(ch, 5*time.Second)
-	if len(got) == 0 || got[len(got)-1].Phase != PhaseSucceeded {
+	// Read exactly the preloaded history instead of draining until
+	// timeout: the run is still live (updates unclosed), so a drain
+	// would wait out its deadline. The preload is the behaviour under
+	// test; live-delivery is the sibling test's.
+	if want := 42; cap(ch) < want {
+		t.Fatalf("subscriber buffer cap = %d, want >= %d (preload truncates past it)", cap(ch), want)
+	}
+	var got []StatusUpdate
+	for len(got) < 42 {
+		select {
+		case u := <-ch:
+			got = append(got, u)
+		case <-time.After(2 * time.Second):
+			t.Fatalf("late watcher got %d preloaded updates, want 42 (all: %+v)", len(got), got)
+		}
+	}
+	if got[0].Phase != PhaseSubmitted {
+		t.Fatalf("late watcher first phase = %s, want submitted (all: %+v)", got[0].Phase, got)
+	}
+	if last := got[len(got)-1]; last.Phase != PhaseSucceeded {
 		t.Fatalf("late watcher last = %+v, want terminal succeeded retained (all: %+v)", got, got)
 	}
 }
