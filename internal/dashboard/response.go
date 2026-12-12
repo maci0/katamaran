@@ -96,6 +96,13 @@ var trimFormKeys = formFieldSet(
 // BOM; stripping it then re-trims any whitespace it sheltered. The
 // second strip also covers BOM+whitespace+BOM+value. Interior BOMs
 // stay untouched and still fail validation.
+//
+// ParseForm copies body values into r.Form under fresh backing arrays
+// (its newValues helper), so cleaning r.PostForm alone leaves r.Form
+// — the map FormValue reads — holding the raw padded values. Both maps
+// are cleaned entry by entry; for a key present in both transports the
+// r.Form slice is body values followed by query values, and every entry
+// needs the same cleaning.
 func cleanFormValues(r *http.Request) {
 	clean := func(key, v string) string {
 		if _, ok := trimFormKeys[key]; ok {
@@ -111,9 +118,6 @@ func cleanFormValues(r *http.Request) {
 		r.PostForm[key] = vals
 	}
 	for key, vals := range r.Form {
-		if _, inBody := r.PostForm[key]; inBody {
-			continue
-		}
 		for i, v := range vals {
 			vals[i] = clean(key, v)
 		}

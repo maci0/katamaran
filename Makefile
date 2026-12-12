@@ -87,6 +87,15 @@ export GOARM64 := v8.0
 SOURCE_DATE_EPOCH ?= $(shell git log -1 --format=%ct 2>/dev/null || echo 0)
 export SOURCE_DATE_EPOCH
 
+# SOURCE_DATE_EPOCH: commit time, else epoch 0 (same derivation the image
+# targets and CI/release use). Exported so every recipe inherits it, and
+# pinned per-command in build-%/cross-check like the Dockerfiles' ENV:
+# Go honors it for embedded timestamps, so an ambient/host-clock value
+# must not reach a shipped binary. Defined here, not near the image
+# targets, because build-% (above them) reads it at expansion time.
+SOURCE_DATE_EPOCH ?= $(shell git log -1 --format=%ct 2>/dev/null || echo 0)
+export SOURCE_DATE_EPOCH
+
 # No --dirty: the version stamp must not change when a tracked file is
 # edited between two builds of the same commit, or the same source
 # produces different binaries. -buildvcs=false already keeps VCS state

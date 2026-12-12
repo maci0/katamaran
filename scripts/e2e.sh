@@ -276,7 +276,6 @@ if [[ "${kubectl_actual}" != "${KUBECTL_VERSION}" ]]; then
     error "kubectl version mismatch: PATH has ${kubectl_actual:-unknown}, this harness pins ${KUBECTL_VERSION} (matches KUBERNETES_VERSION above): install ${KUBECTL_VERSION} or override KUBECTL_VERSION when a newer pin is vetted."
     exit 1
 fi
-
 log "Starting 2-node ${PROVIDER} cluster (CNI: ${CNI})..."
 
 if [[ "${PROVIDER}" == "minikube" ]]; then
