@@ -628,7 +628,9 @@ func TestRun_ExpiredContextExits130(t *testing.T) {
 // second ID with a leading space: the run must reach the QMP dial and
 // fail there (exit 1), not exit 2 naming a space.
 func TestRun_PaddedDriveIDListAccepted(t *testing.T) {
-	t.Parallel()
+	// Not parallel: this run gets past SetupLogger, which swaps the global
+	// slog default to this test's stderr; parallel siblings would then
+	// write into each other's buffers (a data race under -race).
 	var stdout, stderr bytes.Buffer
 	code := Run(context.Background(), []string{
 		"--mode", "dest",
