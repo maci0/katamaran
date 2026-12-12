@@ -1266,8 +1266,9 @@ func TestCrossCheckMirrorsCI(t *testing.T) {
 	if job == "" {
 		t.Fatal("ci.yml: no cross-build job")
 	}
-	if !strings.Contains(job, targets) {
-		t.Errorf("ci.yml cross-build job: must build/vet %q", targets)
+	// One matrix job per target: four cold cross-builds in one job never fit its 5-minute timeout.
+	if !strings.Contains(job, "target: ["+strings.ReplaceAll(targets, " ", ", ")+"]") {
+		t.Errorf("ci.yml cross-build job: matrix must list %q", targets)
 	}
 	makefile := readRepoFile(t, "Makefile")
 	for _, want := range []string{
