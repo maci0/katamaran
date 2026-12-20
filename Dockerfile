@@ -1,5 +1,5 @@
 # Stage 1: builder
-FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS builder
 ARG TARGETOS=linux
 ARG TARGETARCH=amd64
 # SOURCE_DATE_EPOCH (seconds) pins layer timestamps; 0 is the epoch itself.
@@ -28,7 +28,7 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -buil
     -o /containerd-shim-katamaran-adopted-v2 ./cmd/containerd-shim-katamaran-adopted-v2/
 
 # Stage 2: runtime
-FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 # iproute2 provides the `ip` and `tc` the migration path shells out to
 # (tunnels, tap devices, sch_plug qdiscs). kmod provides modprobe, which
 # deploy/daemonset.yaml runs via nsenter to load the tunnel modules on the
